@@ -254,3 +254,14 @@ begin
   return true;
 end $$;
 revoke all on function public.bump_usage(uuid, text, int) from public, anon, authenticated;
+
+-- ── Table access for the API (newer projects no longer grant this automatically) ─
+-- Signed-in users get table access; row level security above limits them to their own rows.
+-- Logged-out visitors (anon) get nothing. The server uses service_role.
+grant usage on schema public to authenticated, service_role;
+grant select, insert, update, delete on all tables in schema public to authenticated;
+grant all on all tables in schema public to service_role;
+grant execute on function public.bump_usage(uuid, text, int) to service_role;
+alter default privileges in schema public grant select, insert, update, delete on tables to authenticated;
+alter default privileges in schema public grant all on tables to service_role;
+revoke all on all tables in schema public from anon;
