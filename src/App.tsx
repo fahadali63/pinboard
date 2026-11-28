@@ -1,0 +1,159 @@
+import { useEffect, useState } from 'react';
+import { useStore } from './lib/store';
+import { configured, supabase } from './lib/supabase';
+import { Sidebar } from './components/Sidebar';
+import { NotesColumn, NoteDetail } from './components/notes/NotesColumn';
+import { RemindersColumn, ReminderSheet } from './components/reminders/Reminders';
+import { DaysView } from './components/days/Days';
+import { SettingsView } from './components/Settings';
+import { ControlView } from './components/Control';
+import { Capture } from './components/Capture';
+import { Toasts } from './components/ui';
+import { Icon } from './components/Icon';
+import { readLegacyLocal } from './lib/legacy';
+import { isMac } from './lib/device';
+
+function useTheme() {
+  const pref = useStore((s) => s.profile?.settings.theme ?? 'system');
+  useEffect(() => {
+    const mq = matchMedia('(prefers-color-scheme: dark)');
+    const apply = () => {
+      const resolved = pref === 'system' ? (mq.matches ? 'dark' : 'light') : pref;
+      if (pref === 'system') delete document.documentElement.dataset.theme; else document.documentElement.dataset.theme = pref;
+      document.documentElement.dataset.resolvedTheme = resolved;
+      document.querySelector('meta[name="theme-color"]')?.setAttribute('content', resolved === 'dark' ? '#171614' : '#f4f2ee');
+    };
+    apply();
+    mq.addEventListener('change', apply);
+    return () => mq.removeEventListener('change', apply);
+  }, [pref]);
+}
+
+export function App() {
+  const s = useStore();
+  useTheme();
+  useEffect(() => { if (configured) s.init(); }, []);
+
+  // ⌘K / Ctrl+K opens Capture, ⌘N / Alt+N a new note
+  useEffect(() => {
+    const key = (e: KeyboardEvent) => {
+      const mod = isMac ? e.metaKey : e.ctrlKey;
+      if (mod && e.key.toLowerCase() === 'k') { e.preventDefault(); s.setCapture(true); }
+      if ((mod && e.altKey && e.key.toLowerCase() === 'n') || (e.altKey && e.key.toLowerCase() === 'n')) {
+        e.preventDefault();
+        s.go({ section: 'notes', filter: { type: 'all' } });
+        s.createNote().then((n) => n && s.openNote(n.id));
+      }
+    };
+    window.addEventListener('keydown', key);
+    return () => window.removeEventListener('keydown', key);
+  }, []);
+
+  // Clean ?reminder= / ?view= after reading them
+  useEffect(() => { if (location.search) history.replaceState(null, '', location.pathname); }, []);
+
+  if (!configured) return <SetupNeeded />;
+  if (!s.ready) return <div className="gate" aria-busy="true"><span className="muted">Opening Keepsake…</span></div>;
+  if (!s.session) return <SignIn />;
+
+  const v = s.view;
+  const wide = v.section !== 'notes';
+  const tab = v.section === 'reminders' ? 'reminders' : v.section === 'days' ? 'days' : v.section === 'notes' ? 'notes' : 'more';
+
+  return (
+    <>
+      <div className={`app ${wide ? 'wide-list' : ''}`} data-pane={s.pane}>
+        <Sidebar />
+        {v.section === 'notes' && <NotesColumn />}
+        {v.section === 'reminders' && <RemindersColumn />}
+        {v.section === 'days' && <DaysView />}
+        {v.section === 'settings' && <SettingsView />}
+        {v.section === 'control' && <ControlView />}
+        {v.section === 'notes' && <NoteDetail />}
+      </div>
+      {!s.online && <div className="toasts" style={{ bottom: 'auto', top: 12 }}><div className="toast">Offline. Showing your last synced copy.</div></div>}
+      {s.syncError && s.online && <div className="toasts" style={{ bottom: 'auto', top: 12 }}><div className="toast">Couldn't sync: {s.syncError} <button onClick={() => s.loadAll()}>Retry</button></div></div>}
+      <button className="capture-fab" onClick={() => s.setCapture(true)} aria-label="Capture: add a note or reminder by typing or speaking">
+        <Icon name="mic" /> Capture <kbd>{isMac ? '⌘K' : 'Ctrl K'}</kbd>
+      </button>
+      <nav className="tabbar" aria-label="Sections">
+        <button aria-current={tab === 'notes' ? 'page' : undefined} onClick={() => { s.go({ section: 'notes', filter: { type: 'all' } }); }}><Icon name="note" size={24} />Notes</button>
+        <button aria-current={tab === 'reminders' ? 'page' : undefined} onClick={() => s.go({ section: 'reminders', filter: { type: 'today' } })}><Icon name="check" size={24} />Reminders</button>
+        <button aria-current={tab === 'days' ? 'page' : undefined} onClick={() => s.go({ section: 'days' })}><Icon name="heart" size={24} />Days</button>
+        <button aria-current={tab === 'more' ? 'page' : undefined} onClick={() => s.setPane('nav')}><Icon name="folder" size={24} />Browse</button>
+      </nav>
+      {s.captureOpen && <Capture />}
+      {s.reminderId && <ReminderSheet id={s.reminderId} />}
+      <LegacyPrompt />
+      <Toasts />
+    </>
+  );
+}
+
+/** One-time nudge when Keepsake v1 data is sitting in this browser. */
+function LegacyPrompt() {
+  const s = useStore();
+  const [hidden, setHidden] = useState(false);
+  const legacy = readLegacyLocal();
+  if (hidden || !legacy || !s.profile || s.profile.settings.legacyImported || s.view.section === 'settings') return null;
+  return (
+    <div className="toasts" style={{ bottom: 'auto', top: 12 }}>
+      <div className="toast">
+        <span>Found {legacy.events?.length ?? 0} date(s) from the old Keepsake.</span>
+        <button onClick={() => { s.go({ section: 'settings' }); setHidden(true); }}>Import</button>
+        <button onClick={() => { s.updateSettings({ legacyImported: true }); setHidden(true); }} style={{ color: 'inherit', opacity: 0.7 }}>Not now</button>
+      </div>
+    </div>
+  );
+}
+
+function SignIn() {
+  const [email, setEmail] = useState('');
+  const [sent, setSent] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+  const redirectTo = location.origin;
+  return (
+    <main className="gate">
+      <div className="gate-card">
+        <h1>Keepsake</h1>
+        <p>Notes, scans, sketches, reminders and the days that matter, in one place. Talk to it here or on WhatsApp.</p>
+        <button className="google" onClick={async () => {
+          const { error } = await supabase.auth.signInWithOAuth({ provider: 'google', options: { redirectTo } });
+          if (error) setErr(error.message);
+        }}>
+          <svg width="18" height="18" viewBox="0 0 48 48" aria-hidden="true"><path fill="#FFC107" d="M43.6 20.5H42V20H24v8h11.3C33.7 32.7 29.2 36 24 36c-6.6 0-12-5.4-12-12s5.4-12 12-12c3.1 0 5.8 1.2 7.9 3.1l5.7-5.7C34 6.1 29.3 4 24 4 12.9 4 4 12.9 4 24s8.9 20 20 20 20-8.9 20-20c0-1.3-.1-2.4-.4-3.5z"/><path fill="#FF3D00" d="M6.3 14.7l6.6 4.8C14.7 15.1 19 12 24 12c3.1 0 5.8 1.2 7.9 3.1l5.7-5.7C34 6.1 29.3 4 24 4 16.3 4 9.7 8.3 6.3 14.7z"/><path fill="#4CAF50" d="M24 44c5.2 0 9.9-2 13.4-5.2l-6.2-5.2C29.2 35.1 26.7 36 24 36c-5.2 0-9.6-3.3-11.3-8l-6.5 5C9.5 39.6 16.2 44 24 44z"/><path fill="#1976D2" d="M43.6 20.5H42V20H24v8h11.3c-.8 2.2-2.2 4.2-4.1 5.6l6.2 5.2C37 39.2 44 34 44 24c0-1.3-.1-2.4-.4-3.5z"/></svg>
+          Continue with Google
+        </button>
+        <div className="or">or</div>
+        {sent ? <p>Check <b>{email}</b> for a sign-in link.</p> : (
+          <form style={{ display: 'flex', gap: 8 }} onSubmit={async (e) => {
+            e.preventDefault();
+            const { error } = await supabase.auth.signInWithOtp({ email, options: { emailRedirectTo: redirectTo } });
+            if (error) setErr(error.message); else setSent(true);
+          }}>
+            <input className="input" type="email" required placeholder="email@example.com" value={email} onChange={(e) => setEmail(e.target.value)} aria-label="Email" />
+            <button className="btn" type="submit">Email link</button>
+          </form>
+        )}
+        {err && <p style={{ color: 'var(--danger)' }}>{err}</p>}
+      </div>
+    </main>
+  );
+}
+
+function SetupNeeded() {
+  return (
+    <main className="gate">
+      <div className="gate-card">
+        <h1>Almost there</h1>
+        <p>Keepsake needs its Supabase connection before it can open.</p>
+        <ol className="steps">
+          <li>Create a project at supabase.com, then run <code className="k">supabase/schema.sql</code> in its SQL Editor.</li>
+          <li>Copy the Project URL and anon key into <code className="k">.env</code> as <code className="k">VITE_SUPABASE_URL</code> and <code className="k">VITE_SUPABASE_ANON_KEY</code> (on Netlify: Site configuration → Environment variables).</li>
+          <li>Restart the dev server or redeploy.</li>
+        </ol>
+        <p className="small">The full checklist is in <code className="k">SETUP.md</code>.</p>
+      </div>
+    </main>
+  );
+}
