@@ -21,3 +21,6 @@ Thumbs.db
 .vscode/*
 !.vscode/extensions.json
 .idea/
+
+# licensed fonts: keep local, never commit
+brand/fonts/

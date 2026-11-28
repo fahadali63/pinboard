@@ -11,4 +11,4 @@ Everything you keep, held by one pin.
 
 Palette: fog `#E0E2DB`, brass `#E6AF2E`, ink `#191716`.
 
-The wordmark is set in Nevo and converted to shapes. The font itself is not in this repo: it is licensed for personal use only, so buy the commercial license before launch.
+The wordmark is set in Nevo and converted to shapes. The font file is not in this repo because its free license is personal use only. Put your copy in `brand/fonts/` on your own machine: that folder is in `.gitignore`, so it never gets pushed. Buy the commercial license before launch.
