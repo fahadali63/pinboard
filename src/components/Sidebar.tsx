@@ -1,16 +1,17 @@
 import { useMemo, useState } from 'react';
 import { useStore, type View } from '../lib/store';
 import { Icon, type IconName } from './Icon';
-import { MenuButton, usePrompt } from './ui';
+import { MenuButton, usePrompt, useConfirm } from './ui';
 import { filterNotes } from './notes/NotesColumn';
 import { remCounts } from './reminders/Reminders';
-import { LIST_COLORS } from '../lib/format';
+import { LIST_COLORS, listColor } from '../lib/format';
 
 const ADMIN = (import.meta.env.VITE_ADMIN_EMAIL as string | undefined)?.toLowerCase().split(',').map((x) => x.trim()) ?? [];
 
 export function Sidebar() {
   const s = useStore();
   const prompt = usePrompt();
+  const confirm = useConfirm();
   const [renaming, setRenaming] = useState<string | null>(null);
   const v = s.view;
   const counts = useMemo(() => remCounts(s.reminders), [s.reminders]);
@@ -34,34 +35,37 @@ export function Sidebar() {
     </button>
   );
 
-  const Smart = ({ type, label, color, icon }: { type: 'today' | 'scheduled' | 'all' | 'flagged' | 'completed'; label: string; color: string; icon: IconName }) => (
+  const Smart = ({ type, label, icon }: { type: 'today' | 'scheduled' | 'all' | 'flagged' | 'completed'; label: string; icon: IconName }) => (
     <button className="smart" aria-current={cur(rf?.type === type)} onClick={() => go({ section: 'reminders', filter: { type } })}>
-      <span className="dot" style={{ background: color }}><Icon name={icon} size={15} strokeWidth={2.2} /></span>
+      <span className="dot"><Icon name={icon} size={16} /></span>
       <b>{type === 'completed' ? '' : counts[type]}</b>
       <span>{label}</span>
     </button>
   );
 
   return (
-    <nav className="sidebar" aria-label="Keepsake">
-      <div className="brand"><Icon name="heart" size={22} /> Keepsake</div>
+    <nav className="sidebar" aria-label="Pinboard">
+      <div className="brand">
+        <img className="on-light" src="/brand/pinboard-lockup-horizontal.svg" alt="Pinboard" width={132} height={33} />
+        <img className="on-dark" src="/brand/pinboard-lockup-horizontal-reversed.svg" alt="Pinboard" width={132} height={33} />
+      </div>
       <div className="sidebar-scroll">
         <div className="nav-group">
           <div className="smart-grid">
-            <Smart type="today" label="Today" color="#3e7bfa" icon="calendar" />
-            <Smart type="scheduled" label="Scheduled" color="#e5484d" icon="clock" />
-            <Smart type="all" label="All" color="#4b4944" icon="inbox" />
-            <Smart type="flagged" label="Flagged" color="#f76b15" icon="flag" />
+            <Smart type="today" label="Today" icon="calendar" />
+            <Smart type="scheduled" label="Scheduled" icon="clock" />
+            <Smart type="all" label="All reminders" icon="inbox" />
+            <Smart type="flagged" label="Flagged" icon="flag" />
           </div>
-          <Item icon="check" label="Completed" active={rf?.type === 'completed'} onClick={() => go({ section: 'reminders', filter: { type: 'completed' } })} />
+          <Item icon="check" label="Done" active={rf?.type === 'completed'} onClick={() => go({ section: 'reminders', filter: { type: 'completed' } })} />
         </div>
 
         <div className="nav-group">
           <div className="nav-label">My Lists
-            <button aria-label="New list" title="New list" onClick={async () => { const n = await prompt.ask('New list', '', { placeholder: 'Groceries' }); if (n?.trim()) { const l = await s.createList(n.trim(), Object.keys(LIST_COLORS)[s.lists.length % 11]); if (l) go({ section: 'reminders', filter: { type: 'list', id: l.id } }); } }}><Icon name="plus" size={16} /></button>
+            <button aria-label="New list" title="New list" onClick={async () => { const n = await prompt.ask('New list', '', { placeholder: 'Groceries' }); if (n?.trim()) { const l = await s.createList(n.trim(), Object.keys(LIST_COLORS)[s.lists.length % Object.keys(LIST_COLORS).length]); if (l) go({ section: 'reminders', filter: { type: 'list', id: l.id } }); } }}><Icon name="plus" size={16} /></button>
           </div>
           {s.lists.map((l) => (
-            <Item key={l.id} label={l.name} swatch={LIST_COLORS[l.color] ?? LIST_COLORS.blue} active={rf?.type === 'list' && rf.id === l.id}
+            <Item key={l.id} label={l.name} swatch={listColor(l.color)} active={rf?.type === 'list' && rf.id === l.id}
               count={s.reminders.filter((r) => r.list_id === l.id && !r.completed_at && !r.parent_id).length}
               onClick={() => go({ section: 'reminders', filter: { type: 'list', id: l.id } })} />
           ))}
@@ -71,7 +75,7 @@ export function Sidebar() {
           <div className="nav-label">Notes
             <button aria-label="New folder" title="New folder" onClick={async () => { const n = await prompt.ask('New folder', '', { placeholder: 'Recipes' }); if (n?.trim()) { const f = await s.createFolder(n.trim()); if (f) go({ section: 'notes', filter: { type: 'folder', id: f.id } }); } }}><Icon name="plus" size={16} /></button>
           </div>
-          <Item icon="note" label="All Notes" count={filterNotes(s.notes, { type: 'all' }).length} active={nf?.type === 'all'} onClick={() => go({ section: 'notes', filter: { type: 'all' } })} />
+          <Item icon="board" label="Board" count={filterNotes(s.notes, { type: 'all' }).length} active={nf?.type === 'all'} onClick={() => go({ section: 'notes', filter: { type: 'all' } })} />
           {s.folders.map((f) => renaming === f.id ? (
             <div className="nav-item" key={f.id}><Icon name="folder" size={19} />
               <input autoFocus defaultValue={f.name} aria-label="Folder name" onBlur={(e) => { if (e.target.value.trim()) s.renameFolder(f.id, e.target.value.trim()); setRenaming(null); }}
@@ -83,7 +87,7 @@ export function Sidebar() {
               {nf?.type === 'folder' && nf.id === f.id && (
                 <MenuButton label={`${f.name} options`} items={[
                   { label: 'Rename', icon: 'compose', run: () => setRenaming(f.id) },
-                  { label: 'Delete folder', icon: 'trash', danger: true, run: () => { if (confirm(`Delete the folder "${f.name}"? Its notes move to All Notes.`)) s.deleteFolder(f.id); } },
+                  { label: 'Delete folder', icon: 'trash', danger: true, run: async () => { if (await confirm.confirm(`Delete the folder "${f.name}"?`, 'Delete folder', 'Its notes stay on your Board.')) s.deleteFolder(f.id); } },
                 ]} />
               )}
             </div>
@@ -100,14 +104,14 @@ export function Sidebar() {
         )}
 
         <div className="nav-group">
-          <Item icon="heart" label="Special Days" active={v.section === 'days'} onClick={() => go({ section: 'days' })} />
+          <Item icon="calendar" label="Dates" active={v.section === 'days'} onClick={() => go({ section: 'days' })} />
         </div>
       </div>
       <div className="sidebar-foot">
         <Item icon="gear" label="Settings" active={v.section === 'settings'} onClick={() => go({ section: 'settings' })} />
         {isAdmin && <Item icon="pulse" label="Control" active={v.section === 'control'} onClick={() => go({ section: 'control' })} />}
       </div>
-      {prompt.node}
+      {prompt.node}{confirm.node}
     </nav>
   );
 }

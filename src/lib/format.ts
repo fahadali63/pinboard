@@ -50,16 +50,21 @@ export const toLocalInput = (iso: string | null) => {
 };
 export const fromLocalInput = (v: string) => (v ? new Date(v).toISOString() : null);
 
+/** List identity dots. Decorative only: list names stay in ink. */
 export const LIST_COLORS: Record<string, string> = {
-  red: '#e5484d', orange: '#f76b15', yellow: '#e2a336', green: '#30a46c', teal: '#12a594',
-  blue: '#3e7bfa', indigo: '#5b5bd6', purple: '#8e4ec6', pink: '#d6409f', brown: '#a07553', gray: '#8b8d98',
+  brass: '#E6AF2E', blue: '#2F5FD0', green: '#2B7A4B', red: '#B42318',
+  orange: '#B54708', purple: '#6A55C2', gray: '#85877F',
 };
+export const listColor = (k: string | null | undefined) => LIST_COLORS[k ?? ''] ?? LIST_COLORS.gray;
 
-/** Keep-style note colours (light, dark) */
-export const NOTE_COLORS: Record<string, [string, string]> = {
-  coral: ['#faafa8', '#77172e'], peach: ['#f39f76', '#692b17'], sand: ['#fff8b8', '#7c4a03'],
-  mint: ['#e2f6d3', '#264d3b'], sage: ['#b4ddd3', '#0c625d'], fog: ['#d4e4ed', '#256377'],
-  storm: ['#aeccdc', '#284255'], dusk: ['#d3bfdb', '#472e5b'], blossom: ['#f6e2dd', '#6c394f'], clay: ['#e9e3d4', '#4b443a'],
-};
+/** Brand note colours. Pale enough that ink and ink-muted pass 4.5:1 on all of them, both themes. */
+export const NOTE_COLORS = ['butter', 'sage', 'sky', 'blush', 'lilac', 'sand'] as const;
+export const noteColor = (c: string | null | undefined) => (c && (NOTE_COLORS as readonly string[]).includes(c) ? `var(--note-${c})` : null);
+
+/** Only http(s) and mailto links are ever rendered as links. */
+export function safeUrl(u: string | null | undefined) {
+  if (!u) return null;
+  try { const p = new URL(u, location.origin); return ['http:', 'https:', 'mailto:'].includes(p.protocol) ? p.href : null; } catch { return null; }
+}
 
 export const plural = (n: number, w: string) => `${n} ${w}${n === 1 ? '' : 's'}`;

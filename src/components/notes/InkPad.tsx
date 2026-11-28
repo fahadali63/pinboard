@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Sheet } from '../ui';
 import { Icon } from '../Icon';
-import { INK_COLORS, drawPaper, drawStroke, hitStroke, isDark, toPng, type InkAttrs, type Stroke, type Tool } from './ink';
+import { INK_COLORS, HIGHLIGHTER, drawPaper, drawStroke, hitStroke, isDark, toPng, type InkAttrs, type Stroke, type Tool } from './ink';
 import { api, blobToBase64 } from '../../lib/supabase';
 import { useStore } from '../../lib/store';
 
@@ -51,7 +51,7 @@ export function InkPad({ initial, onSave, onClose, onDelete, onInsertText }: {
     canvas.current!.setPointerCapture(e.pointerId);
     const { x, y, p } = point(e);
     if (tool === 'eraser') { erase(x, y); return; }
-    live.current = { tool, color, width: WIDTHS[tool][widthIx], pts: [x, y, p] };
+    live.current = { tool, color: tool === 'highlighter' ? HIGHLIGHTER : color, width: WIDTHS[tool][widthIx], pts: [x, y, p] };
   }
   function move(e: React.PointerEvent) {
     if (!canvas.current?.hasPointerCapture(e.pointerId)) return;
@@ -114,7 +114,7 @@ export function InkPad({ initial, onSave, onClose, onDelete, onInsertText }: {
 
   return (
     <Sheet full title="Drawing" onClose={() => { onSave(attrs()); onClose(); }}
-      left={onDelete && <button className="btn ghost danger" style={{ color: 'var(--danger)' }} onClick={() => { onDelete(); onClose(); }}>Delete</button>}>
+      left={onDelete && <button className="btn sm danger" onClick={() => { onDelete(); onClose(); }}>Delete drawing</button>}>
       <div className="ink-stage">
         <canvas ref={canvas} onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up}
           style={{ touchAction: fingerDraws ? 'none' : 'pan-y', cursor: tool === 'eraser' ? 'cell' : 'crosshair' }} aria-label="Drawing canvas" />
@@ -122,22 +122,22 @@ export function InkPad({ initial, onSave, onClose, onDelete, onInsertText }: {
       <div className="ink-tools" role="toolbar" aria-label="Drawing tools">
         <button className="icon-btn" onClick={undo} disabled={!strokes.length} aria-label="Undo"><Icon name="undo" /></button>
         <button className="icon-btn" onClick={redoIt} disabled={!redo.length} aria-label="Redo"><Icon name="redo" /></button>
-        <span className="sep" style={{ width: 1, height: 22, background: 'var(--line-strong)', margin: '0 6px' }} />
+        <span className="sep" />
         <ToolBtn t="pen" icon="pen" label="Pen" />
         <ToolBtn t="marker" icon="marker" label="Marker" />
         <ToolBtn t="highlighter" icon="highlighter" label="Highlighter" />
         <ToolBtn t="eraser" icon="eraser" label="Eraser" />
-        <span className="sep" style={{ width: 1, height: 22, background: 'var(--line-strong)', margin: '0 6px' }} />
+        <span className="sep" />
         {tool !== 'eraser' && [0, 1, 2].map((i) => (
           <button key={i} className="ink-width" aria-pressed={widthIx === i} aria-label={['Thin', 'Medium', 'Thick'][i]} onClick={() => setWidthIx(i)}>
             <i style={{ width: 4 + i * 4, height: 4 + i * 4 }} />
           </button>
         ))}
         {INK_COLORS.map((c) => (
-          <button key={c} className="ink-color" style={{ background: c }} aria-pressed={color === c} aria-label={`Colour ${c}`} onClick={() => { setColor(c); if (tool === 'eraser') setTool('pen'); }} />
+          <button key={c} className="ink-color" style={{ background: c }} aria-pressed={color === c} aria-label={['Ink pen', 'Blue pen', 'Gold pen', 'Red pen', 'Green pen'][INK_COLORS.indexOf(c)]} onClick={() => { setColor(c); if (tool === 'eraser') setTool('pen'); }} />
         ))}
-        <span className="sep" style={{ width: 1, height: 22, background: 'var(--line-strong)', margin: '0 6px' }} />
-        <select className="select" style={{ width: 'auto', minHeight: 34, padding: '4px 8px' }} value={paper} onChange={(e) => setPaper(e.target.value)} aria-label="Paper">
+        <span className="sep" />
+        <select className="select" style={{ width: 'auto', minHeight: 36, padding: '4px 12px' }} value={paper} onChange={(e) => setPaper(e.target.value)} aria-label="Paper">
           <option value="plain">Plain</option><option value="lined">Lined</option><option value="grid">Grid</option><option value="dotted">Dotted</option>
         </select>
         <button className="icon-btn" aria-pressed={fingerDraws} title={fingerDraws ? 'Finger draws' : 'Finger scrolls'} aria-label="Draw with finger" onClick={() => setFingerDraws(!fingerDraws)}><Icon name="hand" /></button>

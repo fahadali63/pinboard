@@ -1,4 +1,4 @@
-# Keepsake setup
+# Pinboard setup
 
 Work through these in order. Each step says which values go into `.env` (local) and into
 Netlify → Site configuration → Environment variables (live). Use the same names in both.
@@ -48,8 +48,8 @@ On iPhone, push only works after **Share → Add to Home Screen** and opening Ke
 5. Pick any random string → `WHATSAPP_VERIFY_TOKEN`.
 6. **WhatsApp → Configuration → Webhook**: Callback URL `https://<your-site>/api/whatsapp`, Verify token =
    the string above. Subscribe to the **messages** field.
-7. In Keepsake: **Settings → WhatsApp assistant**, enter your own number with country code. Only that
-   number can control your account; anything else gets a polite refusal.
+7. In Pinboard: **Settings → Pinboard on WhatsApp → Get code**, then send `link 123456` (your code) from your phone
+   to the Pinboard number. Only a number that sent its code can control your account.
 8. Optional: `VITE_WHATSAPP_BOT_NUMBER` (bot's number, digits) to show a tap-to-chat link in Settings.
 
 **Reminders on WhatsApp:** Meta allows free-form messages only within 24 hours of your last message
@@ -57,10 +57,19 @@ to the bot. To get reminders after that window, create a *Utility* message templ
 Manager with one body variable, e.g. `Reminder: {{1}}`, get it approved, and set
 `WHATSAPP_REMINDER_TEMPLATE` to its name. Push notifications cover the gap meanwhile.
 
-## 5. Control center (owner page)
+## 5. Access and the Control center
+
+Set `ALLOWED_EMAILS` to your Google email so nobody else can use your Gemini quota, and after your first
+sign-in turn off **Authentication → Sign In / Providers → Allow new users to sign up** in Supabase.
+`AI_DAILY_LIMIT` caps assistant and vision calls per person per day (default 300).
+
+### Control center
 
 Set `ADMIN_EMAIL` and `VITE_ADMIN_EMAIL` to the Google email you sign in with. A **Control** link
 then appears in the sidebar, with connection checks, the WhatsApp log and recent deliveries.
+
+All server variables must also be added in **Netlify → Site configuration → Environment variables**
+(`.env` is only for your computer and is never committed).
 
 ## 6. Run and deploy
 
@@ -74,6 +83,6 @@ Deploy by connecting the GitHub repo to Netlify (build command and publish folde
 `netlify.toml`), or `netlify deploy --prod`. The reminder sender (`netlify/functions/dispatch.ts`)
 runs every minute as a Netlify scheduled function once deployed.
 
-**To bring over your old Keepsake dates:** deploy to the same `keepsakeai.netlify.app` site, then open
+**To bring over your Keepsake dates:** deploy to the same `keepsakeai.netlify.app` site, then open
 it on the phone or browser you used before. The app finds the old data in that browser and offers to
 import it. Old `keepsake-backup-*.json` files can be imported from Settings too.

@@ -3,11 +3,15 @@ export type Tool = 'pen' | 'marker' | 'highlighter' | 'eraser';
 export type Stroke = { tool: Exclude<Tool, 'eraser'>; color: string; width: number; pts: number[] /* x,y,pressure triples */ };
 export type InkAttrs = { strokes: Stroke[]; w: number; h: number; paper: string; text?: string };
 
-export const INK_COLORS = ['#1d1b18', '#3e7bfa', '#e5484d', '#30a46c', '#f0a540', '#8e4ec6'];
+/** Brand pens: ink, blue, gold (pin-strong), plus red and green for marking up. Stored as light-theme values. */
+export const INK_COLORS = ['#191716', '#2F5FD0', '#8A5D00', '#B42318', '#2B7A4B'];
+export const HIGHLIGHTER = '#FFD84D';
+// Same pens as they appear on the dark theme (older notes used #1d1b18 for ink).
+const DARK: Record<string, string> = { '#191716': '#EEEFEA', '#1d1b18': '#EEEFEA', '#2F5FD0': '#7FA6FF', '#8A5D00': '#F0C35A', '#B42318': '#FF8A7A', '#2B7A4B': '#62C98E' };
 
 export function drawPaper(ctx: CanvasRenderingContext2D, w: number, h: number, paper: string, dark: boolean) {
   ctx.save();
-  ctx.strokeStyle = dark ? 'rgba(255,245,225,.09)' : 'rgba(40,32,20,.1)';
+  ctx.strokeStyle = dark ? '#2E2C28' : '#D6D8D0';
   ctx.fillStyle = ctx.strokeStyle;
   ctx.lineWidth = 1;
   if (paper === 'lined') for (let y = 40; y < h; y += 32) { ctx.beginPath(); ctx.moveTo(0, y + 0.5); ctx.lineTo(w, y + 0.5); ctx.stroke(); }
@@ -24,13 +28,12 @@ export function drawStroke(ctx: CanvasRenderingContext2D, s: Stroke, dark: boole
   const p = s.pts;
   if (p.length < 3) return;
   ctx.save();
-  let color = s.color;
-  if (dark && color === '#1d1b18') color = '#f1ede6';
+  const color = dark ? DARK[s.color] ?? s.color : s.color;
   ctx.strokeStyle = color;
   ctx.fillStyle = color;
   ctx.lineCap = 'round';
   ctx.lineJoin = 'round';
-  if (s.tool === 'highlighter') { ctx.globalAlpha = 0.32; ctx.globalCompositeOperation = dark ? 'lighter' : 'multiply'; }
+  if (s.tool === 'highlighter') { ctx.globalAlpha = dark ? 0.3 : 0.45; ctx.globalCompositeOperation = dark ? 'lighter' : 'multiply'; }
   if (s.tool === 'marker') ctx.globalAlpha = 0.9;
   const widthAt = (i: number) => (s.tool === 'pen' ? s.width * (0.35 + (p[i + 2] || 0.5) * 1.1) : s.width);
   if (p.length === 3) { ctx.beginPath(); ctx.arc(p[0], p[1], widthAt(0) / 2, 0, Math.PI * 2); ctx.fill(); ctx.restore(); return; }

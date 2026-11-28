@@ -51,16 +51,16 @@ function MediaView({ node, updateAttributes, deleteNode, selected }: NodeViewPro
       {isAudio && url && <div style={{ padding: 12 }}><audio controls src={url} preload="metadata" /></div>}
       {!isImage && (
         <div className="media-file">
-          <div className="ico"><Icon name={isAudio ? 'mic' : a.kind === 'scan' ? 'scan' : 'file'} /></div>
+          <div className="ico-box"><Icon name={isAudio ? 'mic' : a.kind === 'scan' ? 'scan' : 'file'} /></div>
           <div className="meta"><b>{a.name || label}</b><span className="small muted">{[label, fmtSize(a.size)].filter(Boolean).join(' · ')}</span></div>
         </div>
       )}
       <div className="media-actions">
-        {url && <a className="btn ghost" href={url} target="_blank" rel="noreferrer">Open</a>}
+        {url && <a className="btn sm quiet" href={url} target="_blank" rel="noreferrer">Open</a>}
         {a.text
-          ? <button className="btn ghost" onClick={() => setShowText(!showText)}>{showText ? 'Hide text' : isAudio ? 'Transcript' : 'Text'}</button>
-          : (isImage || isAudio || a.mime === 'application/pdf') && <button className="btn ghost" disabled={busy || !url} onClick={recognise}>{busy ? 'Reading…' : isAudio ? 'Transcribe' : 'Grab text'}</button>}
-        {a.text && <button className="btn ghost" onClick={() => { navigator.clipboard.writeText(a.text); toast('Copied text'); }}>Copy text</button>}
+          ? <button className="btn sm quiet" onClick={() => setShowText(!showText)}>{showText ? 'Hide text' : isAudio ? 'Transcript' : 'Text'}</button>
+          : (isImage || isAudio || a.mime === 'application/pdf') && <button className="btn sm quiet" disabled={busy || !url} onClick={recognise}>{busy ? 'Reading…' : isAudio ? 'Transcribe' : 'Grab text'}</button>}
+        {a.text && <button className="btn sm quiet" onClick={() => { navigator.clipboard.writeText(a.text); toast('Copied text'); }}>Copy text</button>}
         <span style={{ flex: 1 }} />
         <button className="icon-btn" aria-label="Remove attachment" onClick={() => deleteNode()}><Icon name="trash" size={18} /></button>
       </div>
@@ -106,7 +106,7 @@ function InkView({ node, updateAttributes, deleteNode, extension, selected }: No
     <NodeViewWrapper className={`node-ink ${selected ? 'ProseMirror-selectednode' : ''}`} contentEditable={false} data-drag-handle>
       <canvas ref={ref} style={{ aspectRatio: `${a.w} / ${a.h}` }} onClick={edit} role="img"
         aria-label={a.text ? `Handwriting: ${a.text.slice(0, 120)}` : 'Drawing. Click to edit.'} />
-      <div className="hint"><span>{a.text ? a.text.slice(0, 80) : 'Drawing'}</span><button className="btn ghost" onClick={edit}>Edit</button></div>
+      <div className="hint"><span>{a.text ? a.text.slice(0, 80) : 'Drawing'}</span><button className="btn sm quiet" onClick={edit}>Edit</button></div>
     </NodeViewWrapper>
   );
 }

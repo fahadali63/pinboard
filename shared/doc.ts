@@ -80,3 +80,46 @@ export function appendChecklistItems(doc: Doc | null, items: string[]): Doc {
 export function hashtags(plain: string): string[] {
   return [...new Set([...plain.matchAll(/(?:^|\s)#([\p{L}\p{N}_-]{1,40})/gu)].map((m) => m[1].toLowerCase()))];
 }
+
+/** Small summary stored with each note so Board cards can preview it without loading the full document. */
+export type NotePreview = {
+  checklist?: { text: string; done: boolean }[];
+  checklistTotal?: number;
+  scanPages?: number;
+  scanThumb?: string;
+  ink?: { w: number; h: number; strokes: { tool: string; color: string; width: number; pts: number[] }[] };
+  attachments?: number;
+  audio?: number;
+};
+
+export function notePreview(doc: DocNode | null | undefined): NotePreview {
+  const p: NotePreview = {};
+  if (!doc) return p;
+  const items: { text: string; done: boolean }[] = [];
+  let attachments = 0, audio = 0;
+  const walk = (n: DocNode) => {
+    if (n.type === 'taskItem') items.push({ text: docToPlain({ type: 'doc', content: n.content }).split('\n')[0].slice(0, 80), done: !!n.attrs?.checked });
+    if (n.type === 'media') {
+      const a = n.attrs ?? {};
+      if (a.kind === 'scan') {
+        const pages = (a.pages as string[] | null) ?? [];
+        p.scanPages = (p.scanPages ?? 0) + Math.max(1, pages.length);
+        if (!p.scanThumb) p.scanThumb = pages[0] ?? (String(a.mime).startsWith('image/') ? String(a.path) : undefined);
+      } else if (a.kind === 'audio') audio++;
+      else attachments++;
+      if (!p.scanThumb && a.kind === 'image') p.scanThumb = String(a.path);
+    }
+    if (n.type === 'ink' && !p.ink) {
+      const a = n.attrs as { w: number; h: number; strokes: { tool: string; color: string; width: number; pts: number[] }[] };
+      // Keep every 3rd point so the card preview stays small.
+      const strokes = (a.strokes ?? []).slice(0, 80).map((s) => ({ ...s, pts: s.pts.filter((_, i) => Math.floor(i / 3) % 3 === 0 || i >= s.pts.length - 3) }));
+      p.ink = { w: a.w, h: a.h, strokes };
+    }
+    if (n.type !== 'taskItem') n.content?.forEach(walk);
+  };
+  walk(doc);
+  if (items.length) { p.checklist = items.slice(0, 5); p.checklistTotal = items.length; }
+  if (attachments) p.attachments = attachments;
+  if (audio) p.audio = audio;
+  return p;
+}

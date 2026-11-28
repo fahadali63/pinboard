@@ -7,9 +7,10 @@ import { nextDue } from '../../shared/recur.ts';
 
 export default async (req: Request) => {
   if (req.method !== 'POST') return json({ error: 'POST only' }, 405);
-  const { id, action, sig } = await req.json().catch(() => ({}));
-  if (!id || !['complete', 'snooze'].includes(action) || typeof sig !== 'string') return json({ error: 'Bad request' }, 400);
-  if (!safeEqual(sig, await signAction(id, action))) return json({ error: 'Bad signature' }, 403);
+  const { id, action, sig, exp } = await req.json().catch(() => ({}));
+  if (typeof id !== 'string' || !/^[0-9a-f-]{36}$/.test(id) || !['complete', 'snooze'].includes(action) || typeof sig !== 'string' || !Number.isInteger(exp)) return json({ error: 'Bad request' }, 400);
+  if (exp < Date.now() / 1000) return json({ error: 'This notification has expired. Open Pinboard to update the reminder.' }, 410);
+  if (!safeEqual(sig, await signAction(id, action, exp))) return json({ error: 'Bad signature' }, 403);
 
   const sb = db();
   const { data: r } = await sb.from('reminders').select('*').eq('id', id).single();

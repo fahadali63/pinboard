@@ -1,16 +1,20 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useStore, type NotesFilter } from '../../lib/store';
 import { Icon } from '../Icon';
-import { Empty, MenuButton } from '../ui';
-import { noteStamp, NOTE_COLORS } from '../../lib/format';
+import { Empty, MenuButton, useConfirm } from '../ui';
+import { noteStamp, noteColor, dueLabel } from '../../lib/format';
+import { evaluateLines } from '../../lib/math';
+import { fileUrl } from '../../lib/supabase';
+import { drawStroke, isDark, type Stroke } from './ink';
 import type { Note } from '../../../shared/types';
+import { NoteEditor } from './NoteEditor';
 
 export function notesTitle(f: NotesFilter, folders: { id: string; name: string }[]) {
   if (f.type === 'folder') return folders.find((x) => x.id === f.id)?.name ?? 'Folder';
   if (f.type === 'tag') return `#${f.id}`;
   if (f.type === 'archive') return 'Archive';
   if (f.type === 'trash') return 'Recently Deleted';
-  return 'All Notes';
+  return 'Board';
 }
 
 export function filterNotes(notes: Note[], f: NotesFilter) {
@@ -25,50 +29,52 @@ export function filterNotes(notes: Note[], f: NotesFilter) {
   });
 }
 
+type Quick = 'all' | 'pinned' | 'checklists' | 'scans' | 'handwritten';
+
 export function NotesColumn() {
   const s = useStore();
   const view = s.view.section === 'notes' ? s.view : null;
   const [q, setQ] = useState('');
-  const mode = s.profile?.settings.notesView ?? 'list';
+  const [quick, setQuick] = useState<Quick>('all');
+  const searchRef = useRef<HTMLInputElement>(null);
+  const confirm = useConfirm();
+  const mode = s.profile?.settings.notesView ?? 'grid';
   const filter = view?.filter ?? { type: 'all' as const };
 
+  useEffect(() => { if (s.searchFocus) searchRef.current?.focus(); }, [s.searchFocus]);
+
+  const scoped = useMemo(() => filterNotes(s.notes, filter), [s.notes, filter]);
   const list = useMemo(() => {
-    let items = filterNotes(s.notes, filter);
+    let items = scoped;
+    if (quick === 'pinned') items = items.filter((n) => n.pinned);
+    if (quick === 'checklists') items = items.filter((n) => n.preview?.checklist?.length);
+    if (quick === 'scans') items = items.filter((n) => n.preview?.scanPages);
+    if (quick === 'handwritten') items = items.filter((n) => n.preview?.ink);
     const needle = q.trim().toLowerCase();
     if (needle) items = items.filter((n) => `${n.title}\n${n.plain}`.toLowerCase().includes(needle));
-    return items.sort((a, b) => (filter.type === 'trash' ? 0 : Number(b.pinned) - Number(a.pinned)) || b.updated_at.localeCompare(a.updated_at));
-  }, [s.notes, filter, q]);
+    return [...items].sort((a, b) => (filter.type === 'trash' ? 0 : Number(b.pinned) - Number(a.pinned)) || b.updated_at.localeCompare(a.updated_at));
+  }, [scoped, quick, q, filter]);
 
+  const count = (k: Quick) => k === 'all' ? scoped.length
+    : scoped.filter((n) => k === 'pinned' ? n.pinned : k === 'checklists' ? n.preview?.checklist?.length : k === 'scans' ? n.preview?.scanPages : n.preview?.ink).length;
   const pinned = list.filter((n) => n.pinned && filter.type !== 'trash');
   const rest = list.filter((n) => !n.pinned || filter.type === 'trash');
   const title = notesTitle(filter, s.folders);
-  const dark = document.documentElement.dataset.resolvedTheme === 'dark';
-
   const newNote = async () => { const n = await s.createNote(); if (n) s.openNote(n.id); };
+  const reminderFor = (id: string) => s.reminders.find((r) => r.note_id === id && !r.completed_at && r.due_at);
 
-  const snippet = (n: Note) => {
-    if (n.locked) return 'Locked';
-    const lines = n.plain.split('\n').map((l) => l.trim()).filter(Boolean);
-    return (lines[0] === n.title ? lines.slice(1) : lines).join(' ').slice(0, 140) || 'No additional text';
-  };
-
-  const Row = ({ n }: { n: Note }) => mode === 'grid' ? (
-    <button className="card" aria-current={s.noteId === n.id} onClick={() => s.openNote(n.id)}
-      style={n.color ? { background: NOTE_COLORS[n.color]?.[dark ? 1 : 0], borderColor: 'transparent' } : undefined}>
-      <div className="t">{n.locked && <Icon name="lock" size={14} />} {n.title || 'New Note'}</div>
-      <div className="b">{n.locked ? 'Locked' : n.plain.split('\n').slice(n.plain.startsWith(n.title) ? 1 : 0).join('\n').slice(0, 400)}</div>
-      {n.labels.length > 0 && <div className="labels">{n.labels.slice(0, 4).map((l) => <span key={l} className="label-chip">#{l}</span>)}</div>}
-    </button>
-  ) : (
-    <button className="note-row" aria-current={s.noteId === n.id} onClick={() => s.openNote(n.id)}>
-      <div className="t">
-        {n.color && <span className="chip-dot" style={{ background: NOTE_COLORS[n.color]?.[0] }} />}
-        {n.locked && <Icon name="lock" size={14} />}
-        <span style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>{n.title || 'New Note'}</span>
-      </div>
-      <div className="s"><time>{noteStamp(n.updated_at)}</time>{snippet(n)}</div>
-    </button>
-  );
+  const Item = ({ n }: { n: Note }) => mode === 'grid'
+    ? <NoteCard n={n} current={s.noteId === n.id} onOpen={() => s.openNote(n.id)} due={reminderFor(n.id)} />
+    : (
+      <button className="note-row" aria-current={s.noteId === n.id} onClick={() => s.openNote(n.id)}>
+        <div className="t">
+          {n.color && <span className="chip-dot" style={{ background: noteColor(n.color) ?? undefined }} />}
+          {n.locked && <Icon name="lock" size={16} />}
+          <span style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>{n.title || 'New note'}</span>
+        </div>
+        <div className="s"><time>{noteStamp(n.updated_at)}</time>{snippet(n)}</div>
+      </button>
+    );
 
   return (
     <section className="column" aria-label={title}>
@@ -76,51 +82,149 @@ export function NotesColumn() {
         <div className="column-title">
           <button className="icon-btn back" aria-label="Back to folders" onClick={() => s.setPane('nav')}><Icon name="left" /></button>
           <h1>{title}</h1>
-          <button className="icon-btn" aria-label={mode === 'grid' ? 'Show as list' : 'Show as gallery'} title={mode === 'grid' ? 'List' : 'Gallery'}
+          <button className="icon-btn" aria-label={mode === 'grid' ? 'Show as list' : 'Show as board'} title={mode === 'grid' ? 'List' : 'Board'}
             onClick={() => s.updateSettings({ notesView: mode === 'grid' ? 'list' : 'grid' })}><Icon name={mode === 'grid' ? 'rows' : 'grid'} /></button>
           {filter.type === 'trash'
-            ? <MenuButton label="Trash options" items={[{ label: 'Delete all permanently', icon: 'trash', danger: true, run: () => { if (confirm('Permanently delete every note in Recently Deleted? This cannot be undone.')) s.emptyTrash(); } }]} />
-            : <button className="icon-btn accent" aria-label="New note" title="New note" onClick={newNote}><Icon name="compose" /></button>}
+            ? <MenuButton label="Recently Deleted options" items={[{ label: 'Delete all now', icon: 'trash', danger: true, run: async () => {
+                if (await confirm.confirm(`Delete ${list.length} note${list.length === 1 ? '' : 's'} now?`, 'Delete all notes', 'They are gone for good, with their scans and recordings.')) s.emptyTrash();
+              } }]} />
+            : <button className="icon-btn on" aria-label="New note" title="New note" onClick={newNote}><Icon name="compose" /></button>}
         </div>
         <label className="search">
-          <Icon name="search" size={17} />
+          <Icon name="search" size={18} />
           <span className="sr-only">Search notes</span>
-          <input type="search" placeholder="Search" value={q} onChange={(e) => setQ(e.target.value)} />
+          <input ref={searchRef} type="search" placeholder="Search" value={q} onChange={(e) => setQ(e.target.value)} />
         </label>
+        {filter.type !== 'trash' && (
+          <div className="chips" role="group" aria-label="Filter notes">
+            {(['all', 'pinned', 'checklists', 'scans', 'handwritten'] as Quick[]).map((k) => {
+              const c = count(k);
+              if (k !== 'all' && !c) return null;
+              return (
+                <button key={k} className="chip" aria-pressed={quick === k} onClick={() => setQuick(k)}>
+                  {{ all: 'All', pinned: 'Pinned', checklists: 'Checklists', scans: 'Scans', handwritten: 'Handwritten' }[k]}
+                  <span className="count">{c}</span>
+                </button>
+              );
+            })}
+          </div>
+        )}
       </div>
       <div className="column-scroll">
-        {filter.type === 'trash' && list.length > 0 && <p className="small faint" style={{ padding: '0 12px' }}>Notes here stay until you delete them. Open one to restore it.</p>}
+        {filter.type === 'trash' && list.length > 0 && <p className="footnote muted" style={{ margin: '0 0 12px' }}>Deleted notes are kept for 30 days, then removed for good. Open one to restore it.</p>}
         {list.length === 0 && (q
-          ? <Empty title="No results" body={`Nothing in ${title} matches "${q}". Text inside scans, recordings and handwriting is searched too.`} />
-          : filter.type === 'trash' ? <Empty title="Nothing deleted" body="Deleted notes land here." />
+          ? <Empty title={`Nothing matches "${q}"`} body="Search covers note text, scans, recordings and handwriting." />
+          : filter.type === 'trash' ? <Empty title="Nothing deleted" body="Notes you delete stay here for 30 days." />
           : filter.type === 'archive' ? <Empty title="No archived notes" body="Archive notes you want to keep but not see every day." />
-          : <Empty title="No notes yet" body="Write, scan a document, draw, or just tell Keepsake what to remember." action={<button className="btn primary" onClick={newNote}>New note</button>} />)}
-        {pinned.length > 0 && <div className="section-label">Pinned</div>}
-        <div className={mode === 'grid' ? 'cards' : ''}>{pinned.map((n) => <Row key={n.id} n={n} />)}</div>
+          : quick !== 'all' ? <Empty title="Nothing here" body="Try another filter." />
+          : <Empty title="Nothing pinned yet" body="Type, talk or scan to add your first note." action={<button className="btn primary" onClick={newNote}>New note</button>} />)}
+        {pinned.length > 0 && rest.length > 0 && <div className="section-label">Pinned</div>}
+        {pinned.length > 0 && <div className={mode === 'grid' ? 'board' : ''}>{pinned.map((n) => <Item key={n.id} n={n} />)}</div>}
         {pinned.length > 0 && rest.length > 0 && <div className="section-label">Notes</div>}
-        <div className={mode === 'grid' ? 'cards' : ''}>{rest.map((n) => <Row key={n.id} n={n} />)}</div>
+        <div className={mode === 'grid' ? 'board' : ''}>{rest.map((n) => <Item key={n.id} n={n} />)}</div>
       </div>
+      {confirm.node}
     </section>
   );
+}
+
+function snippet(n: Note) {
+  if (n.locked) return 'Locked';
+  const lines = n.plain.split('\n').map((l) => l.trim()).filter(Boolean);
+  return (lines[0] === n.title ? lines.slice(1) : lines).join(' ').slice(0, 140) || 'No additional text';
+}
+
+/** A note on the board: typed, checklist, scanned or handwritten (brand NoteCard). */
+function NoteCard({ n, current, onOpen, due }: { n: Note; current: boolean; onOpen: () => void; due?: { due_at: string | null; all_day: boolean } }) {
+  const p = n.preview ?? {};
+  const lines = n.locked ? [] : n.plain.split('\n').map((l) => l.trim()).filter(Boolean);
+  const body = (lines[0] === n.title ? lines.slice(1) : lines).filter((l) => !/^\[( |x)\]/.test(l));
+  const math = useMemo(() => {
+    if (n.locked) return null;
+    const res = evaluateLines(body);
+    const i = res.findIndex((r) => r?.kind === 'result');
+    return i >= 0 ? { expr: body[i].replace(/=\s*$/, '').trim(), value: (res[i] as { value: string }).value } : null;
+  }, [n.plain]);
+  const text = body.filter((l) => l !== (math ? `${math.expr} =` : '')).join('\n');
+  const tag = n.labels[0];
+
+  return (
+    <button className={`note ${n.color ? `c-${n.color}` : ''}`} aria-current={current} onClick={onOpen}>
+      {n.pinned && <span className="pinned" aria-label="Pinned" />}
+      <h3 className="note-title">{n.locked && <Icon name="lock" size={18} />}{n.title || 'New note'}</h3>
+      {n.locked ? <p className="note-body muted">Locked</p> : <>
+        {p.checklist?.length ? (
+          <ul className="pb-list">
+            {p.checklist.slice(0, 4).map((c, i) => (
+              <li key={i}><span className={`box ${c.done ? 'done' : ''}`}>{c.done && <Icon name="check" size={12} strokeWidth={2.5} />}</span><span className={c.done ? 'done-text' : ''}>{c.text || ' '}</span></li>
+            ))}
+            {(p.checklistTotal ?? 0) > 4 && <li className="footnote muted">{(p.checklistTotal ?? 0) - 4} more</li>}
+          </ul>
+        ) : p.scanPages ? <ScanThumb path={p.scanThumb} />
+          : p.ink ? <InkThumb ink={p.ink} />
+          : text ? <p className="note-body">{text}</p> : null}
+        {math && <span className="math-pill">{math.expr} = <b>{math.value}</b></span>}
+      </>}
+      <div className="note-meta">
+        {due?.due_at ? <><Icon name="clock" />{dueLabel(due)}</>
+          : p.scanPages ? <><Icon name="scan" />Scanned · {p.scanPages} {p.scanPages === 1 ? 'page' : 'pages'}</>
+          : p.ink ? <><Icon name="pen" />Handwritten</>
+          : <span>{noteStamp(n.updated_at)}</span>}
+        {(p.attachments ?? 0) + (p.audio ?? 0) > 0 && <><Icon name="clip" />{(p.attachments ?? 0) + (p.audio ?? 0)}</>}
+        {tag && <span className="tag">#{tag}</span>}
+      </div>
+    </button>
+  );
+}
+
+function ScanThumb({ path }: { path?: string }) {
+  const [url, setUrl] = useState<string | null>(null);
+  useEffect(() => { let live = true; if (path) fileUrl(path).then((u) => live && setUrl(u)).catch(() => undefined); return () => { live = false; }; }, [path]);
+  return (
+    <div className="scan-thumb" aria-hidden="true">
+      {url ? <img src={url} alt="" loading="lazy" /> : <div className="scan-lines"><i style={{ width: '60%' }} /><i /><i /><i style={{ width: '80%' }} /><i style={{ width: '40%' }} /></div>}
+    </div>
+  );
+}
+
+function InkThumb({ ink }: { ink: NonNullable<Note['preview']>['ink'] }) {
+  const ref = useRef<HTMLCanvasElement>(null);
+  useEffect(() => {
+    const c = ref.current;
+    if (!c || !ink) return;
+    const pts = ink.strokes.flatMap((s) => s.pts.filter((_, i) => i % 3 !== 2));
+    if (!pts.length) return;
+    const xs = pts.filter((_, i) => i % 2 === 0), ys = pts.filter((_, i) => i % 2 === 1);
+    const minX = Math.min(...xs) - 8, minY = Math.min(...ys) - 8, w = Math.max(...xs) - minX + 8, h = Math.max(...ys) - minY + 8;
+    const dpr = Math.min(2, devicePixelRatio || 1);
+    const cw = c.clientWidth || 200, ch = c.clientHeight || 84;
+    c.width = cw * dpr; c.height = ch * dpr;
+    const k = Math.min(cw / w, ch / h);
+    const ctx = c.getContext('2d')!;
+    ctx.setTransform(k * dpr, 0, 0, k * dpr, (-minX * k + (cw - w * k) / 2) * dpr, (-minY * k + (ch - h * k) / 2) * dpr);
+    for (const s of ink.strokes) drawStroke(ctx, s as Stroke, isDark());
+  }, [ink]);
+  return <canvas ref={ref} className="ink-thumb" aria-label="Handwritten sketch" />;
 }
 
 export function NoteDetail() {
   const s = useStore();
+  const confirm = useConfirm();
   const note = s.notes.find((n) => n.id === s.noteId);
-  if (!note) return <section className="detail"><div className="detail-empty">{s.notes.length ? 'Select a note' : ''}</div></section>;
+  if (!note) return <section className="detail"><div className="detail-empty">{s.notes.length ? 'Pick a note from the board' : ''}</div></section>;
   return (
     <section className="detail" aria-label="Note">
-      {note.trashed_at ? (
+      {note.trashed_at && (
         <div className="banner" style={{ margin: 12 }}>
           <span style={{ flex: 1 }}>This note is in Recently Deleted.</span>
-          <button className="btn" onClick={() => s.restoreNote(note.id)}>Restore</button>
-          <button className="btn danger" onClick={() => { if (confirm('Delete this note permanently? This cannot be undone.')) s.purgeNote(note.id); }}>Delete now</button>
+          <button className="btn sm" onClick={() => s.restoreNote(note.id)}>Restore note</button>
+          <button className="btn sm danger" onClick={async () => {
+            if (await confirm.confirm(`Delete "${note.title || 'this note'}" now?`, 'Delete note', 'It is gone for good, with its scans and recordings.')) s.purgeNote(note.id);
+          }}>Delete now</button>
         </div>
-      ) : null}
-      <LazyEditor key={note.id} note={note} />
+      )}
+      <NoteEditor key={note.id} note={note} />
+      {confirm.node}
     </section>
   );
 }
-
-import { NoteEditor } from './NoteEditor';
-function LazyEditor({ note }: { note: Note }) { return <NoteEditor note={note} />; }

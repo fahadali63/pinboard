@@ -1,49 +1,94 @@
-# Keepsake
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="public/brand/pinboard-lockup-horizontal-reversed.svg">
+    <img src="public/brand/pinboard-lockup-horizontal.svg" alt="Pinboard" width="320">
+  </picture>
+</p>
 
-Notes, scans, handwriting, reminders and special days in one installable web app, with a
-plain-language assistant you can use in the app or over WhatsApp.
+<p align="center"><b>Everything you keep, held by one pin.</b></p>
+
+<p align="center">
+  Notes, scans, handwriting, attachments and every kind of reminder in one installable app.<br>
+  Add things by typing, talking, or sending a WhatsApp message in plain language.
+</p>
+
+<p align="center">
+  <a href="https://github.com/fahadali63/pinboard/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/fahadali63/pinboard/actions/workflows/ci.yml/badge.svg"></a>
+  <img alt="PWA" src="https://img.shields.io/badge/app-installable%20PWA-191716">
+  <img alt="Node 24" src="https://img.shields.io/badge/node-24-191716">
+</p>
+
+<p align="center"><img src="docs/design-components.png" alt="Pinboard note cards, reminder rows and the Capture bar in light and dark themes" width="860"></p>
+
+---
 
 ## What it does
 
-**Notes** (Apple Notes / Samsung Notes / Google Keep)
-- Rich text: title / heading / body / monostyled, bold, italic, underline, strike, highlight, quotes, dividers
-- Checklists, bulleted and numbered lists, tables
-- Math Notes: `12 × 4 =` shows the answer; `rent = 1,200` defines variables for later lines; `20% of 150 =`; Tab commits the result
-- Handwriting and sketches: pressure-sensitive pen, marker, highlighter, eraser, undo/redo, plain/lined/grid/dotted paper, palm rejection; convert handwriting to text
-- Document scanner: multi-page, corner adjust with auto-detect, Original / Enhanced / Grayscale / Black & white, saved as PDF with searchable text
-- Attachments: photos, files, PDFs, drag and drop or paste; "Grab text" from any image
-- Voice recordings with transcripts
-- Folders, #tags, pin, colours, gallery or list view, archive, Recently Deleted
-- Locked notes encrypted on-device with a notes password
-- Search across titles, text, scans, transcripts and handwriting
-- Export to Markdown, print or save as PDF
+| | |
+| --- | --- |
+| **Board** | Typed, checklist, scanned and handwritten notes as cards in six paper colours. Pin what matters, filter by checklists, scans or handwriting, search everything, including the text inside scans, recordings and handwriting. |
+| **Math in notes** | End a line with `=` and Pinboard solves it: `12 x 450 =` shows **5,400**. Name values (`rent = 1,200`) and use them on later lines. Tab keeps the answer. |
+| **Handwriting** | Pressure-sensitive pen, marker, highlighter and eraser on plain, lined, grid or dotted paper. Palm rejection for Apple Pencil and stylus. Convert handwriting to text. |
+| **Scanning** | Multi-page document scanning with auto-detected edges, corner adjustment and four filters. Saved as a PDF with searchable text. |
+| **Attachments** | Photos, PDFs and files by drag, drop or paste. Voice recordings with transcripts. |
+| **Reminders** | Today, Scheduled, Flagged, Done and your own lists. Times, repeats (daily to yearly, weekdays, chosen days, every N), early alerts, priority, subtasks, links and attached notes. Notifications with Done and Snooze. |
+| **Dates** | Birthdays, anniversaries and special days with countdowns, ages and years together, gift ideas and message templates. Brings over everything from Keepsake. |
+| **Capture** | Type or say "remind me to bring onions tomorrow". Pinboard shows what it understood as a card you can edit, and saves only when you tap Save. |
+| **Pinboard on WhatsApp** | The same requests by text or voice note. Photos and PDFs become scanned notes. Reminders can arrive on WhatsApp too. |
+| **Private by design** | Every row belongs to its owner, locked notes are encrypted on your device, and server keys never reach the browser. See [SECURITY.md](SECURITY.md). |
 
-**Reminders** (Apple Reminders / Keep)
-- Today, Scheduled, All, Flagged, Completed and your own coloured lists
-- Date or date-and-time, repeat (hourly … yearly, weekdays, chosen weekdays, every N, end date), early alerts
-- Priority, flags, subtasks, URLs, linked notes
-- Push notifications with Done and Snooze buttons, plus WhatsApp alerts
+## How it's built
 
-**Special days** (Keepsake v1, carried over)
-- Birthdays, anniversaries, milestones with countdowns, ages and years together
-- The v1 catalogue of special days (Valentine week, Women's Day…), per-day toggles, relationship setting
-- Alert presets (Standard, Gentle, Never miss), gift ideas, message templates, calendar (.ics) export
-- One-tap import of v1 data from the browser or a backup file
-
-**Assistant**
-- In-app Capture (⌘K / Ctrl K): type or speak "remind me to bring onions tomorrow", "add milk to my shopping list", "what's on today?"
-- WhatsApp: the same requests by text or voice note; photos and PDFs become scanned notes
-
-## Stack
-
-React + TipTap (Vite) PWA · Supabase (Postgres, Auth with Google, Storage, Realtime) ·
-Netlify Functions (assistant, vision, WhatsApp webhook, scheduled reminder sender) · Google Gemini · Meta WhatsApp Cloud API · Web Push
-
-```
-src/          app (components, store, scanner, math, crypto)
-shared/       code used by app and server (dates, repeats, documents, special days)
-netlify/      functions + server helpers
-supabase/     schema.sql
+```mermaid
+flowchart LR
+  subgraph Device
+    A[Pinboard PWA<br/>React + TipTap]
+  end
+  subgraph Netlify
+    F1[/api/assist/]
+    F2[/api/vision/]
+    F3[/api/whatsapp/]
+    F4[dispatch<br/>every minute]
+  end
+  S[(Supabase<br/>Postgres · Auth · Storage · Realtime)]
+  G[Gemini]
+  W[WhatsApp Cloud API]
+  A <-->|RLS, realtime| S
+  A --> F1 & F2
+  F1 & F2 & F3 --> G
+  W <--> F3
+  F1 & F3 & F4 --> S
+  F4 -->|Web Push| A
+  F4 --> W
 ```
 
-See [SETUP.md](SETUP.md) to connect the services.
+| Folder | |
+| --- | --- |
+| `src/` | The app: Board, editor, scanner, drawing pad, reminders, Dates, Capture, settings |
+| `shared/` | Code used by both the app and the server: repeats, time zones, documents, Dates |
+| `netlify/` | Server functions: plain-language assistant, vision, WhatsApp webhook, reminder sender |
+| `supabase/schema.sql` | Tables, row level security, storage bucket, realtime, quotas |
+| `public/brand/` | Logo files from the Pinboard brand kit |
+| `tests/` | `npm test` |
+
+## Run it
+
+```bash
+npm install
+cp .env.example .env        # then fill in the values, see SETUP.md
+npm run dev:full            # app + server functions on http://localhost:8888 (needs netlify-cli)
+npm run dev                 # app only on http://localhost:5173
+npm test && npm run typecheck
+```
+
+Connecting Supabase, Google sign-in, Gemini, push notifications and WhatsApp takes about 20 minutes, step by step in **[SETUP.md](SETUP.md)**.
+
+## Brand
+
+<img src="docs/design-logo.png" alt="Pinboard mark, wordmark and app icons" width="560">
+
+Fog `#E0E2DB`, brass `#E6AF2E` and ink `#191716`, used 60 / 30 / 10. Brass marks the one thing that matters on each screen. Type is SF Pro Rounded for titles and SF Pro or Inter for text. The full token set is in [`docs/tokens.json`](docs/tokens.json). The wordmark is set in Nevo; the logo files are outlined, so the app never ships the font.
+
+## Licence
+
+Private project. All rights reserved. Inter is used under the SIL Open Font License.

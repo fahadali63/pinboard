@@ -154,3 +154,23 @@ export function usePrompt() {
 export function Switch({ checked, onChange, label }: { checked: boolean; onChange: (v: boolean) => void; label: string }) {
   return <input type="checkbox" role="switch" className="switch" aria-label={label} checked={checked} onChange={(e) => onChange(e.target.checked)} />;
 }
+
+/** Destructive actions ask once, in a sheet, with a label that names the action. */
+export function useConfirm() {
+  const [state, setState] = useState<{ title: string; body?: string; action: string; resolve: (ok: boolean) => void } | null>(null);
+  const confirm = (title: string, action: string, body?: string) => new Promise<boolean>((resolve) => setState({ title, action, body, resolve }));
+  const close = (ok: boolean) => { state?.resolve(ok); setState(null); };
+  const node = state && (
+    <Sheet title="" onClose={() => close(false)}
+      footer={<>
+        <button className="btn quiet" onClick={() => close(false)}>Cancel</button>
+        <button className="btn danger" autoFocus onClick={() => close(true)}><Icon name="trash" size={18} />{state.action}</button>
+      </>}>
+      <div className="sheet-body">
+        <h2 className="title-3" style={{ margin: 0 }}>{state.title}</h2>
+        {state.body && <p className="muted" style={{ margin: 0 }}>{state.body}</p>}
+      </div>
+    </Sheet>
+  );
+  return { confirm, node };
+}

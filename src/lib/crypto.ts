@@ -28,13 +28,13 @@ export async function createPassword(password: string) {
   const salt = crypto.getRandomValues(new Uint8Array(16));
   const key = await derive(password, salt);
   sessionKey = key;
-  return { salt: b64(salt), ...(await seal(key, 'keepsake-ok')) };
+  return { salt: b64(salt), ...(await seal(key, 'pinboard-ok')) };
 }
 
 export async function unlock(password: string, check: { salt: string; iv: string; data: string }) {
   const key = await derive(password, unb64(check.salt));
   try {
-    if ((await open(key, check)) !== 'keepsake-ok') return false;
+    if ((await open(key, check)) !== 'pinboard-ok') return false;
     sessionKey = key;
     return true;
   } catch {

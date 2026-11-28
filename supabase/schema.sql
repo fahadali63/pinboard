@@ -1,5 +1,5 @@
 -- ════════════════════════════════════════════════════════════════════
--- Keepsake schema. Run once in Supabase → SQL Editor → New query → Run.
+-- Pinboard schema. Run once in Supabase → SQL Editor → New query → Run.
 -- Safe to re-run: every statement is idempotent.
 -- ════════════════════════════════════════════════════════════════════
 
@@ -23,7 +23,7 @@ begin
   values (new.id, coalesce(new.raw_user_meta_data->>'full_name', new.email))
   on conflict (id) do nothing;
   insert into public.reminder_lists (user_id, name, color, sort)
-  values (new.id, 'Reminders', 'blue', 0), (new.id, 'Shopping', 'green', 1);
+  values (new.id, 'Reminders', 'brass', 0), (new.id, 'Groceries', 'green', 1);
   insert into public.folders (user_id, name, sort) values (new.id, 'Notes', 0);
   return new;
 end $$;
@@ -53,6 +53,7 @@ create table if not exists public.notes (
   locked boolean not null default false,
   cipher text,                          -- AES-GCM payload when locked (content/plain cleared)
   paper text not null default 'plain',  -- plain | lined | grid | dotted
+  preview jsonb,                        -- small summary for Board cards (checklist, scan, sketch)
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now()
 );
@@ -109,7 +110,7 @@ create table if not exists public.reminders (
 );
 create index if not exists reminders_due on public.reminders (due_at) where completed_at is null;
 
--- ── Special days (Keepsake) ──────────────────────────────────────────
+-- ── Dates (formerly Keepsake) ──────────────────────────────────────────
 create table if not exists public.dates (
   id uuid primary key default gen_random_uuid(),
   user_id uuid not null default auth.uid() references auth.users on delete cascade,
@@ -191,10 +192,65 @@ end $$;
 
 -- ── Storage: private bucket, each user owns the folder named by their id ─
 insert into storage.buckets (id, name, public, file_size_limit)
-values ('attachments', 'attachments', false, 52428800)
-on conflict (id) do nothing;
+values ('attachments', 'attachments', false, 26214400)
+on conflict (id) do update set file_size_limit = excluded.file_size_limit;
+update storage.buckets set allowed_mime_types = array[
+  'image/jpeg','image/png','image/webp','image/gif','image/heic','image/heif',
+  'application/pdf','audio/webm','audio/ogg','audio/mp4','audio/mpeg','audio/aac','audio/wav','audio/x-m4a',
+  'video/mp4','video/quicktime','text/plain','text/csv','application/zip',
+  'application/msword','application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+  'application/vnd.ms-excel','application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+  'application/vnd.ms-powerpoint','application/vnd.openxmlformats-officedocument.presentationml.presentation'
+] where id = 'attachments';
 
 drop policy if exists "attachments own folder" on storage.objects;
 create policy "attachments own folder" on storage.objects for all
   using (bucket_id = 'attachments' and (storage.foldername(name))[1] = auth.uid()::text)
   with check (bucket_id = 'attachments' and (storage.foldername(name))[1] = auth.uid()::text);
+
+-- ── Columns added after the first release (safe on existing databases) ─
+alter table public.notes add column if not exists preview jsonb;
+
+-- ── WhatsApp numbers can only be linked by the server ───────────────
+-- The app shows a one-time code; sending "link <code>" from the phone proves you own the number.
+-- Signed-in users may unlink (set null) but never set a number or the inbound timestamp themselves.
+create or replace function public.protect_profile() returns trigger
+language plpgsql as $$
+declare jwt_role text := coalesce(nullif(current_setting('request.jwt.claims', true), '')::json->>'role', '');
+begin
+  if jwt_role in ('authenticated', 'anon') then
+    if new.whatsapp_number is distinct from old.whatsapp_number and new.whatsapp_number is not null then
+      raise exception 'Link WhatsApp by sending the code shown in Settings from your phone';
+    end if;
+    new.wa_last_inbound := old.wa_last_inbound;
+  end if;
+  return new;
+end $$;
+drop trigger if exists profiles_protect on public.profiles;
+create trigger profiles_protect before update on public.profiles for each row execute function public.protect_profile();
+
+-- ── Daily AI quota (assistant + vision calls) ───────────────────────
+create table if not exists public.api_usage (
+  user_id uuid not null references auth.users on delete cascade,
+  day date not null default (now() at time zone 'utc')::date,
+  kind text not null,
+  count int not null default 0,
+  primary key (user_id, day, kind)
+);
+alter table public.api_usage enable row level security;
+drop policy if exists own_rows on public.api_usage;
+create policy own_rows on public.api_usage for select using (user_id = auth.uid());
+
+-- Called by the server with the service key. Returns false once today's total reaches p_limit.
+create or replace function public.bump_usage(p_user uuid, p_kind text, p_limit int) returns boolean
+language plpgsql security definer set search_path = public as $$
+declare total int;
+begin
+  select coalesce(sum(count), 0) into total from public.api_usage
+   where user_id = p_user and day = (now() at time zone 'utc')::date;
+  if total >= p_limit then return false; end if;
+  insert into public.api_usage (user_id, kind, count) values (p_user, p_kind, 1)
+  on conflict (user_id, day, kind) do update set count = public.api_usage.count + 1;
+  return true;
+end $$;
+revoke all on function public.bump_usage(uuid, text, int) from public, anon, authenticated;

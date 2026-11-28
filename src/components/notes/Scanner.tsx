@@ -93,7 +93,7 @@ export function Scanner({ onDone, onClose }: { onDone: (r: ScanResult) => void; 
       onDone({ pdfPath, pagePaths, name, text, size: pdfBlob.size });
       onClose();
     } catch (e) {
-      toast(`Scan failed: ${(e as Error).message}`);
+      toast(`Couldn't save the scan: ${(e as Error).message}. Try again, or attach it as a photo.`);
       setBusy(null);
     }
   }
@@ -105,7 +105,7 @@ export function Scanner({ onDone, onClose }: { onDone: (r: ScanResult) => void; 
         {page ? <CornerEditor page={page} onChange={(corners) => setPage({ corners })} /> : (
           <button className="btn big primary" onClick={() => fileRef.current?.click()}><Icon name="scan" /> Take photo or choose images</button>
         )}
-        {busy && <div className="scrim" style={{ position: 'absolute', color: '#fff', fontWeight: 600 }}>{busy}</div>}
+        {busy && <div className="scan-busy" role="status">{busy}</div>}
       </div>
       {page && (
         <div className="ink-tools">
@@ -114,9 +114,9 @@ export function Scanner({ onDone, onClose }: { onDone: (r: ScanResult) => void; 
               <button key={f} aria-pressed={page.filter === f} onClick={() => setPage({ filter: f })}>{{ color: 'Original', enhance: 'Enhanced', gray: 'Grayscale', bw: 'Black & white' }[f]}</button>
             ))}
           </div>
-          <button className="btn" onClick={() => setPage({ corners: defaultCorners(page.src.width, page.src.height) })}>Reset corners</button>
-          <button className="btn" onClick={() => detect(cur, page)}>Auto-detect</button>
-          <button className="btn" onClick={() => {
+          <button className="btn sm" onClick={() => setPage({ corners: defaultCorners(page.src.width, page.src.height) })}>Reset corners</button>
+          <button className="btn sm" onClick={() => detect(cur, page)}>Auto-detect</button>
+          <button className="btn sm" onClick={() => {
             // Rotate 90° clockwise.
             const c = document.createElement('canvas');
             c.width = page.src.height; c.height = page.src.width;
@@ -124,11 +124,11 @@ export function Scanner({ onDone, onClose }: { onDone: (r: ScanResult) => void; 
             ctx.translate(c.width, 0); ctx.rotate(Math.PI / 2); ctx.drawImage(page.src, 0, 0);
             setPage({ src: c, corners: defaultCorners(c.width, c.height), thumb: scaledCopy(c, 160).toDataURL('image/jpeg', 0.7) });
           }}>Rotate</button>
-          <button className="btn danger" onClick={() => { setPages((ps) => ps.filter((_, i) => i !== cur)); setCur(Math.max(0, cur - 1)); }}>Delete page</button>
+          <button className="btn sm danger" onClick={() => { setPages((ps) => ps.filter((_, i) => i !== cur)); setCur(Math.max(0, cur - 1)); }}>Delete page</button>
           <label className="small muted" style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
             <input type="checkbox" checked={readText} onChange={(e) => setReadText(e.target.checked)} /> Make text searchable
           </label>
-          <button className="btn primary" onClick={save} disabled={!!busy}>Save {pages.length > 1 ? `${pages.length} pages` : ''}</button>
+          <button className="btn sm primary" onClick={save} disabled={!!busy}>Save scan{pages.length > 1 ? ` · ${pages.length} pages` : ''}</button>
         </div>
       )}
       <div className="scan-pages">
@@ -178,7 +178,7 @@ function CornerEditor({ page, onChange }: { page: Page; onChange: (c: Pt[]) => v
       onPointerMove={move} onPointerUp={() => (drag.current = null)} onPointerLeave={() => (drag.current = null)}>
       <canvas ref={canvas} />
       <svg viewBox={`0 0 ${disp.w} ${disp.h}`}>
-        <polygon points={pts.map((p) => `${p.x},${p.y}`).join(' ')} fill="rgba(240,165,64,.12)" stroke="#f0a540" strokeWidth="2" />
+        <polygon className="scan-quad" points={pts.map((p) => `${p.x},${p.y}`).join(' ')} />
         {pts.map((p, i) => (
           <circle key={i} className="scan-handle" cx={p.x} cy={p.y} r={14} tabIndex={0} aria-label={['Top left', 'Top right', 'Bottom right', 'Bottom left'][i] + ' corner'}
             onPointerDown={(e) => { drag.current = i; (e.target as Element).setPointerCapture(e.pointerId); }}

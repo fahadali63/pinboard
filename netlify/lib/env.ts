@@ -21,14 +21,30 @@ export function db(): SupabaseClient {
 export const json = (data: unknown, status = 200) =>
   new Response(JSON.stringify(data), { status, headers: { 'content-type': 'application/json' } });
 
+/** Emails allowed to use the server features. Empty means anyone who can sign in. */
+export function isAllowed(email: string | undefined | null) {
+  const list = optEnv('ALLOWED_EMAILS').split(',').map((s) => s.trim().toLowerCase()).filter(Boolean);
+  return !list.length || (!!email && list.includes(email.toLowerCase()));
+}
+
 /** Verifies the Supabase access token sent by the app. */
-export async function requireUser(req: Request): Promise<{ id: string } | Response> {
+export async function requireUser(req: Request): Promise<{ id: string; email?: string } | Response> {
   const token = req.headers.get('authorization')?.replace(/^Bearer\s+/i, '');
   if (!token) return json({ error: 'Sign in first.' }, 401);
   const { data, error } = await db().auth.getUser(token);
   if (error || !data.user) return json({ error: 'Your session expired. Sign in again.' }, 401);
-  return { id: data.user.id };
+  if (!isAllowed(data.user.email)) return json({ error: 'This account is not on the Pinboard allowlist.' }, 403);
+  return { id: data.user.id, email: data.user.email };
 }
+
+/** Counts one AI call for today; false once the daily cap (AI_DAILY_LIMIT, default 300) is reached. */
+export async function takeQuota(userId: string, kind: string) {
+  const limit = Number(optEnv('AI_DAILY_LIMIT', '300')) || 300;
+  const { data, error } = await db().rpc('bump_usage', { p_user: userId, p_kind: kind, p_limit: limit });
+  if (error) { console.error('quota', error.message); return true; } // never lock the owner out over a counter
+  return data === true;
+}
+export const quotaReply = () => json({ error: "You've reached today's limit for AI requests. It resets at midnight UTC." }, 429);
 
 export async function hmacHex(secret: string, message: string) {
   const key = await crypto.subtle.importKey('raw', new TextEncoder().encode(secret), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);

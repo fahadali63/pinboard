@@ -4,7 +4,7 @@ import type { Config, Context } from '@netlify/functions';
 import { db, json, optEnv } from '../lib/env.ts';
 import { assist, readDocument } from '../lib/assistant.ts';
 import { sendText, fetchMedia, verifySignature, markRead, digits } from '../lib/whatsapp.ts';
-import { textToNodes, docToPlain, hashtags } from '../../shared/doc.ts';
+import { textToNodes, docToPlain, hashtags, notePreview } from '../../shared/doc.ts';
 import type { Doc, Profile } from '../../shared/types.ts';
 
 type WaMessage = {
@@ -19,7 +19,7 @@ type WaMessage = {
   interactive?: { button_reply?: { title: string } };
 };
 
-const HELP = `I'm your Keepsake assistant. Try:
+const HELP = `This is Pinboard on WhatsApp. Send things like:
 • remind me to bring onions tomorrow
 • remind me to pay rent on the 1st every month
 • add milk and eggs to my shopping list
@@ -28,7 +28,7 @@ const HELP = `I'm your Keepsake assistant. Try:
 • done with the onions
 • find my note about passport
 • her birthday is 14 March
-Voice notes, photos and PDFs work too: photos are scanned into a note.`;
+Voice notes, photos and PDFs work too. Photos are saved to your Board as scans.`;
 
 export default async (req: Request, context: Context) => {
   const url = new URL(req.url);
@@ -62,8 +62,21 @@ async function handle(m: WaMessage) {
   const from = digits(m.from);
   const { data: profile } = await sb.from('profiles').select('*').eq('whatsapp_number', from).maybeSingle<Profile>();
   if (!profile) {
-    // Only numbers linked in Settings may use the bot.
-    await sendText(m.from, 'This number is not linked to a Keepsake account. Open Keepsake → Settings → WhatsApp and add this number.');
+    // A number is linked only by sending the one-time code shown in Settings, from that phone.
+    const code = /^\s*link\s+(\d{6})\s*$/i.exec(m.text?.body ?? '')?.[1];
+    if (code) {
+      const { data: owner } = await sb.from('profiles').select('id,settings').eq('settings->waLink->>code', code)
+        .gt('settings->waLink->>exp', String(Date.now())).maybeSingle();
+      if (owner) {
+        const settings = { ...(owner.settings ?? {}) };
+        delete settings.waLink;
+        const { error } = await sb.from('profiles').update({ whatsapp_number: from, wa_last_inbound: new Date().toISOString(), settings }).eq('id', owner.id);
+        await sb.from('wa_messages').update({ user_id: owner.id, reply: error ? 'link failed' : 'linked' }).eq('id', m.id);
+        await sendText(m.from, error ? "Couldn't link this number. It may already be linked to another account." : `Linked. This is Pinboard on WhatsApp.\n\n${HELP.split('\n').slice(1).join('\n')}`);
+        return;
+      }
+    }
+    await sendText(m.from, 'This number is not linked to Pinboard. Open Pinboard, go to Settings, then WhatsApp, and send the code shown there.');
     return;
   }
   await sb.from('profiles').update({ wa_last_inbound: new Date().toISOString() }).eq('id', profile.id);
@@ -75,7 +88,7 @@ async function handle(m: WaMessage) {
     reply = await respond(profile, m);
   } catch (e) {
     console.error('whatsapp respond failed', e);
-    reply = 'Something went wrong on my side. Please try again in a minute.';
+    reply = "Couldn't do that just now. Try again in a minute.";
   }
   await sb.from('wa_messages').update({ reply }).eq('id', m.id);
   await sendText(m.from, reply, m.id);
@@ -109,19 +122,19 @@ async function respond(profile: Profile, m: WaMessage): Promise<string> {
       type: 'doc',
       content: [
         { type: 'heading', attrs: { level: 1 }, content: [{ type: 'text', text: title }] },
-        { type: 'media', attrs: { path, kind, name, mime: media.mime, size: media.bytes.length, text: read?.text ?? '' } },
+        { type: 'media', attrs: { path, kind, name, mime: media.mime, size: media.bytes.length, text: read?.text ?? '', pages: media.mime.startsWith('image/') ? [path] : null } },
         ...(read?.text ? textToNodes(read.text) : []),
       ],
     };
     const plain = docToPlain(doc);
-    const { data: note, error } = await db().from('notes').insert({ user_id: profile.id, title, content: doc, plain, labels: hashtags(plain) }).select('id').single();
+    const { data: note, error } = await db().from('notes').insert({ user_id: profile.id, title, content: doc, plain, labels: hashtags(plain), color: kind === 'scan' ? 'sand' : null, preview: notePreview(doc) }).select('id').single();
     if (error) throw error;
     await db().from('attachments').insert({ user_id: profile.id, note_id: note.id, kind, name, mime: media.mime, size: media.bytes.length, path, text_content: read?.text ?? null });
     const preview = read?.text ? `\n\n${read.text.slice(0, 300)}${read.text.length > 300 ? '…' : ''}` : '';
-    return `Saved to notes: "${title}"${preview}`;
+    return `Saved to *Board* as "${title}".${preview}`;
   }
 
-  if (!text) return "I can read text, voice notes, photos and PDFs. Send \"help\" for examples.";
+  if (!text) return 'Send text, a voice note, a photo or a PDF. Send "help" for examples.';
 
   // "snooze 1 hour" / "done" right after a reminder: act on the most recent notified reminder.
   const quick = /^\s*(done|completed?|snooze(?:\s+(\d+)\s*(min|minute|minutes|h|hr|hour|hours))?)\s*$/i.exec(text);
@@ -137,7 +150,7 @@ async function respond(profile: Profile, m: WaMessage): Promise<string> {
       const mins = /^h/i.test(quick[3] ?? 'h') ? n * 60 : n;
       const due = new Date(Date.now() + mins * 60e3);
       await db().from('reminders').update({ due_at: due.toISOString(), all_day: false, notified_at: null }).eq('id', last.id);
-      return `Snoozed "${last.title}" for ${mins >= 60 ? `${mins / 60} hour${mins === 60 ? '' : 's'}` : `${mins} minutes`}.`;
+      return `Done. *${last.title}* moved to ${due.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', timeZone: profile.timezone || 'UTC' })}.`;
     }
   }
 

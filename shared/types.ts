@@ -26,6 +26,7 @@ export type Note = {
   locked: boolean;
   cipher: string | null;
   paper: string;
+  preview: import('./doc.ts').NotePreview | null;
   created_at: string;
   updated_at: string;
 };
@@ -103,6 +104,8 @@ export type ProfileSettings = {
   /** AES-GCM verifier for the notes password */
   lockCheck?: { salt: string; iv: string; data: string } | null;
   legacyImported?: boolean;
+  /** One-time WhatsApp link code (sent from the phone as "link 123456"). */
+  waLink?: { code: string; exp: number } | null;
 };
 
 export type Profile = {

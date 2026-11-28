@@ -15,49 +15,57 @@ export function SettingsView() {
   const s = useStore();
   const p = s.profile;
   const [push, setPush] = useState<PushState>('off');
-  const [wa, setWa] = useState(p?.whatsapp_number ?? '');
   const [busy, setBusy] = useState(false);
   const prompt = usePrompt();
   const legacy = readLegacyLocal();
   useEffect(() => { pushState().then(setPush); }, []);
+  // While a link code is showing, check every 5 seconds whether WhatsApp linked the number.
+  const waCode = s.profile?.settings.waLink?.code;
+  const linked = !!s.profile?.whatsapp_number;
+  useEffect(() => {
+    if (!waCode || linked) return;
+    const t = setInterval(() => s.loadAll(), 5000);
+    return () => clearInterval(t);
+  }, [waCode, linked]);
   if (!p) return null;
   const st = p.settings;
   const theme = st.theme ?? 'system';
 
   async function togglePush(on: boolean) {
     try {
-      if (on) { await enablePush(p!.id); await s.updateSettings({ pushReminders: true }); s.toast('Notifications on for this device'); }
-      else { await disablePush(); s.toast('Notifications off for this device'); }
+      if (on) { await enablePush(p!.id); await s.updateSettings({ pushReminders: true }); s.toast('Done. Notifications are on for this device.'); }
+      else { await disablePush(); s.toast('Notifications are off for this device.'); }
     } catch (e) { s.toast((e as Error).message); }
     setPush(await pushState());
   }
 
-  async function saveWa() {
-    const digits = wa.replace(/\D/g, '');
-    if (digits && digits.length < 8) { s.toast('Include the country code, e.g. 92 300 1234567'); return; }
-    try { await s.updateProfile({ whatsapp_number: digits || null }); s.toast(digits ? 'WhatsApp number linked' : 'WhatsApp unlinked'); }
-    catch (e) { if (String((e as Error).message).includes('duplicate')) s.toast('That number is linked to another account.'); }
+  async function newLinkCode() {
+    const n = crypto.getRandomValues(new Uint32Array(1))[0] % 1_000_000;
+    const code = String(n).padStart(6, '0');
+    await s.updateSettings({ waLink: { code, exp: Date.now() + 15 * 60e3 } });
   }
+  const link = st.waLink && st.waLink.exp > Date.now() ? st.waLink : null;
+  const botDigits = BOT?.replace(/\D/g, '');
 
   async function importLegacy(source: 'local' | File) {
     setBusy(true);
     try {
       const raw = source === 'local' ? readLegacyLocal() : JSON.parse(await source.text());
-      if (!raw) throw new Error('No Keepsake v1 data found');
+      if (!raw) throw new Error('No Keepsake data found in this browser');
       const { settings, dates } = mapLegacy(raw);
       const existing = new Set(s.dates.map((d) => d.legacy_id).filter(Boolean));
       let n = 0;
       for (const d of dates) if (!existing.has(d.legacy_id)) { await s.createDate(d); n++; }
       await s.updateSettings({ keepsake: { ...resolveKeepsake(st.keepsake), ...settings }, legacyImported: true });
-      s.toast(`Imported ${n} date${n === 1 ? '' : 's'} and your Keepsake settings`);
-    } catch (e) { s.toast(`Import failed: ${(e as Error).message}`); } finally { setBusy(false); }
+      s.toast(`Done. Brought over ${n} ${n === 1 ? 'date' : 'dates'} from Keepsake.`);
+    } catch (e) { s.toast(`Couldn't bring dates over: ${(e as Error).message}`); } finally { setBusy(false); }
   }
 
   async function exportAll() {
     const tables = ['folders', 'notes', 'attachments', 'reminder_lists', 'reminders', 'dates'];
     const out: Record<string, unknown> = { exported_at: new Date().toISOString(), profile: p };
     for (const t of tables) out[t] = (await supabase.from(t).select('*')).data;
-    download(new Blob([JSON.stringify(out, null, 2)], { type: 'application/json' }), `keepsake-export-${new Date().toISOString().slice(0, 10)}.json`);
+    download(new Blob([JSON.stringify(out, null, 2)], { type: 'application/json' }), `pinboard-export-${new Date().toISOString().slice(0, 10)}.json`);
   }
 
   async function changePassword() {
@@ -71,29 +79,29 @@ export function SettingsView() {
   }
 
   const pushNote: Record<PushState, string> = {
-    'no-key': 'Push keys are not set up on the server yet.',
+    'no-key': 'Notifications are not set up on the server yet.',
     unsupported: 'This browser cannot show background notifications.',
-    'needs-install': 'On iPhone, tap Share → Add to Home Screen, open Keepsake from there, then turn this on.',
+    'needs-install': 'On iPhone, tap Share, then Add to Home Screen. Open Pinboard from there and turn this on.',
     denied: 'Notifications are blocked for this site in your browser settings.',
-    off: 'Alerts for reminders and special days on this device.',
+    off: 'Alerts for reminders and dates on this device.',
     on: 'This device gets reminder alerts.',
   };
 
   return (
     <section className="column" aria-label="Settings">
-      <div className="column-head" style={{ maxWidth: 752, width: '100%', margin: '0 auto' }}>
+      <div className="column-head wide">
         <div className="column-title">
           <button className="icon-btn back" aria-label="Back" onClick={() => s.setPane('nav')}><Icon name="left" /></button>
           <h1>Settings</h1>
         </div>
       </div>
       <div className="column-scroll">
-        <div className="panel-page">
+        <div className="panel-page wide">
           <div>
             <h2>Account</h2>
             <div className="group">
               <div className="group-row"><span className="grow">Signed in as<span className="small muted" style={{ display: 'block' }}>{s.session?.user.email}</span></span>
-                <button className="btn" onClick={() => { forgetKey(); supabase.auth.signOut(); }}>Sign out</button></div>
+                <button className="btn sm" onClick={() => { forgetKey(); supabase.auth.signOut(); }}>Sign out</button></div>
               <div className="group-row"><span className="grow">Name</span><input className="input" defaultValue={p.display_name ?? ''} onBlur={(e) => s.updateProfile({ display_name: e.target.value })} aria-label="Name" /></div>
               <div className="group-row"><span className="grow">Time zone<span className="small muted" style={{ display: 'block' }}>Used for "tomorrow at 9" and alerts</span></span>
                 <select className="select" value={p.timezone} onChange={(e) => s.updateProfile({ timezone: e.target.value })} aria-label="Time zone">
@@ -111,25 +119,42 @@ export function SettingsView() {
             <div className="group">
               <div className="group-row"><Icon name="bell" /><span className="grow">Push on this device<span className="small muted" style={{ display: 'block' }}>{pushNote[push]}</span></span>
                 <Switch label="Push on this device" checked={push === 'on'} onChange={togglePush} /></div>
-              <div className="group-row"><Icon name="message" /><span className="grow">Also send reminders on WhatsApp<span className="small muted" style={{ display: 'block' }}>Free-form messages work within 24 h of your last message to the bot; after that a Meta-approved template is needed.</span></span>
+              <div className="group-row"><Icon name="message" /><span className="grow">Also send reminders on WhatsApp<span className="small muted" style={{ display: 'block' }}>WhatsApp allows free messages for 24 hours after you last wrote to Pinboard. After that, reminders need an approved message template.</span></span>
                 <Switch label="WhatsApp reminders" checked={st.waReminders !== false} onChange={(v) => s.updateSettings({ waReminders: v })} /></div>
             </div>
           </div>
 
           <div>
-            <h2>WhatsApp assistant</h2>
+            <h2>Pinboard on WhatsApp</h2>
             <div className="group">
-              <div className="group-row" style={{ flexWrap: 'wrap' }}>
-                <span className="grow">Your WhatsApp number<span className="small muted" style={{ display: 'block' }}>With country code. Only this number can control your account.</span></span>
-                <input className="input" style={{ textAlign: 'left', minWidth: 180, background: 'var(--surface-2)', padding: '8px 10px', borderRadius: 6 }} inputMode="tel" placeholder="+92 300 1234567" value={wa} onChange={(e) => setWa(e.target.value)} aria-label="Your WhatsApp number" />
-                <button className="btn primary" onClick={saveWa}>Save</button>
-              </div>
-              {p.whatsapp_number && (
-                <div className="group-row"><span className="grow small">
-                  Linked. Message the Keepsake bot{BOT ? <> at <a href={`https://wa.me/${BOT.replace(/\D/g, '')}?text=help`} target="_blank" rel="noreferrer">+{BOT.replace(/\D/g, '')}</a></> : ''} with things like
-                  “remind me to bring onions tomorrow” or send a voice note or photo.
-                  {p.wa_last_inbound ? ` Last message ${new Date(p.wa_last_inbound).toLocaleString()}.` : ' No messages received yet.'}
+              {p.whatsapp_number ? <>
+                <div className="group-row">
+                  <Icon name="message" />
+                  <span className="grow">Linked to +{p.whatsapp_number}<span className="small muted" style={{ display: 'block' }}>
+                    {p.wa_last_inbound ? `Last message ${new Date(p.wa_last_inbound).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })}` : 'No messages yet'}
+                  </span></span>
+                  <button className="btn sm danger" onClick={() => s.updateProfile({ whatsapp_number: null })}>Unlink</button>
+                </div>
+                <div className="group-row"><span className="grow small muted">
+                  Send things like "remind me to bring onions tomorrow", a voice note, or a photo to scan
+                  {botDigits ? <> to <a href={`https://wa.me/${botDigits}?text=help`} target="_blank" rel="noreferrer noopener">+{botDigits}</a></> : ''}.
                 </span></div>
+              </> : link ? <>
+                <div className="group-row" style={{ flexDirection: 'column', alignItems: 'stretch' }}>
+                  <span>From the phone you want to link, send this message{botDigits ? <> to <b>+{botDigits}</b></> : ' to the Pinboard WhatsApp number'}:</span>
+                  <div className="code-box" aria-label={`link ${link.code.split('').join(' ')}`}>link {link.code}</div>
+                  <span className="small muted">The code works for 15 minutes. This page updates once the number is linked.</span>
+                  <div style={{ display: 'flex', gap: 8 }}>
+                    {botDigits && <a className="btn sm primary" href={`https://wa.me/${botDigits}?text=${encodeURIComponent(`link ${link.code}`)}`} target="_blank" rel="noreferrer noopener">Open WhatsApp</a>}
+                    <button className="btn sm" onClick={() => s.loadAll()}>Check again</button>
+                  </div>
+                </div>
+              </> : (
+                <div className="group-row">
+                  <Icon name="message" />
+                  <span className="grow">Link your number<span className="small muted" style={{ display: 'block' }}>You'll send a one-time code from your phone, so only your number can control your Pinboard.</span></span>
+                  <button className="btn sm primary" onClick={newLinkCode}>Get code</button>
+                </div>
               )}
             </div>
           </div>
@@ -138,24 +163,24 @@ export function SettingsView() {
             <h2>Locked notes</h2>
             <div className="group">
               <div className="group-row"><Icon name="lock" /><span className="grow">{st.lockCheck ? 'Notes password is set' : 'No notes password yet'}<span className="small muted" style={{ display: 'block' }}>Locked notes are encrypted on this device before upload. A forgotten password cannot be recovered.</span></span>
-                {!st.lockCheck && <button className="btn" onClick={changePassword}>Set password</button>}</div>
+                {!st.lockCheck && <button className="btn sm" onClick={changePassword}>Set password</button>}</div>
             </div>
           </div>
 
           <div>
             <h2>Your data</h2>
             <div className="group">
-              <div className="group-row"><Icon name="heart" /><span className="grow">Import from Keepsake v1<span className="small muted" style={{ display: 'block' }}>
-                {legacy ? `Found ${legacy.events?.length ?? 0} saved date(s) from the old Keepsake in this browser.` : 'Your old dates live in the browser you used. Open this page there, or pick a keepsake-backup file.'}
-                {st.legacyImported ? ' Already imported once; running again skips duplicates.' : ''}</span></span>
-                {legacy && <button className="btn primary" disabled={busy} onClick={() => importLegacy('local')}>Import</button>}
-                <label className="btn">Backup file<input type="file" accept="application/json,.json" hidden onChange={(e) => e.target.files?.[0] && importLegacy(e.target.files[0])} /></label>
+              <div className="group-row"><Icon name="calendar" /><span className="grow">Bring over Keepsake dates<span className="small muted" style={{ display: 'block' }}>
+                {legacy ? `Found ${legacy.events?.length ?? 0} saved ${legacy.events?.length === 1 ? 'date' : 'dates'} from Keepsake in this browser.` : 'Keepsake kept dates in the browser you used. Open Pinboard there, or choose a keepsake-backup file.'}
+                {st.legacyImported ? ' Already brought over once. Running it again skips duplicates.' : ''}</span></span>
+                {legacy && <button className="btn sm primary" disabled={busy} onClick={() => importLegacy('local')}>Bring over</button>}
+                <label className="btn sm">Backup file<input type="file" accept="application/json,.json" hidden onChange={(e) => e.target.files?.[0] && importLegacy(e.target.files[0])} /></label>
               </div>
               <div className="group-row"><Icon name="download" /><span className="grow">Export everything<span className="small muted" style={{ display: 'block' }}>Notes, reminders, lists and dates as JSON. Attachments stay in storage.</span></span>
-                <button className="btn" onClick={exportAll}>Export</button></div>
+                <button className="btn sm" onClick={exportAll}>Export</button></div>
             </div>
           </div>
-          <p className="small faint" style={{ margin: 0, textAlign: 'center' }}>Keepsake 2.0</p>
+          <p className="small faint" style={{ margin: 0, textAlign: 'center' }}>Pinboard 2.0 · <a href="https://github.com/fahadali63/pinboard" target="_blank" rel="noreferrer noopener">Source</a></p>
         </div>
       </div>
       {prompt.node}

@@ -37,10 +37,10 @@ export function DaysView() {
 
   function exportIcs() {
     const esc = (v: string) => v.replace(/\\/g, '\\\\').replace(/;/g, '\\;').replace(/,/g, '\\,').replace(/\n/g, '\\n');
-    const lines = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Keepsake//EN'];
+    const lines = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Pinboard//EN'];
     for (const { i, o } of upcoming) {
       const ds = `${o!.y}${String(o!.m).padStart(2, '0')}${String(o!.d).padStart(2, '0')}`;
-      lines.push('BEGIN:VEVENT', `UID:${i.id}@keepsake`, `DTSTART;VALUE=DATE:${ds}`, `SUMMARY:${esc(i.title)}`,
+      lines.push('BEGIN:VEVENT', `UID:${i.id}@pinboard`, `DTSTART;VALUE=DATE:${ds}`, `SUMMARY:${esc(i.title)}`,
         ...(i.idea ? [`DESCRIPTION:${esc(i.idea)}`] : []), ...((i.kind === 'mine' && (i.src as KeepDate).yearly) || i.kind === 'special' ? ['RRULE:FREQ=YEARLY'] : []),
         ...i.alerts.map((a) => {
           // All-day events start at 00:00, so "1 day before at 23:00" is 60 minutes before start.
@@ -50,16 +50,16 @@ export function DaysView() {
         }).flat(), 'END:VEVENT');
     }
     lines.push('END:VCALENDAR');
-    download(new Blob([lines.join('\r\n')], { type: 'text/calendar' }), 'keepsake.ics');
+    download(new Blob([lines.join('\r\n')], { type: 'text/calendar' }), 'pinboard-dates.ics');
   }
 
   return (
-    <section className="column" aria-label="Special days">
-      <div className="column-head" style={{ maxWidth: 792, width: '100%', margin: '0 auto' }}>
+    <section className="column" aria-label="Dates">
+      <div className="column-head wide">
         <div className="column-title">
           <button className="icon-btn back" aria-label="Back" onClick={() => s.setPane('nav')}><Icon name="left" /></button>
-          <h1>Special Days</h1>
-          <button className="icon-btn accent" aria-label="Add a date" title="Add a date" onClick={() => setEdit({ type: 'birthday', yearly: true, know_year: true })}><Icon name="plus" /></button>
+          <h1>Dates</h1>
+          <button className="icon-btn on" aria-label="Add a date" title="Add a date" onClick={() => setEdit({ type: 'birthday', yearly: true, know_year: true })}><Icon name="plus" /></button>
         </div>
         <div className="seg" role="tablist" aria-label="Sections" style={{ alignSelf: 'flex-start' }}>
           {(['upcoming', 'ideas', 'messages', 'setup'] as Tab[]).map((k) => (
@@ -68,16 +68,16 @@ export function DaysView() {
         </div>
       </div>
       <div className="column-scroll">
-        <div className="days-wrap">
+        <div className="days-wrap wide">
           {tab === 'upcoming' && <>
             {!s.dates.length && (
-              <div className="banner"><span style={{ flex: 1 }}>{st.herName ? `Add ${st.herName}'s birthday and your anniversary first.` : 'Add her birthday and your anniversary first, then turn on reminders in Settings.'}</span>
-                <button className="btn primary" onClick={() => setTab('setup')}>Set up</button></div>
+              <div className="banner"><span style={{ flex: 1 }}>{st.herName ? `Add ${st.herName}'s birthday and your anniversary first.` : 'Add her birthday and your anniversary first. Then turn on notifications in Settings.'}</span>
+                <button className="btn sm primary" onClick={() => setTab('setup')}>Set up</button></div>
             )}
             {next && (
-              <button className="next-up" style={{ textAlign: 'left' }} onClick={() => setOpen(next.i)}>
+              <button className="next-up" onClick={() => setOpen(next.i)}>
                 <div className="big">{daysBetween(t, next.o!)}<small>{daysBetween(t, next.o!) === 1 ? 'day' : 'days'}</small></div>
-                <span className="small muted">Next up</span>
+                <span className="when">Next up · {whenLabel(daysBetween(t, next.o!))}</span>
                 <h2>{next.i.title}</h2>
                 <p className="muted">{new Date(next.o!.y, next.o!.m - 1, next.o!.d).toLocaleDateString(undefined, { weekday: 'short', month: 'long', day: 'numeric', year: 'numeric' })}{milestoneLabel(next.i, next.o!) ? ` · ${milestoneLabel(next.i, next.o!)}` : ''}</p>
                 {next.i.idea && <p className="small" style={{ gridColumn: '1 / -1' }}>{next.i.idea}</p>}
@@ -88,22 +88,22 @@ export function DaysView() {
                 {(['all', 'mine', 'special'] as const).map((f) => <button key={f} aria-pressed={filter === f} onClick={() => setFilter(f)}>{{ all: 'Everything', mine: 'My dates', special: 'Special days' }[f]}</button>)}
               </div>
               <span style={{ flex: 1 }} />
-              <button className="btn ghost" onClick={exportIcs}><Icon name="calendar" size={18} /> Add to calendar</button>
+              <button className="btn sm quiet" onClick={exportIcs}><Icon name="calendar" size={18} />Add to calendar</button>
             </div>
             <div className="group">
               {upcoming.length === 0 && <Empty title="Nothing here yet" body="Add a date with the + button." />}
               {upcoming.map(({ i, o }) => {
                 const n = daysBetween(t, o!);
                 return (
-                  <button key={i.id} className={`day-row ${i.key ? 'key' : ''}`} onClick={() => setOpen(i)}>
+                  <button key={i.id} className={`day-row ${n <= 7 ? 'soon' : ''}`} onClick={() => setOpen(i)}>
                     <div className="day-date"><span>{MON[o!.m - 1]}</span><b>{o!.d}</b></div>
-                    <div><div style={{ fontWeight: 600 }}>{i.title}</div><div className="cat">{[i.cat, milestoneLabel(i, o!)].filter(Boolean).join(' · ')}</div></div>
+                    <div><div className="t">{i.title}</div><div className="cat">{[i.cat, milestoneLabel(i, o!)].filter(Boolean).join(' · ')}</div></div>
                     <div className="when">{whenLabel(n)}</div>
                   </button>
                 );
               })}
             </div>
-            <p className="small faint" style={{ margin: 0 }}>Tip: {tip}</p>
+            <p className="footnote muted" style={{ margin: 0 }}>{tip}</p>
           </>}
 
           {tab === 'ideas' && <IdeasTab onAdd={(title, type) => setEdit({ title, type, yearly: true, know_year: true })} />}
@@ -121,12 +121,12 @@ function DayDetail({ item, onClose, onEdit }: { item: DayItem; onClose: () => vo
   const o = nextOccurrence(item, todayYmd())!;
   const n = daysBetween(todayYmd(), o);
   return (
-    <Sheet title={item.title} onClose={onClose} footer={item.kind === 'mine' ? <button className="btn primary" onClick={onEdit}>Edit</button> : undefined}>
+    <Sheet title={item.title} onClose={onClose} footer={item.kind === 'mine' ? <button className="btn sm primary" onClick={onEdit}>Edit date</button> : undefined}>
       <div className="sheet-body">
         <p style={{ margin: 0, fontSize: 17 }}><b>{whenLabel(n)}</b> · {new Date(o.y, o.m - 1, o.d).toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' })}</p>
         {milestoneLabel(item, o) && <p className="muted" style={{ margin: 0 }}>{milestoneLabel(item, o)}</p>}
         {item.about && <p style={{ margin: 0 }}>{item.about}</p>}
-        {item.idea && <div className="banner" style={{ margin: 0 }}><Icon name="gift" /><span>{item.idea}</span></div>}
+        {item.idea && <div className="banner"><Icon name="gift" /><span>{item.idea}</span></div>}
         <div><div className="small muted" style={{ marginBottom: 6 }}>Alerts</div>{item.alerts.map((a, i) => <div key={i} className="small">{alertText(a)}</div>)}</div>
       </div>
     </Sheet>
@@ -155,10 +155,10 @@ function DateSheet({ init, st, onClose }: { init: Partial<KeepDate>; st: Keepsak
   return (
     <Sheet title={f.id ? 'Edit date' : 'New date'} onClose={onClose}
       footer={<>
-        {f.id && <button className="btn danger" onClick={() => { if (confirm(`Delete "${f.title}"?`)) { s.deleteDate(f.id!); onClose(); } }}>Delete</button>}
+        {f.id && <button className="btn sm danger" onClick={() => { s.deleteDate(f.id!); s.toast(`Deleted ${f.title}.`); onClose(); }}>Delete date</button>}
         <span style={{ flex: 1 }} />
-        <button className="btn" onClick={onClose}>Cancel</button>
-        <button className="btn primary" onClick={submit} disabled={!f.title?.trim()}>Save</button>
+        <button className="btn sm quiet" onClick={onClose}>Cancel</button>
+        <button className="btn sm primary" onClick={submit} disabled={!f.title?.trim()}>Save date</button>
       </>}>
       <div className="sheet-body">
         <label className="field"><span>What is it?</span><input className="input" autoFocus value={f.title ?? ''} placeholder="Her birthday" onChange={(e) => set({ title: e.target.value })} /></label>
@@ -193,7 +193,7 @@ function AlertsEditor({ value, onChange }: { value: Alert[]; onChange: (a: Alert
     <div className="group">
       <div className="group-row" style={{ flexWrap: 'wrap', gap: 6 }}>
         <span className="small muted grow">Presets</span>
-        {Object.entries(ALERT_PRESETS).map(([k, v]) => <button key={k} className="btn" onClick={() => onChange(v.map((a) => ({ ...a })))}>{k}</button>)}
+        {Object.entries(ALERT_PRESETS).map(([k, v]) => <button key={k} className="btn sm" onClick={() => onChange(v.map((a) => ({ ...a })))}>{k}</button>)}
       </div>
       {value.map((a, i) => (
         <div className="group-row" key={i}>
@@ -205,7 +205,7 @@ function AlertsEditor({ value, onChange }: { value: Alert[]; onChange: (a: Alert
           <button className="icon-btn" aria-label="Remove alert" onClick={() => onChange(value.filter((_, j) => j !== i))}><Icon name="close" size={16} /></button>
         </div>
       ))}
-      <div className="group-row"><button className="btn ghost" onClick={() => onChange([...value, { days: 1, time: '09:00' }])}><Icon name="plus" size={18} /> Add alert</button></div>
+      <div className="group-row"><button className="btn sm quiet" onClick={() => onChange([...value, { days: 1, time: '09:00' }])}><Icon name="plus" size={18} />Add alert</button></div>
     </div>
   );
 }
@@ -215,7 +215,7 @@ function IdeasTab({ onAdd }: { onAdd: (title: string, type: string) => void }) {
   const cats = ['All', ...new Set(GIFT_IDEAS.map((g) => g.cat))];
   return <>
     <div>
-      <h2 style={{ font: '600 17px var(--font-display)', margin: '0 0 8px' }}>Gift & date ideas</h2>
+      <h2 style={{ font: '600 17px var(--font-rounded)', margin: '0 0 8px' }}>Gift & date ideas</h2>
       <div className="seg" role="group" aria-label="Category" style={{ flexWrap: 'wrap' }}>{cats.map((c) => <button key={c} aria-pressed={cat === c} onClick={() => setCat(c)}>{c}</button>)}</div>
     </div>
     <div className="idea-grid">
@@ -224,12 +224,12 @@ function IdeasTab({ onAdd }: { onAdd: (title: string, type: string) => void }) {
       ))}
     </div>
     <div>
-      <h2 style={{ font: '600 17px var(--font-display)', margin: '8px 0' }}>Dates worth tracking</h2>
+      <h2 style={{ font: '600 17px var(--font-rounded)', margin: '8px 0' }}>Dates worth tracking</h2>
       <div className="group">
         {ADD_IDEAS.map((a) => (
           <div className="group-row" key={a.title}>
             <div className="grow"><div style={{ fontWeight: 600 }}>{a.title}</div><div className="small muted">{a.why}</div></div>
-            <button className="btn" onClick={() => onAdd(a.title, a.type)}>Add</button>
+            <button className="btn sm" onClick={() => onAdd(a.title, a.type)}>Add date</button>
           </div>
         ))}
       </div>
@@ -252,9 +252,9 @@ function MessagesTab({ st, dates }: { st: KeepsakeSettings; dates: KeepDate[] })
     </div>
     <div className="group"><div className="group-row" style={{ whiteSpace: 'pre-wrap', alignItems: 'flex-start' }}>{body}</div></div>
     <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-      {tpl.bodies.length > 1 && <button className="btn" onClick={() => setV(v + 1)}>Another version</button>}
-      <button className="btn" onClick={() => { navigator.clipboard.writeText(body); toast('Copied'); }}><Icon name="copy" size={18} /> Copy</button>
-      <a className="btn primary" href={`https://wa.me/?text=${encodeURIComponent(body)}`} target="_blank" rel="noreferrer"><Icon name="message" size={18} /> Send on WhatsApp</a>
+      {tpl.bodies.length > 1 && <button className="btn sm" onClick={() => setV(v + 1)}>Another version</button>}
+      <button className="btn sm" onClick={() => { navigator.clipboard.writeText(body); toast('Copied the message'); }}><Icon name="copy" size={18} />Copy</button>
+      <a className="btn sm primary" href={`https://wa.me/?text=${encodeURIComponent(body)}`} target="_blank" rel="noreferrer noopener"><Icon name="message" size={18} />Send on WhatsApp</a>
     </div>
     {!st.herName && <p className="small faint" style={{ margin: 0 }}>Add her name in Set up to personalise these.</p>}
   </>;
@@ -277,19 +277,19 @@ function SetupTab({ st, setSt, onAdd }: { st: KeepsakeSettings; setSt: (p: Parti
     </div>
     <div className="group">
       {[['Her birthday', 'birthday'], ['Our anniversary', 'anniversary']].map(([t, type]) => (
-        <div className="group-row" key={t}><span className="grow">{t}</span><button className="btn" onClick={() => onAdd(t, type)}>Add</button></div>
+        <div className="group-row" key={t}><span className="grow">{t}</span><button className="btn sm" onClick={() => onAdd(t, type)}>Add date</button></div>
       ))}
     </div>
     <div>
-      <h2 style={{ font: '600 13px var(--font)', color: 'var(--text-3)', margin: '0 0 6px 16px' }}>Alerts for your dates</h2>
+      <h2 style={{ font: '600 13px var(--font-sans)', color: 'var(--ink-muted)', margin: '0 0 6px 16px' }}>Alerts for your dates</h2>
       <AlertsEditor value={st.dateAlerts} onChange={(dateAlerts) => setSt({ dateAlerts })} />
     </div>
     <div>
-      <h2 style={{ font: '600 13px var(--font)', color: 'var(--text-3)', margin: '0 0 6px 16px' }}>Alerts for special days</h2>
+      <h2 style={{ font: '600 13px var(--font-sans)', color: 'var(--ink-muted)', margin: '0 0 6px 16px' }}>Alerts for special days</h2>
       <AlertsEditor value={st.specialAlerts} onChange={(specialAlerts) => setSt({ specialAlerts })} />
     </div>
     <div>
-      <h2 style={{ font: '600 13px var(--font)', color: 'var(--text-3)', margin: '0 0 6px 16px' }}>Special days to follow</h2>
+      <h2 style={{ font: '600 13px var(--font-sans)', color: 'var(--ink-muted)', margin: '0 0 6px 16px' }}>Special days to follow</h2>
       <div className="group">
         {SPECIAL_DAYS.map((d) => {
           const on = st.enabledSpecial.includes(d.id) || (!st.disabledSpecial.includes(d.id) && (!d.rel || st.relationship === 'both' || d.rel === st.relationship));

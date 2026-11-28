@@ -1,5 +1,7 @@
-// Hand-drawn 24px stroke icons, tuned to sit next to system text at 1.7 stroke.
+// Pinboard web icon set: 24px, 1.75 stroke, rounded caps and joins, drawn in currentColor.
 const P: Record<string, string> = {
+  board: 'M4.5 7.5l6-1.5 3 12-6 1.5z M10 5.5h8.5a1 1 0 0 1 1 1V18a1 1 0 0 1-1 1H13 M15.5 4.5v3',
+  alert: 'M12 20.5a8.5 8.5 0 1 0 0-17 8.5 8.5 0 0 0 0 17z M12 8v4.5 M12 16h.01',
   note: 'M6 3.5h9l3.5 3.5v13.5H6z M14.5 3.5V7.5h4 M9 12h6 M9 15.5h6',
   folder: 'M3.5 7a1.5 1.5 0 0 1 1.5-1.5h4l2 2h8a1.5 1.5 0 0 1 1.5 1.5v8.5A1.5 1.5 0 0 1 19 19H5a1.5 1.5 0 0 1-1.5-1.5z',
   plus: 'M12 5v14 M5 12h14',
@@ -64,7 +66,7 @@ const P: Record<string, string> = {
 
 export type IconName = keyof typeof P;
 
-export function Icon({ name, size = 20, className, strokeWidth = 1.7 }: { name: IconName; size?: number; className?: string; strokeWidth?: number }) {
+export function Icon({ name, size = 20, className, strokeWidth = 1.75 }: { name: IconName; size?: number; className?: string; strokeWidth?: number }) {
   return (
     <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={strokeWidth}
       strokeLinecap="round" strokeLinejoin="round" className={className} aria-hidden="true" focusable="false">

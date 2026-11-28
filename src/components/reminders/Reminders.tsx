@@ -1,14 +1,14 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useStore, type RemFilter } from '../../lib/store';
 import { Icon } from '../Icon';
-import { Empty, MenuButton, Sheet, Switch, usePrompt } from '../ui';
-import { dueLabel, isOverdue, isToday, relDay, LIST_COLORS, toLocalInput, fromLocalInput } from '../../lib/format';
+import { Empty, MenuButton, Sheet, Switch, usePrompt, useConfirm } from '../ui';
+import { dueLabel, isOverdue, isToday, relDay, LIST_COLORS, listColor, toLocalInput, fromLocalInput, safeUrl } from '../../lib/format';
 import { describeRepeat } from '../../../shared/recur';
 import type { Reminder, Repeat } from '../../../shared/types';
 
 export function remTitle(f: RemFilter, lists: { id: string; name: string }[]) {
   return f.type === 'list' ? lists.find((l) => l.id === f.id)?.name ?? 'List'
-    : { today: 'Today', scheduled: 'Scheduled', all: 'All', flagged: 'Flagged', completed: 'Completed' }[f.type];
+    : { today: 'Today', scheduled: 'Scheduled', all: 'Reminders', flagged: 'Flagged', completed: 'Done' }[f.type];
 }
 
 export function remCounts(rs: Reminder[]) {
@@ -22,82 +22,108 @@ export function remCounts(rs: Reminder[]) {
   };
 }
 
+type G = { key: string; title: string; dot?: string; danger?: boolean; items: Reminder[]; listId?: string };
+
+const EMPTY: Record<string, [string, string]> = {
+  today: ['Nothing due today', 'Add one below, or tap Capture and say "remind me to call Ammi at 6".'],
+  completed: ['Nothing done yet', 'Reminders you tick off land here.'],
+  flagged: ['No flagged reminders', 'Flag the ones that matter most.'],
+  scheduled: ['Nothing scheduled', 'Reminders with a date show here, grouped by day.'],
+};
+
 export function RemindersColumn() {
   const s = useStore();
   const filter = s.view.section === 'reminders' ? s.view.filter : { type: 'today' as const };
   const [showDone, setShowDone] = useState(false);
   const prompt = usePrompt();
+  const confirm = useConfirm();
   const list = filter.type === 'list' ? s.lists.find((l) => l.id === filter.id) : null;
-  const color = list ? LIST_COLORS[list.color] : { today: '#3e7bfa', scheduled: '#e5484d', all: '#1d1b18', flagged: '#f76b15', completed: '#8b8d98' }[filter.type as string];
   const title = remTitle(filter, s.lists);
+  const held = (r: Reminder) => !r.completed_at || !!s.doneHold[r.id];
 
   const items = useMemo(() => {
     const top = s.reminders.filter((r) => !r.parent_id);
     let out: Reminder[];
     switch (filter.type) {
-      case 'today': out = top.filter((r) => !r.completed_at && isToday(r)); break;
-      case 'scheduled': out = top.filter((r) => !r.completed_at && r.due_at); break;
-      case 'flagged': out = top.filter((r) => !r.completed_at && r.flagged); break;
+      case 'today': out = top.filter((r) => held(r) && isToday(r)); break;
+      case 'scheduled': out = top.filter((r) => held(r) && r.due_at); break;
+      case 'flagged': out = top.filter((r) => held(r) && r.flagged); break;
       case 'completed': out = top.filter((r) => r.completed_at); break;
-      case 'all': out = top.filter((r) => showDone || !r.completed_at); break;
-      case 'list': out = top.filter((r) => r.list_id === filter.id && (showDone || !r.completed_at)); break;
+      case 'all': out = top.filter((r) => showDone || held(r)); break;
+      case 'list': out = top.filter((r) => r.list_id === filter.id && (showDone || held(r))); break;
     }
     const byDue = (a: Reminder, b: Reminder) => (a.due_at ?? '9').localeCompare(b.due_at ?? '9') || a.sort - b.sort || a.created_at.localeCompare(b.created_at);
     if (filter.type === 'completed') return out.sort((a, b) => (b.completed_at ?? '').localeCompare(a.completed_at ?? ''));
-    return out.sort((a, b) => Number(!!a.completed_at) - Number(!!b.completed_at) || (filter.type === 'list' ? a.sort - b.sort || a.created_at.localeCompare(b.created_at) : byDue(a, b)));
-  }, [s.reminders, filter, showDone]);
+    const settled = (r: Reminder) => Number(!!r.completed_at && !s.doneHold[r.id]);
+    return out.sort((a, b) => settled(a) - settled(b) || byDue(a, b));
+  }, [s.reminders, filter, showDone, s.doneHold]);
 
-  // Group: by day for Scheduled, by list for All / Today
-  const groups = useMemo(() => {
+  const groups = useMemo<G[]>(() => {
     if (filter.type === 'scheduled') {
       const m = new Map<string, Reminder[]>();
       for (const r of items) {
         const k = isOverdue(r) ? 'Overdue' : relDay(new Date(r.due_at!));
         m.set(k, [...(m.get(k) ?? []), r]);
       }
-      return [...m.entries()].map(([k, v]) => ({ key: k, title: k, color: k === 'Overdue' ? 'var(--danger)' : undefined, items: v, listId: undefined as string | undefined }));
+      return [...m.entries()].map(([k, v]) => ({ key: k, title: k, danger: k === 'Overdue', items: v }));
     }
     if (filter.type === 'all') {
-      type G = { key: string; title: string; color: string | undefined; items: Reminder[]; listId: string | undefined };
-      return s.lists.map((l): G => ({ key: l.id, title: l.name, color: LIST_COLORS[l.color], items: items.filter((r) => r.list_id === l.id), listId: l.id }))
-        
-        .concat([{ key: 'none', title: 'No list', color: undefined, items: items.filter((r) => !r.list_id || !s.lists.some((l) => l.id === r.list_id)), listId: undefined } as G])
-        .filter((g) => g.items.length || g.listId);
+      const gs: G[] = s.lists.map((l) => ({ key: l.id, title: l.name, dot: listColor(l.color), items: items.filter((r) => r.list_id === l.id), listId: l.id }));
+      const loose = items.filter((r) => !r.list_id || !s.lists.some((l) => l.id === r.list_id));
+      if (loose.length) gs.push({ key: 'none', title: 'No list', items: loose });
+      return gs;
     }
-    return [{ key: 'one', title: '', color: undefined, items, listId: filter.type === 'list' ? filter.id : undefined }];
+    return [{ key: 'one', title: '', items, listId: filter.type === 'list' ? filter.id : undefined }];
   }, [items, filter, s.lists]);
 
+  const canAdd = filter.type !== 'completed' && filter.type !== 'scheduled';
+
   return (
-    <section className="column" aria-label={title} style={{ ['--rem-color' as string]: color }}>
-      <div className="column-head" style={{ maxWidth: 836, width: '100%', margin: '0 auto' }}>
+    <section className="column" aria-label={title}>
+      <div className="column-head wide">
         <div className="column-title">
           <button className="icon-btn back" aria-label="Back to lists" onClick={() => s.setPane('nav')}><Icon name="left" /></button>
-          <h1 style={{ color }}>{title}</h1>
+          {list && <span style={{ width: 14, height: 14, borderRadius: '50%', background: listColor(list.color), flex: 'none' }} />}
+          <h1>{title}</h1>
           {(filter.type === 'list' || filter.type === 'all') && (
-            <button className="btn ghost small" onClick={() => setShowDone(!showDone)}>{showDone ? 'Hide completed' : 'Show completed'}</button>
+            <button className="btn sm quiet" onClick={() => setShowDone(!showDone)}>{showDone ? 'Hide done' : 'Show done'}</button>
           )}
           {list && <MenuButton label="List options" items={[
             { label: 'Rename list', icon: 'compose', run: async () => { const n = await prompt.ask('Rename list', list.name); if (n?.trim()) s.saveList(list.id, { name: n.trim() }); } },
-            { custom: <div className="swatches">{Object.entries(LIST_COLORS).map(([k, v]) => <button key={k} aria-label={k} style={{ background: v }} onClick={() => s.saveList(list.id, { color: k })} />)}</div> },
+            { custom: <div className="swatches" role="group" aria-label="List colour">{Object.entries(LIST_COLORS).map(([k, v]) => <button key={k} aria-label={k} aria-pressed={list.color === k} style={{ background: v }} onClick={() => s.saveList(list.id, { color: k })} />)}</div> },
             { sep: true },
-            { label: 'Delete list and its reminders', icon: 'trash', danger: true, run: () => { if (confirm(`Delete "${list.name}" and all its reminders? This cannot be undone.`)) s.deleteList(list.id); } },
+            { label: 'Delete list', icon: 'trash', danger: true, run: async () => {
+              const n = s.reminders.filter((r) => r.list_id === list.id).length;
+              const body = n ? `Its ${n} reminder${n === 1 ? '' : 's'} are deleted too. This can't be undone.` : "This can't be undone.";
+              if (await confirm.confirm(`Delete "${list.name}"?`, 'Delete list', body)) s.deleteList(list.id);
+            } },
           ]} />}
         </div>
       </div>
-      <div className="column-scroll" style={{ maxWidth: 820, width: '100%', margin: '0 auto' }}>
-        {filter.type === 'today' && items.length === 0 && <Empty title="Nothing due today" body='Add one below, or press the Capture button and say "remind me to call mum at 6".' />}
-        {filter.type === 'completed' && items.length === 0 && <Empty title="No completed reminders" />}
-        {filter.type === 'flagged' && items.length === 0 && <Empty title="No flagged reminders" body="Flag the ones that matter most." />}
-        {filter.type === 'scheduled' && items.length === 0 && <Empty title="Nothing scheduled" body="Reminders with a date show up here, grouped by day." />}
-        {groups.map((g) => (
-          <div key={g.key}>
-            {g.title && <div className="rem-group-title" style={{ color: g.color }}>{g.title}</div>}
-            {g.items.map((r) => <ReminderRow key={r.id} r={r} />)}
-            {filter.type !== 'completed' && filter.type !== 'scheduled' && (g.listId || filter.type !== 'all') && <NewReminder listId={g.listId} filter={filter} />}
-          </div>
-        ))}
-      </div>
-      {prompt.node}
+      <div className="column-scroll"><div className="wide">
+        {items.length === 0 && EMPTY[filter.type] && <Empty title={EMPTY[filter.type][0]} body={EMPTY[filter.type][1]} />}
+        {groups.map((g) => {
+          const addHere = canAdd && (!!g.listId || filter.type !== 'all');
+          return (
+            <div key={g.key}>
+              {g.title && (
+                <div className="rem-group-title" style={g.danger ? { color: 'var(--danger)' } : undefined}>
+                  {g.danger && <Icon name="alert" />}
+                  {g.dot && <span style={{ width: 12, height: 12, borderRadius: '50%', background: g.dot }} />}
+                  {g.title}
+                </div>
+              )}
+              {(g.items.length > 0 || addHere) && (
+                <div className="rem-group">
+                  {g.items.map((r) => <ReminderRow key={r.id} r={r} />)}
+                  {addHere && <NewReminder listId={g.listId} filter={filter} />}
+                </div>
+              )}
+            </div>
+          );
+        })}
+      </div></div>
+      {prompt.node}{confirm.node}
     </section>
   );
 }
@@ -110,19 +136,20 @@ function NewReminder({ listId, filter }: { listId?: string; filter: RemFilter })
     const title = v.trim();
     if (!title) return;
     setV('');
-    const due = filter.type === 'today' ? (() => { const d = new Date(); d.setHours(18, 0, 0, 0); if (d < new Date()) d.setHours(23, 0); return d.toISOString(); })() : null;
+    const due = filter.type === 'today' ? (() => { const d = new Date(); d.setHours(9, 0, 0, 0); return d.toISOString(); })() : null;
     await s.createReminder({ title, list_id: listId ?? undefined, due_at: due, all_day: filter.type === 'today' });
     ref.current?.focus();
   };
   return (
     <div className="rem-new">
-      <Icon name="plus" size={22} />
-      <input ref={ref} value={v} placeholder="New reminder" aria-label="New reminder" onChange={(e) => setV(e.target.value)}
+      <Icon name="plus" size={24} />
+      <input ref={ref} value={v} placeholder="Add reminder" aria-label="Add reminder" onChange={(e) => setV(e.target.value)}
         onKeyDown={(e) => { if (e.key === 'Enter') add(); }} onBlur={add} />
     </div>
   );
 }
 
+/** One reminder: round check, title, then when and where it came from (brand ReminderRow). */
 export function ReminderRow({ r, sub }: { r: Reminder; sub?: boolean }) {
   const s = useStore();
   const [title, setTitle] = useState(r.title);
@@ -130,37 +157,43 @@ export function ReminderRow({ r, sub }: { r: Reminder; sub?: boolean }) {
   const children = s.reminders.filter((c) => c.parent_id === r.id);
   const list = s.lists.find((l) => l.id === r.list_id);
   const note = r.note_id ? s.notes.find((n) => n.id === r.note_id) : null;
+  const done = !!r.completed_at;
   const overdue = isOverdue(r);
-  const showList = !sub && s.view.section === 'reminders' && s.view.filter.type !== 'list' && list;
-  const color = list ? LIST_COLORS[list.color] : undefined;
+  const today = !done && !overdue && isToday(r);
+  const showList = !sub && s.view.section === 'reminders' && s.view.filter.type !== 'list' && s.view.filter.type !== 'all' && list;
+  const url = safeUrl(r.url);
 
   return (
     <>
-      <div className={`rem-row ${sub ? 'sub' : ''} ${r.completed_at ? 'done' : ''}`} style={color ? { ['--rem-color' as string]: color } : undefined}>
-        <button className="rem-check" role="checkbox" aria-checked={!!r.completed_at} aria-label={`Complete ${r.title}`} onClick={() => s.toggleReminder(r.id)}>
+      <div className={`rem-row ${sub ? 'sub' : ''} ${done ? 'done' : ''} ${today ? 'today' : ''}`}>
+        <button className="rem-check" role="checkbox" aria-checked={done} aria-label={`${done ? 'Mark not done' : 'Mark done'}: ${r.title}`} onClick={() => s.toggleReminder(r.id)}>
           <Icon name="check" size={14} strokeWidth={2.6} />
         </button>
         <div className="rem-body">
           <div style={{ display: 'flex', alignItems: 'baseline' }}>
-            {r.priority > 0 && <span className="rem-prio" aria-label={`Priority ${['', 'low', 'medium', 'high'][r.priority]}`}>{'!'.repeat(r.priority)}</span>}
+            {r.priority > 0 && <span className="rem-prio" aria-label={`${['', 'Low', 'Medium', 'High'][r.priority]} priority`}>{'!'.repeat(r.priority)}</span>}
             <input className="rem-title" value={title} aria-label="Reminder title" onChange={(e) => setTitle(e.target.value)}
-              onBlur={() => { const t = title.trim(); if (!t) s.deleteReminder(r.id); else if (t !== r.title) s.saveReminder(r.id, { title: t }); }}
+              onBlur={() => { const t = title.trim(); if (!t) setTitle(r.title); else if (t !== r.title) s.saveReminder(r.id, { title: t }); }}
               onKeyDown={(e) => { if (e.key === 'Enter') (e.target as HTMLInputElement).blur(); }} />
           </div>
-          {r.notes && <div className="small muted" style={{ whiteSpace: 'pre-wrap' }}>{r.notes}</div>}
+          {r.notes && <div className="rem-notes">{r.notes}</div>}
           <div className="rem-sub">
-            {r.due_at && <span className={overdue ? 'overdue' : ''}>{dueLabel(r)}</span>}
-            {r.repeat && <span title={describeRepeat(r.repeat)}><Icon name="repeat" size={14} /> {describeRepeat(r.repeat)}</span>}
-            {r.early_minutes > 0 && <span><Icon name="bell" size={14} /> early</span>}
-            {showList && <span style={{ color }}>{list!.name}</span>}
-            {note && <button className="btn ghost small" style={{ height: 'auto', padding: 0 }} onClick={() => { s.go({ section: 'notes', filter: { type: 'all' } }); s.openNote(note.id); }}><Icon name="note" size={14} /> {note.title || 'Note'}</button>}
-            {r.url && <a href={r.url} target="_blank" rel="noreferrer"><Icon name="link" size={14} /> link</a>}
-            {r.source === 'whatsapp' && <span className="faint"><Icon name="message" size={14} /> WhatsApp</span>}
-            {children.length > 0 && <span className="faint">{children.filter((c) => c.completed_at).length}/{children.length} subtasks</span>}
+            {done ? <span>Done at {new Date(r.completed_at!).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })}</span> : <>
+              {overdue && <span className="overdue"><Icon name="alert" />Overdue</span>}
+              {r.due_at && <span className={today ? 'due' : ''}>{dueLabel(r)}</span>}
+            </>}
+            {r.repeat && <span><Icon name="repeat" />{describeRepeat(r.repeat)}</span>}
+            {r.early_minutes > 0 && !done && <span><Icon name="bell" />Early alert</span>}
+            {showList && <span><span style={{ width: 8, height: 8, borderRadius: '50%', background: listColor(list!.color) }} />{list!.name}</span>}
+            {note && <button className="btn link" onClick={() => { s.go({ section: 'notes', filter: { type: 'all' } }); s.openNote(note.id); }}><Icon name="note" />{note.title || 'Note'}</button>}
+            {url && <a href={url} target="_blank" rel="noreferrer noopener"><Icon name="link" />{new URL(url).hostname || 'Link'}</a>}
+            {r.source === 'whatsapp' && <span><Icon name="message" />From WhatsApp</span>}
+            {r.source === 'voice' && <span><Icon name="mic" />From voice</span>}
+            {children.length > 0 && <span>{children.filter((c) => c.completed_at).length} of {children.length} subtasks</span>}
           </div>
         </div>
         <div className="rem-tools">
-          {r.flagged && <Icon name="flag" size={18} className="rem-flag" />}
+          {r.flagged && <span className="rem-flag" aria-label="Flagged" style={{ display: 'grid' }}><Icon name="flag" /></span>}
           <button className="icon-btn" aria-label={`Details for ${r.title}`} title="Details" onClick={() => s.openReminder(r.id)}><Icon name="more" /></button>
         </div>
       </div>
@@ -198,9 +231,9 @@ export function ReminderSheet({ id }: { id: string }) {
   return (
     <Sheet title="Details" onClose={() => s.openReminder(null)}
       footer={<>
-        <button className="btn danger" onClick={() => { s.deleteReminder(r.id); }}>Delete</button>
+        <button className="btn sm danger" onClick={() => { s.deleteReminder(r.id); }}><Icon name="trash" size={18} />Delete reminder</button>
         <span style={{ flex: 1 }} />
-        <button className="btn primary" onClick={() => s.openReminder(null)}>Done</button>
+        <button className="btn sm primary" onClick={() => s.openReminder(null)}>Done</button>
       </>}>
       <div className="sheet-body">
         <div className="group">
@@ -293,8 +326,8 @@ export function ReminderSheet({ id }: { id: string }) {
             <div className="group-row"><b className="grow">Subtasks</b><span className="small muted">{children.length}</span></div>
             {children.map((c) => (
               <div className="group-row" key={c.id}>
-                <button className="rem-check" role="checkbox" aria-checked={!!c.completed_at} aria-label={`Complete ${c.title}`} onClick={() => s.toggleReminder(c.id)}><Icon name="check" size={14} strokeWidth={2.6} /></button>
-                <span className="grow" style={c.completed_at ? { color: 'var(--text-3)', textDecoration: 'line-through' } : undefined}>{c.title}</span>
+                <button className="rem-check" role="checkbox" aria-checked={!!c.completed_at} aria-label={`Mark done: ${c.title}`} onClick={() => s.toggleReminder(c.id)}><Icon name="check" size={14} strokeWidth={2.6} /></button>
+                <span className="grow" style={c.completed_at ? { color: 'var(--ink-muted)', textDecoration: 'line-through' } : undefined}>{c.title}</span>
                 <button className="icon-btn" aria-label={`Delete ${c.title}`} onClick={() => s.deleteReminder(c.id)}><Icon name="close" size={16} /></button>
               </div>
             ))}

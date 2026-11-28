@@ -11,13 +11,13 @@ import { MenuButton, usePrompt, type MenuItem } from '../ui';
 import { Media, Ink, MathAndTags } from './extensions';
 import { InkPad } from './InkPad';
 import { Scanner, type ScanResult } from './Scanner';
-import { docToPlain, titleFrom, hashtags, textToNodes } from '../../../shared/doc';
+import { docToPlain, titleFrom, hashtags, textToNodes, notePreview } from '../../../shared/doc';
 import type { Doc, DocNode, Note } from '../../../shared/types';
 import type { InkAttrs } from './ink';
 import { supabase, uploadFile, blobToBase64, api } from '../../lib/supabase';
 import { startRecording, download } from '../../lib/device';
 import { encryptNote, decryptNote, isUnlocked, unlock, createPassword } from '../../lib/crypto';
-import { NOTE_COLORS } from '../../lib/format';
+import { NOTE_COLORS, noteColor } from '../../lib/format';
 
 type InkSession = { attrs: InkAttrs; save: (a: InkAttrs) => void; remove?: () => void; insertText?: (t: string) => void };
 
@@ -41,7 +41,7 @@ export function NoteEditor({ note }: { note: Note }) {
     StarterKit.configure({ link: { openOnClick: false, autolink: true } }),
     TaskList, TaskItem.configure({ nested: true }),
     Highlight, TableKit.configure({ table: { resizable: true } }),
-    Placeholder.configure({ placeholder: ({ pos }) => (pos === 0 ? 'Title' : 'Start writing, type "12 × 4 =" to calculate, or #tag it') }),
+    Placeholder.configure({ placeholder: ({ pos }) => (pos === 0 ? 'Title' : 'Write, or type 12 x 450 = to calculate') }),
     Media,
     Ink.configure({ onEdit: (attrs, save, remove) => setInk({ attrs, save, remove }) }),
     MathAndTags,
@@ -94,6 +94,16 @@ export function NoteEditor({ note }: { note: Note }) {
     lastSaved.current = JSON.stringify(editor.getJSON());
   }, [remote, editor, ready]);
 
+  // Capture → Scan / Draw / Record opens a fresh note straight into that tool.
+  useEffect(() => {
+    if (!ready || !s.pendingTool) return;
+    const tool = s.pendingTool;
+    s.clearPendingTool();
+    if (tool === 'scan') setScanning(true);
+    else if (tool === 'draw') newDrawing();
+    else toggleRecording();
+  }, [ready]);
+
   // Flush pending save when switching notes or closing.
   useEffect(() => () => { if (saveTimer.current) { clearTimeout(saveTimer.current); if (editor) flush(editor); } }, [editor]);
 
@@ -114,7 +124,7 @@ export function NoteEditor({ note }: { note: Note }) {
     if (noteRef.current.locked) {
       await s.saveNote(note.id, { title, cipher: await encryptNote({ content: doc, plain }) });
     } else {
-      await s.saveNote(note.id, { content: doc, plain, title, labels: hashtags(plain) });
+      await s.saveNote(note.id, { content: doc, plain, title, labels: hashtags(plain), preview: notePreview(doc) });
     }
   }
 
@@ -200,14 +210,14 @@ export function NoteEditor({ note }: { note: Note }) {
   async function lockNote() {
     if (!editor || !(await ensureKey())) return;
     const doc = editor.getJSON() as Doc;
-    await s.saveNote(note.id, { locked: true, cipher: await encryptNote({ content: doc, plain: docToPlain(doc) }), content: null, plain: '', labels: [] });
+    await s.saveNote(note.id, { locked: true, cipher: await encryptNote({ content: doc, plain: docToPlain(doc) }), content: null, plain: '', labels: [], preview: null });
     s.toast('Note locked');
   }
   async function removeLock() {
     if (!editor || !(await ensureKey())) return;
     const doc = editor.getJSON() as Doc;
     const plain = docToPlain(doc);
-    await s.saveNote(note.id, { locked: false, cipher: null, content: doc, plain, labels: hashtags(plain) });
+    await s.saveNote(note.id, { locked: false, cipher: null, content: doc, plain, labels: hashtags(plain), preview: notePreview(doc) });
   }
 
   function exportMarkdown() {
@@ -222,7 +232,7 @@ export function NoteEditor({ note }: { note: Note }) {
           <Icon name="lock" size={36} />
           <h2>This note is locked</h2>
           <p>Enter your notes password to view it.</p>
-          <button className="btn primary" onClick={async () => { if (await ensureKey()) setLocked(false); }}>View note</button>
+          <button className="btn primary" onClick={async () => { if (await ensureKey()) setLocked(false); }}>Unlock note</button>
         </div>
         {prompt.node}
       </div>
@@ -246,9 +256,9 @@ export function NoteEditor({ note }: { note: Note }) {
     { sep: true },
     { custom: (
       <div className="swatches" role="group" aria-label="Note colour">
-        <button aria-label="No colour" onClick={() => s.saveNote(note.id, { color: null })} style={{ background: 'var(--surface)' }} />
-        {Object.entries(NOTE_COLORS).map(([k, [light]]) => (
-          <button key={k} aria-label={k} onClick={() => s.saveNote(note.id, { color: k })} style={{ background: light, outline: note.color === k ? '2px solid var(--text)' : undefined }} />
+        <button aria-label="No colour" aria-pressed={!note.color} onClick={() => s.saveNote(note.id, { color: null })} style={{ background: 'var(--surface-raised)' }} />
+        {NOTE_COLORS.map((k) => (
+          <button key={k} aria-label={`${k[0].toUpperCase()}${k.slice(1)}`} aria-pressed={note.color === k} onClick={() => s.saveNote(note.id, { color: k })} style={{ background: noteColor(k)! }} />
         ))}
       </div>
     ) },
@@ -308,7 +318,7 @@ export function NoteEditor({ note }: { note: Note }) {
         <MenuButton label="Attach" icon="clip" items={attachMenu} />
         <T icon="scan" label="Scan documents" run={() => setScanning(true)} />
         <T icon="pen" label="Draw or handwrite" run={newDrawing} />
-        <button className={`icon-btn ${rec ? 'accent' : ''}`} aria-label={rec ? 'Stop recording' : 'Record audio'} title={rec ? 'Stop recording' : 'Record audio'} onClick={toggleRecording} disabled={!ready}>
+        <button className="icon-btn" style={rec ? { color: 'var(--danger)' } : undefined} aria-label={rec ? 'Stop recording' : 'Record audio'} title={rec ? 'Stop recording' : 'Record audio'} onClick={toggleRecording} disabled={!ready}>
           <Icon name={rec ? 'stop' : 'mic'} />
         </button>
         {rec && <span className="small" style={{ color: 'var(--danger)', fontVariantNumeric: 'tabular-nums' }}>{Math.floor(recTime / 60)}:{String(recTime % 60).padStart(2, '0')}</span>}
@@ -319,7 +329,7 @@ export function NoteEditor({ note }: { note: Note }) {
         <button className="icon-btn" aria-label="New note" title="New note" onClick={async () => { const n = await s.createNote(); if (n) s.openNote(n.id); }}><Icon name="compose" /></button>
       </div>
       <input ref={fileInput} type="file" multiple hidden onChange={(ev) => { if (ev.target.files) attach([...ev.target.files]); ev.target.value = ''; }} />
-      <div className={`editor-scroll paper-${note.paper || 'plain'}`} style={note.color ? { background: `color-mix(in srgb, ${NOTE_COLORS[note.color]?.[document.documentElement.dataset.resolvedTheme === 'dark' ? 1 : 0] ?? 'transparent'} 35%, var(--surface))` } : undefined}>
+      <div className={`editor-scroll paper-${note.paper || 'plain'}`} style={noteColor(note.color) ? { background: noteColor(note.color)! } : undefined}>
         <div className="editor-meta">{new Date(note.updated_at).toLocaleString(undefined, { dateStyle: 'long', timeStyle: 'short' })}</div>
         <EditorContent editor={editor} />
       </div>

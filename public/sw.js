@@ -1,8 +1,8 @@
-// Keepsake service worker: offline app shell + reminder notifications with Done / Snooze buttons.
-const CACHE = 'keepsake-shell-v2';
+// Pinboard service worker: offline app shell + reminder notifications with Done / Snooze buttons.
+const CACHE = 'pinboard-shell-v1';
 
 self.addEventListener('install', (e) => {
-  e.waitUntil(caches.open(CACHE).then((c) => c.addAll(['/', '/index.html', '/manifest.webmanifest', '/icon.svg'])).then(() => self.skipWaiting()));
+  e.waitUntil(caches.open(CACHE).then((c) => c.addAll(['/', '/index.html', '/manifest.webmanifest', '/favicon.svg', '/brand/pinboard-mark.svg'])).then(() => self.skipWaiting()));
 });
 
 self.addEventListener('activate', (e) => {
@@ -25,14 +25,14 @@ self.addEventListener('fetch', (e) => {
 
 self.addEventListener('push', (e) => {
   let d = {};
-  try { d = e.data ? e.data.json() : {}; } catch { d = { title: 'Keepsake', body: e.data && e.data.text() }; }
+  try { d = e.data ? e.data.json() : {}; } catch { d = { title: 'Pinboard', body: e.data && e.data.text() }; }
   const actions = d.reminderId ? [{ action: 'complete', title: 'Done' }, { action: 'snooze', title: 'In 1 hour' }] : [];
-  e.waitUntil(self.registration.showNotification(d.title || 'Keepsake', {
+  e.waitUntil(self.registration.showNotification(d.title || 'Pinboard', {
     body: d.body || '',
     tag: d.tag,
     renotify: true,
-    icon: '/icon-512.png',
-    badge: '/icon-512.png',
+    icon: '/icons/app-icon-192.png',
+    badge: '/icons/favicon-32.png',
     data: d,
     actions,
     requireInteraction: !!d.reminderId,
@@ -46,7 +46,7 @@ self.addEventListener('notificationclick', (e) => {
     e.waitUntil(fetch('/api/reminder-action', {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ id: d.reminderId, action: e.action, sig: d.sig[e.action] }),
+      body: JSON.stringify({ id: d.reminderId, action: e.action, sig: d.sig[e.action], exp: d.exp }),
     }));
     return;
   }

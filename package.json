@@ -1,5 +1,5 @@
 {
-  "name": "keepsake",
+  "name": "pinboard",
   "private": true,
   "version": "2.0.0",
   "type": "module",
@@ -8,7 +8,8 @@
     "dev:full": "netlify dev",
     "build": "tsc --noEmit && vite build",
     "typecheck": "tsc --noEmit",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "test": "node --test \"tests/*.test.ts\""
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.119.2",
@@ -35,5 +36,9 @@
     "typescript": "^7.0.2",
     "vite": "^8.4.0",
     "web-push": "^4.0.0"
+  },
+  "description": "Notes, scans, handwriting, reminders and dates, with a WhatsApp assistant.",
+  "engines": {
+    "node": ">=24"
   }
 }

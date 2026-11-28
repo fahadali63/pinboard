@@ -5,8 +5,8 @@ import type { Folder, Note, Reminder, ReminderList, KeepDate, Profile, ProfileSe
 import { nextDue } from '../../shared/recur';
 import { guessTimezone } from '../../shared/time';
 
-const NOTE_COLS = 'id,user_id,folder_id,title,plain,color,labels,pinned,archived,trashed_at,locked,paper,created_at,updated_at';
-const CACHE_KEY = 'keepsake.cache.v2';
+const NOTE_COLS = 'id,user_id,folder_id,title,plain,color,labels,pinned,archived,trashed_at,locked,paper,preview,created_at,updated_at';
+const CACHE_KEY = 'pinboard.cache.v1';
 
 export type NotesFilter = { type: 'all' | 'folder' | 'tag' | 'archive' | 'trash'; id?: string };
 export type RemFilter = { type: 'today' | 'scheduled' | 'all' | 'flagged' | 'completed' | 'list'; id?: string };
@@ -38,6 +38,12 @@ type State = {
   pane: 'nav' | 'list' | 'detail';
   captureOpen: boolean;
   toasts: Toast[];
+  /** Capture can open a new note straight into the scanner or drawing pad. */
+  pendingTool: 'scan' | 'draw' | 'record' | null;
+  /** Bumped by the Search tab to focus the Board search field. */
+  searchFocus: number;
+  /** Reminders just ticked stay visible for 2 seconds so a mis-tap can be undone. */
+  doneHold: Record<string, true>;
 };
 
 type Actions = {
@@ -48,6 +54,9 @@ type Actions = {
   openReminder(id: string | null): void;
   setPane(p: State['pane']): void;
   setCapture(open: boolean): void;
+  startNoteWith(tool: 'scan' | 'draw' | 'record'): Promise<void>;
+  clearPendingTool(): void;
+  focusSearch(): void;
   toast(text: string, action?: Toast['action']): void;
   dismissToast(id: number): void;
 
@@ -114,7 +123,7 @@ export const useStore = create<State & Actions>((set, get) => {
   const fail = (e: unknown, what: string) => {
     console.error(what, e);
     const msg = (e as { message?: string })?.message ?? String(e);
-    get().toast(navigator.onLine ? `${what} failed: ${msg}` : `You're offline. ${what} will need a connection.`);
+    get().toast(navigator.onLine ? `Couldn't finish ${what.toLowerCase()}: ${msg}` : `You're offline. ${what} needs a connection, try again when you're back online.`);
   };
 
   return {
@@ -130,6 +139,9 @@ export const useStore = create<State & Actions>((set, get) => {
     pane: 'list',
     captureOpen: false,
     toasts: [],
+    pendingTool: null,
+    searchFocus: 0,
+    doneHold: {},
 
     init() {
       window.addEventListener('online', () => { set({ online: true }); get().loadAll(); });
@@ -191,6 +203,13 @@ export const useStore = create<State & Actions>((set, get) => {
     openReminder(id) { set({ reminderId: id }); },
     setPane(pane) { set({ pane }); },
     setCapture(captureOpen) { set({ captureOpen }); },
+    async startNoteWith(tool) {
+      set({ captureOpen: false, view: { section: 'notes', filter: { type: 'all' } } });
+      const n = await get().createNote({ folder_id: get().folders[0]?.id ?? null });
+      if (n) set({ pendingTool: tool, noteId: n.id, pane: 'detail' });
+    },
+    clearPendingTool() { set({ pendingTool: null }); },
+    focusSearch() { set({ view: { section: 'notes', filter: { type: 'all' } }, noteId: null, pane: 'list', searchFocus: get().searchFocus + 1 }); },
     toast(text, action) {
       const id = ++toastSeq;
       set({ toasts: [...get().toasts, { id, text, action }] });
@@ -245,7 +264,7 @@ export const useStore = create<State & Actions>((set, get) => {
     async trashNote(id) {
       await get().saveNote(id, { trashed_at: new Date().toISOString(), pinned: false });
       if (get().noteId === id) get().openNote(null);
-      get().toast('Moved to Recently Deleted', { label: 'Undo', run: () => get().restoreNote(id) });
+      get().toast('Moved to Recently Deleted. You can restore it for 30 days.', { label: 'Undo', run: () => get().restoreNote(id) });
     },
     async restoreNote(id) { await get().saveNote(id, { trashed_at: null }); },
     async purgeNote(id) {
@@ -308,12 +327,14 @@ export const useStore = create<State & Actions>((set, get) => {
         const next = nextDue(r.due_at, r.repeat, get().profile?.timezone ?? guessTimezone());
         if (next) {
           await get().saveReminder(id, { due_at: next.toISOString() });
-          get().toast(`Next: ${next.toLocaleString(undefined, { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}`);
+          get().toast(`Done. Next one ${next.toLocaleString(undefined, { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}`);
           return;
         }
       }
+      set({ doneHold: { ...get().doneHold, [id]: true } });
+      setTimeout(() => { const { [id]: _gone, ...rest } = get().doneHold; set({ doneHold: rest }); }, 2000);
       await get().saveReminder(id, { completed_at: new Date().toISOString() });
-      get().toast(`Completed "${r.title}"`, { label: 'Undo', run: () => get().saveReminder(id, { completed_at: null }) });
+      get().toast(`Done. ${r.title}`, { label: 'Undo', run: () => get().saveReminder(id, { completed_at: null }) });
     },
     async deleteReminder(id) {
       const before = get().reminders;

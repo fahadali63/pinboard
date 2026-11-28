@@ -29,15 +29,15 @@ export function ControlView() {
 
   return (
     <section className="column" aria-label="Control center">
-      <div className="column-head" style={{ maxWidth: 752, width: '100%', margin: '0 auto' }}>
+      <div className="column-head wide">
         <div className="column-title">
           <button className="icon-btn back" aria-label="Back" onClick={() => s.setPane('nav')}><Icon name="left" /></button>
           <h1>Control center</h1>
-          <button className="btn" onClick={load} disabled={loading}>{loading ? 'Checking…' : 'Refresh'}</button>
+          <button className="btn sm" onClick={load} disabled={loading}>{loading ? 'Checking' : 'Check again'}</button>
         </div>
       </div>
       <div className="column-scroll">
-        <div className="panel-page">
+        <div className="panel-page wide">
           {err && <div className="banner">{err === 'Owner only.' ? 'Only the owner email set in ADMIN_EMAIL can open this page.' : err}</div>}
           {data && <>
             <div>
@@ -51,7 +51,7 @@ export function ControlView() {
                   </div>
                 ))}
                 <div className="group-row"><span className="grow small">WhatsApp webhook URL<br /><code className="k">{data.whatsapp.webhook}</code></span>
-                  <button className="btn" onClick={() => { navigator.clipboard.writeText(data.whatsapp.webhook); s.toast('Copied'); }}>Copy</button></div>
+                  <button className="btn sm" onClick={() => { navigator.clipboard.writeText(data.whatsapp.webhook); s.toast('Copied the webhook URL'); }}>Copy</button></div>
               </div>
             </div>
             <div>
@@ -61,9 +61,9 @@ export function ControlView() {
               </div>
             </div>
             <div>
-              <h2>WhatsApp agent · last 50 messages</h2>
+              <h2>Pinboard on WhatsApp · last 50 messages</h2>
               <div className="group log">
-                {data.whatsapp.log.length === 0 && <div className="muted">No messages yet. Link your number in Settings, then message the bot.</div>}
+                {data.whatsapp.log.length === 0 && <div className="muted">No messages yet. Link your number in Settings, then send one.</div>}
                 {data.whatsapp.log.map((m) => (
                   <div key={m.id}>
                     <span className="small faint">{new Date(m.created_at).toLocaleString()}</span>
@@ -82,7 +82,7 @@ export function ControlView() {
                   <div key={i}><span className="in">{r.title}</span><span className="small faint">Due {new Date(r.due_at).toLocaleString()} · sent {new Date(r.notified_at).toLocaleString()}</span></div>
                 ))}
                 {data.deliveries.specialDays.map((d) => (
-                  <div key={d.key}><span className="in">{d.key.split(':').slice(0, -3).join(':').replace(/^sp:/, '')}</span><span className="small faint">Special-day alert sent {new Date(d.sent_at).toLocaleString()}</span></div>
+                  <div key={d.key}><span className="in">{d.key.split(':').slice(0, -3).join(':').replace(/^sp:/, '')}</span><span className="small faint">Date alert sent {new Date(d.sent_at).toLocaleString()}</span></div>
                 ))}
               </div>
             </div>

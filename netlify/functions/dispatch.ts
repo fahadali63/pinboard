@@ -52,7 +52,7 @@ export default async () => {
     sent++;
   }
 
-  // 3) Special days (Keepsake). Each alert = {days before, local time}.
+  // 3) Dates (special days). Each alert = {days before, local time}.
   const { data: dates } = await sb.from('dates').select('*');
   const byUser = new Map<string, KeepDate[]>();
   for (const d of (dates ?? []) as KeepDate[]) byUser.set(d.user_id, [...(byUser.get(d.user_id) ?? []), d]);
@@ -68,7 +68,7 @@ export default async () => {
     const today = localParts(now, tz);
     const candidates: { key: string; title: string; body: string; tag: string }[] = [];
     for (const item of allDayItems(list, st)) {
-      const occ = nextOccurrence(item, { y: today.y, m: today.m, d: today.d - 7 > 0 ? today.d : today.d });
+      const occ = nextOccurrence(item, { y: today.y, m: today.m, d: today.d });
       if (!occ) continue;
       for (const a of item.alerts) {
         const [hh, mm] = a.time.split(':').map(Number);
@@ -93,7 +93,17 @@ export default async () => {
     }
   }
 
-  return new Response(JSON.stringify({ sent }), { headers: { 'content-type': 'application/json' } });
+  // 4) Recently Deleted keeps notes for 30 days.
+  const cutoff = new Date(now.getTime() - 30 * 864e5).toISOString();
+  const { data: old } = await sb.from('notes').select('id').lt('trashed_at', cutoff).limit(50);
+  if (old?.length) {
+    const ids = old.map((n) => n.id);
+    const { data: files } = await sb.from('attachments').select('path').in('note_id', ids);
+    if (files?.length) await sb.storage.from('attachments').remove(files.map((f) => f.path));
+    await sb.from('notes').delete().in('id', ids);
+  }
+
+  return new Response(JSON.stringify({ sent, purged: old?.length ?? 0 }), { headers: { 'content-type': 'application/json' } });
 };
 
 export const config: Config = { schedule: '* * * * *' };
