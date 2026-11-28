@@ -1,0 +1,52 @@
+<!-- @dsCard height=288 -->
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Pinboard</title>
+<style>
+  html, body { margin:0; height:100%; }
+  body { background:var(--paper); color:var(--ink); font-family:var(--font-sans); overflow:hidden; }
+  .cover { position:relative; height:288px; overflow:hidden; }
+  .art { position:absolute; top:0; left:480px; width:480px; height:288px; overflow:hidden; }
+  .art svg { display:block; width:480px; height:288px; }
+  .inkb { fill:var(--ink); }
+  .brass { fill:var(--pin); }
+  .deep { fill:var(--pin-strong); }
+  .card { rx:var(--radius-lg); }
+  .ring { stroke:var(--paper); stroke-width:6; }
+  .dot { fill:var(--ink-muted); }
+  .words { position:absolute; left:var(--space-8); bottom:var(--space-8); max-width:440px; }
+  .name { margin:0; font-family:var(--font-rounded); font-size:88px; line-height:.92; font-weight:700; letter-spacing:-.01em; color:var(--ink); }
+  .tag { margin:var(--space-3) 0 0 4px; font-size:14px; line-height:20px; color:var(--ink-muted); }
+</style>
+</head>
+<body>
+<div class="cover">
+<div class="art" aria-hidden="true">
+<svg viewBox="0 0 480 288" width="480" height="288">
+<!--
+  blocks      ink 176x232 slab (the logo's front card) · pin brass 160x200 card bleeding off the right and bottom · pin-strong 120x160 back card · about 40% of 960x288
+  arrangement three notes overlapping like the mark, tilted -8 / +4 / -5 degrees, one slab with satellites, staggered left to right
+  pattern     pins (literal motif): a disc on each note, ring cut in paper like the logo's pin gap, plus four small pin holes in ink-muted at a space-6 pitch
+  scales      card corners radius-lg (20px); pin discs r=16 and r=12 with a 6px paper ring; hole pitch space-6 (24px); gutters space-4
+-->
+<rect class="deep card" x="36" y="84" width="120" height="160" rx="20" transform="rotate(-8 96 164)"/>
+<rect class="inkb card" x="140" y="48" width="176" height="232" rx="20" transform="rotate(4 228 164)"/>
+<rect class="brass card" x="330" y="128" width="160" height="200" rx="20" transform="rotate(-5 410 228)"/>
+<circle class="brass ring" cx="226" cy="52" r="16"/>
+<circle class="inkb ring" cx="402" cy="130" r="12"/>
+<circle class="inkb ring" cx="92" cy="86" r="12"/>
+<circle class="dot" cx="360" cy="40" r="4"/>
+<circle class="dot" cx="384" cy="40" r="4"/>
+<circle class="dot" cx="408" cy="40" r="4"/>
+<circle class="dot" cx="432" cy="40" r="4"/>
+</svg>
+</div>
+<div class="words">
+<h1 class="name">Pinboard</h1>
+<p class="tag">Everything you keep, held by one pin.</p>
+</div>
+</div>
+</body>
+</html>

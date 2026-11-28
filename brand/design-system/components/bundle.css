@@ -1,0 +1,95 @@
+/* Pinboard components. Plain CSS on top of tokens.css; class prefix pb-. */
+body { margin: 0; font-family: var(--font-sans); background: var(--paper); color: var(--ink); -webkit-font-smoothing: antialiased; }
+.pb-stage { padding: var(--space-4); display: flex; flex-wrap: wrap; gap: var(--space-3); align-items: center; }
+.pb-stack { padding: var(--space-4); display: flex; flex-direction: column; gap: var(--space-3); max-width: 420px; }
+.pb-ico { width: 20px; height: 20px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round; }
+.pb-ico-sm { width: 16px; height: 16px; }
+
+/* Button */
+.pb-btn { font: inherit; font-size: 17px; line-height: 22px; font-weight: 600; height: 44px; padding: 0 var(--space-5); display: inline-flex; align-items: center; gap: var(--space-2); border-radius: var(--radius-md); border: 1px solid transparent; cursor: pointer; transition: transform var(--duration-fast) var(--ease-out), background-color var(--duration-fast) var(--ease-out); }
+.pb-btn:active { transform: scale(0.97); }
+.pb-btn:focus-visible, .pb-chip:focus-visible, .pb-check:focus-visible, .pb-icon-btn:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.pb-btn-primary { background: var(--pin); color: var(--on-pin); }
+.pb-btn-primary:hover { background: var(--pin-strong); color: var(--paper); }
+.pb-btn-secondary { background: var(--surface-raised); color: var(--ink); border-color: var(--line-strong); }
+.pb-btn-quiet { background: transparent; color: var(--ink); }
+.pb-btn-quiet:hover { background: var(--surface-sunken); }
+.pb-btn-danger { background: transparent; color: var(--danger); border-color: var(--line-strong); }
+.pb-btn-sm { height: 32px; font-size: 15px; padding: 0 var(--space-3); border-radius: var(--radius-sm); }
+.pb-icon-btn { width: 44px; height: 44px; border-radius: var(--radius-full); border: 0; display: inline-grid; place-items: center; background: var(--surface-sunken); color: var(--ink); cursor: pointer; }
+.pb-icon-btn.pb-on { background: var(--pin); color: var(--on-pin); }
+
+/* Note card */
+.pb-board { padding: var(--space-4); display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--space-5); align-items: start; }
+.pb-note { position: relative; border-radius: var(--radius-lg); padding: var(--space-4); box-shadow: var(--shadow-card); background: var(--surface-raised); color: var(--ink); display: flex; flex-direction: column; gap: var(--space-2); min-height: 150px; }
+.pb-note-butter { background: var(--note-butter); } .pb-note-sage { background: var(--note-sage); }
+.pb-note-sky { background: var(--note-sky); } .pb-note-blush { background: var(--note-blush); }
+.pb-note-lilac { background: var(--note-lilac); } .pb-note-sand { background: var(--note-sand); }
+.pb-note-title { font-family: var(--font-rounded); font-size: 20px; line-height: 25px; font-weight: 600; margin: 0; padding-right: var(--space-6); }
+.pb-note-body { font-size: 15px; line-height: 20px; margin: 0; color: var(--ink); }
+.pb-note-meta { margin-top: auto; display: flex; align-items: center; gap: var(--space-2); font-size: 13px; line-height: 18px; color: var(--ink-muted); }
+.pb-pinned { position: absolute; top: -6px; right: 18px; width: 18px; height: 18px; border-radius: var(--radius-full); background: var(--pin); box-shadow: 0 0 0 3px var(--paper); }
+.pb-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; font-size: 15px; line-height: 20px; }
+.pb-list li { display: flex; gap: var(--space-2); align-items: center; }
+.pb-box { width: 16px; height: 16px; border-radius: var(--radius-xs); border: 1.5px solid var(--line-strong); flex: none; display: grid; place-items: center; }
+.pb-box.pb-done { background: var(--ink); border-color: var(--ink); color: var(--paper); }
+.pb-done-text { text-decoration: line-through; color: var(--ink-muted); }
+.pb-math { font-family: var(--font-mono); font-size: 15px; line-height: 20px; font-weight: 500; background: var(--surface-raised); border-radius: var(--radius-xs); padding: 2px 6px; align-self: flex-start; }
+.pb-math b { color: var(--pin-strong); font-weight: 600; }
+.pb-scan { border-radius: var(--radius-sm); background: var(--surface-raised); padding: var(--space-3); display: grid; gap: 6px; transform: rotate(-1.5deg); border: 1px solid var(--line); }
+.pb-scan i { display: block; height: 6px; border-radius: 3px; background: var(--line); }
+.pb-ink { width: 100%; height: 70px; }
+.pb-ink path { fill: none; stroke: var(--ink); stroke-width: 2.5; stroke-linecap: round; stroke-linejoin: round; }
+.pb-ink .pb-hl { stroke: var(--highlighter); stroke-width: 12; }
+
+/* Chip */
+.pb-chip { font: inherit; font-size: 15px; line-height: 20px; font-weight: 500; height: 34px; padding: 0 var(--space-3); border-radius: var(--radius-full); border: 1px solid var(--line-strong); background: transparent; color: var(--ink); display: inline-flex; align-items: center; gap: var(--space-1); cursor: pointer; }
+.pb-chip.pb-on { background: var(--ink); border-color: var(--ink); color: var(--paper); }
+.pb-chip .pb-count { color: var(--ink-muted); font-size: 12px; }
+.pb-chip.pb-on .pb-count { color: var(--paper); opacity: .75; }
+.pb-tag { font-size: 12px; line-height: 16px; font-weight: 500; padding: 2px 8px; border-radius: var(--radius-full); background: var(--surface-sunken); color: var(--ink); }
+.pb-tag-pin { background: var(--pin-soft); color: var(--ink); }
+
+/* Reminder row */
+.pb-group { background: var(--surface-raised); border-radius: var(--radius-md); overflow: hidden; }
+.pb-row { display: flex; gap: var(--space-3); padding: var(--space-3) var(--space-4); align-items: flex-start; }
+.pb-row + .pb-row { border-top: 1px solid var(--line); }
+.pb-row.pb-today { background: var(--pin-soft); }
+.pb-check { width: 24px; height: 24px; border-radius: var(--radius-full); border: 1.75px solid var(--line-strong); background: transparent; flex: none; margin-top: 1px; cursor: pointer; display: grid; place-items: center; color: var(--paper); }
+.pb-check.pb-done { background: var(--success); border-color: var(--success); }
+.pb-row-main { flex: 1; min-width: 0; display: grid; gap: 2px; }
+.pb-row-title { font-size: 17px; line-height: 22px; font-weight: 600; }
+.pb-row-sub { font-size: 15px; line-height: 20px; color: var(--ink-muted); display: flex; gap: var(--space-2); align-items: center; flex-wrap: wrap; }
+.pb-due { color: var(--pin-strong); font-weight: 600; }
+.pb-overdue { color: var(--danger); font-weight: 600; display: inline-flex; gap: 4px; align-items: center; }
+.pb-src { display: inline-flex; gap: 4px; align-items: center; }
+
+/* Capture bar */
+.pb-capture { display: flex; align-items: center; gap: var(--space-2); background: var(--surface-raised); border-radius: var(--radius-full); padding: 6px 6px 6px var(--space-4); box-shadow: var(--shadow-lifted); }
+.pb-capture-input { flex: 1; border: 0; background: transparent; font: inherit; font-size: 16px; line-height: 21px; color: var(--ink); min-width: 0; padding: 10px 0; }
+.pb-capture-input::placeholder { color: var(--ink-muted); }
+.pb-capture-input:focus { outline: none; }
+.pb-parse { background: var(--pin-soft); border-radius: var(--radius-lg); padding: var(--space-4); display: grid; gap: var(--space-3); }
+.pb-parse-head { font-size: 12px; line-height: 16px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: var(--ink-muted); }
+.pb-parse-fields { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+.pb-field { background: var(--surface-raised); border-radius: var(--radius-sm); padding: 6px 10px; font-size: 15px; line-height: 20px; display: inline-flex; gap: 6px; align-items: center; }
+.pb-field small { font-size: 12px; color: var(--ink-muted); }
+.pb-parse-actions { display: flex; gap: var(--space-2); justify-content: flex-end; }
+
+/* Tab bar */
+.pb-tabbar { flex: 0 1 420px; width: 100%; box-sizing: border-box; display: grid; grid-template-columns: repeat(5, 1fr); align-items: center; background: var(--surface-raised); border-top: 1px solid var(--line); padding: 6px var(--space-2) 10px; max-width: 420px; }
+.pb-tab { display: grid; justify-items: center; gap: 2px; font-size: 11px; line-height: 13px; font-weight: 500; color: var(--ink-muted); background: none; border: 0; font-family: inherit; padding: 4px 0; }
+.pb-tab .pb-ico { width: 24px; height: 24px; }
+.pb-tab.pb-on { color: var(--ink); }
+.pb-tab.pb-on .pb-ico { color: var(--pin-strong); }
+.pb-fab { justify-self: center; width: 52px; height: 52px; border-radius: var(--radius-full); background: var(--pin); color: var(--on-pin); border: 0; display: grid; place-items: center; box-shadow: var(--shadow-lifted); margin-top: -18px; }
+.pb-fab .pb-ico { width: 26px; height: 26px; stroke-width: 2.25; }
+
+/* Agent message (WhatsApp and in-app replies) */
+.pb-chat { padding: var(--space-4); display: grid; gap: var(--space-2); max-width: 420px; background: var(--surface-sunken); }
+.pb-msg { max-width: 82%; padding: 8px 12px; border-radius: 16px; font-size: 15px; line-height: 20px; }
+.pb-msg-me { justify-self: end; background: var(--ink); color: var(--paper); border-bottom-right-radius: 6px; }
+.pb-msg-agent { justify-self: start; background: var(--surface-raised); color: var(--ink); border-bottom-left-radius: 6px; }
+.pb-msg-agent b { font-weight: 600; }
+.pb-msg-time { display: block; font-size: 11px; line-height: 14px; color: var(--ink-muted); margin-top: 4px; }
+.pb-msg-me .pb-msg-time { color: var(--paper); opacity: .7; }
