@@ -18,7 +18,7 @@
   <img alt="Node 24" src="https://img.shields.io/badge/node-24-191716">
 </p>
 
-<p align="center"><img src="docs/design-components.png" alt="Pinboard note cards, reminder rows and the Capture bar in light and dark themes" width="860"></p>
+<p align="center"><img src="docs/iphone-mockup.png" alt="Pinboard on iPhone: the Board in light, Today reminders in dark, a note with math in pure black, and Capture" width="960"></p>
 
 ---
 
@@ -35,6 +35,7 @@
 | **Dates** | Birthdays, anniversaries and special days with countdowns, ages and years together, gift ideas and message templates. Brings over everything from Keepsake. |
 | **Capture** | Type or say "remind me to bring onions tomorrow". Pinboard shows what it understood as a card you can edit, and saves only when you tap Save. |
 | **Pinboard on WhatsApp** | The same requests by text or voice note. Photos and PDFs become scanned notes. Reminders can arrive on WhatsApp too. |
+| **Themes** | Light, dark, and pure black (AMOLED) for OLED screens. Follows your device or set it yourself. |
 | **Private by design** | Every row belongs to its owner, locked notes are encrypted on your device, and server keys never reach the browser. See [SECURITY.md](SECURITY.md). |
 
 ## How it's built
@@ -70,6 +71,7 @@ flowchart LR
 | `supabase/schema.sql` | Tables, row level security, storage bucket, realtime, quotas |
 | `public/brand/` | Logo files from the Pinboard brand kit |
 | `tests/` | `npm test` |
+| `mockup/iphone.html` | Dev-only iPhone mockup of the live app (`npm run dev`, then open `/mockup/iphone.html`) |
 
 ## Run it
 
@@ -84,6 +86,8 @@ npm test && npm run typecheck
 Connecting Supabase, Google sign-in, Gemini, push notifications and WhatsApp takes about 20 minutes, step by step in **[SETUP.md](SETUP.md)**.
 
 ## Brand
+
+<img src="docs/design-components.png" alt="Pinboard note cards, reminder rows and the Capture bar in light and dark themes" width="760">
 
 <img src="docs/design-logo.png" alt="Pinboard mark, wordmark and app icons" width="560">
 

@@ -111,6 +111,10 @@ export function SettingsView() {
                 <div className="seg" role="group" aria-label="Appearance">
                   {(['system', 'light', 'dark'] as const).map((t) => <button key={t} aria-pressed={theme === t} onClick={() => s.updateSettings({ theme: t })}>{t[0].toUpperCase() + t.slice(1)}</button>)}
                 </div></div>
+              {theme !== 'light' && (
+                <div className="group-row"><span className="grow">Pure black (AMOLED)<span className="small muted" style={{ display: 'block' }}>True black in dark mode. Saves battery on OLED screens.</span></span>
+                  <Switch label="Pure black dark mode" checked={!!st.amoled} onChange={(v) => s.updateSettings({ amoled: v })} /></div>
+              )}
             </div>
           </div>
 

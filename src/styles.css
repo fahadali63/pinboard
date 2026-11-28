@@ -2,7 +2,8 @@
    ink text, brass for the one thing that matters on each screen. */
 
 @font-face { font-family: Inter; src: url('/fonts/Inter-Regular.otf') format('opentype'); font-weight: 400; font-display: swap; }
-@font-face { font-family: Inter; src: url('/fonts/Inter-SemiBold.otf') format('opentype'); font-weight: 500 600; font-display: swap; }
+@font-face { font-family: Inter; src: url('/fonts/Inter-Medium.otf') format('opentype'); font-weight: 500; font-display: swap; }
+@font-face { font-family: Inter; src: url('/fonts/Inter-SemiBold.otf') format('opentype'); font-weight: 600; font-display: swap; }
 @font-face { font-family: Inter; src: url('/fonts/Inter-Bold.otf') format('opentype'); font-weight: 700; font-display: swap; }
 
 :root {
@@ -66,8 +67,16 @@
   color-scheme: dark;
 }
 
+/* Must come after both dark blocks so it wins when either is active. */
+:root[data-amoled] {
+  --paper: #000000; --surface-raised: #121211; --surface-sunken: #0A0A09; --line: #242320; --line-strong: #5E5B55;
+  --note-butter: #2A2410; --note-sage: #13211A; --note-sky: #101C29; --note-blush: #2A161A; --note-lilac: #1D1930; --note-sand: #241C14;
+  --shadow-card: none; --shadow-lifted: 0 0 0 1px #242320; --shadow-sheet: 0 0 0 1px #242320;
+}
+:root[data-amoled] .detail, :root[data-amoled] .editor-bar { background: var(--paper); }
 * { box-sizing: border-box; }
 html, body, #root { height: 100%; }
+html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
 body {
   margin: 0; background: var(--paper); color: var(--ink);
   font: 15px/20px var(--font-sans); -webkit-font-smoothing: antialiased; text-rendering: optimizeLegibility;
@@ -523,7 +532,23 @@ code.k { font-family: var(--font-mono); font-size: 13px; background: var(--surfa
   .column-title .back, .editor-bar .back { display: inline-grid; }
   .column-scroll { padding-bottom: calc(120px + env(safe-area-inset-bottom)); }
   .app:not(.wide-list) .board, .board { grid-template-columns: 1fr 1fr; gap: var(--space-3); }
-  .note { min-height: 116px; padding: var(--space-3); }
+  .note { min-height: 112px; padding: var(--space-3); gap: 6px; border-radius: 16px; }
+  .note-title { font-size: 17px; line-height: 22px; padding-right: var(--space-5); }
+  .note-body { font-size: 15px; line-height: 20px; -webkit-line-clamp: 5; }
+  .note-meta { font-size: 12px; line-height: 16px; gap: 6px; }
+  .note-meta svg { width: 14px; height: 14px; }
+  .pb-list { font-size: 15px; line-height: 20px; gap: 4px; }
+  .math-pill { font-size: 13px; line-height: 18px; }
+  .column-head { padding: calc(var(--space-3) + env(safe-area-inset-top)) var(--space-4) var(--space-2); gap: var(--space-2); }
+  .column-title { min-height: 44px; }
+  .column-title h1 { font-size: 30px; line-height: 36px; letter-spacing: 0; }
+  .section-label { font-size: 20px; line-height: 25px; padding: var(--space-5) 0 var(--space-2); }
+  .rem-group-title { font-size: 20px; line-height: 25px; padding: var(--space-6) 0 var(--space-2); }
+  .rem-row { padding: var(--space-3) var(--space-1) var(--space-3) var(--space-3); gap: var(--space-3); }
+  .rem-sub { font-size: 14px; line-height: 19px; gap: 2px var(--space-2); }
+  .chip { height: 32px; font-size: 14px; }
+  .next-up h2 { font-size: 24px; line-height: 30px; }
+  .sheet-body { padding: var(--space-2) var(--space-4) calc(var(--space-4) + env(safe-area-inset-bottom)); }
   .ProseMirror { padding: var(--space-3) var(--space-4) 40vh; }
   .rem-tools { opacity: 1; }
   .capture-fab { display: none; }

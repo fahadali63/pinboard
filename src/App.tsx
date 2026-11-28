@@ -13,26 +13,35 @@ import { Icon } from './components/Icon';
 import { readLegacyLocal } from './lib/legacy';
 import { isMac } from './lib/device';
 
+function readLocalTheme(): { theme: 'system' | 'light' | 'dark'; amoled: boolean } {
+  try { return { theme: 'system', amoled: false, ...JSON.parse(localStorage.getItem('pinboard.theme') || '{}') }; } catch { return { theme: 'system', amoled: false }; }
+}
+
 function useTheme() {
-  const pref = useStore((s) => s.profile?.settings.theme ?? 'system');
+  const pref = useStore((s) => s.profile?.settings.theme ?? readLocalTheme().theme);
+  const amoled = useStore((s) => s.profile?.settings.amoled ?? readLocalTheme().amoled);
   useEffect(() => {
     const mq = matchMedia('(prefers-color-scheme: dark)');
     const apply = () => {
       const resolved = pref === 'system' ? (mq.matches ? 'dark' : 'light') : pref;
       if (pref === 'system') delete document.documentElement.dataset.theme; else document.documentElement.dataset.theme = pref;
       document.documentElement.dataset.resolvedTheme = resolved;
-      document.querySelector('meta[name="theme-color"]')?.setAttribute('content', resolved === 'dark' ? '#191716' : '#EDEEE9');
+      if (resolved === 'dark' && amoled) document.documentElement.dataset.amoled = ''; else delete document.documentElement.dataset.amoled;
+      document.querySelector('meta[name="theme-color"]')?.setAttribute('content', resolved === 'dark' ? (amoled ? '#000000' : '#191716') : '#EDEEE9');
+      // Remember on this device so the next launch opens in the right theme before sign-in finishes.
+      try { localStorage.setItem('pinboard.theme', JSON.stringify({ theme: pref, amoled })); } catch { /* private mode */ }
     };
     apply();
     mq.addEventListener('change', apply);
     return () => mq.removeEventListener('change', apply);
-  }, [pref]);
+  }, [pref, amoled]);
 }
 
 export function App() {
   const s = useStore();
   useTheme();
-  useEffect(() => { if (configured) s.init(); }, []);
+  const demo = import.meta.env.DEV && !!(window as unknown as { __demo?: boolean }).__demo;
+  useEffect(() => { if (configured && !demo) s.init(); }, []);
 
   // ⌘K / Ctrl+K opens Capture, ⌘N / Alt+N a new note
   useEffect(() => {
@@ -50,9 +59,9 @@ export function App() {
   }, []);
 
   // Clean ?reminder= / ?view= after reading them
-  useEffect(() => { if (location.search) history.replaceState(null, '', location.pathname); }, []);
+  useEffect(() => { if (location.search && !demo) history.replaceState(null, '', location.pathname); }, []);
 
-  if (!configured) return <SetupNeeded />;
+  if (!configured && !demo) return <SetupNeeded />;
   if (!s.ready) return <div className="gate" aria-busy="true"><img src="/brand/pinboard-mark.svg" alt="Pinboard" width={56} height={56} /></div>;
   if (!s.session) return <SignIn />;
 
@@ -84,7 +93,7 @@ export function App() {
         <button className="tab" aria-current={tab === 'reminders' ? 'page' : undefined} onClick={() => s.go({ section: 'reminders', filter: { type: 'today' } })}><Icon name="bell" />Reminders</button>
         <button className="tab-fab" aria-label="Capture: type, talk, scan or draw" onClick={() => s.setCapture(true)}><Icon name="plus" strokeWidth={2.25} /></button>
         <button className="tab" aria-current={tab === 'days' ? 'page' : undefined} onClick={() => s.go({ section: 'days' })}><Icon name="calendar" />Dates</button>
-        <button className="tab" aria-current={tab === 'more' ? 'page' : undefined} onClick={() => s.focusSearch()}><Icon name="search" />Search</button>
+        <button className="tab" aria-current={v.section === 'settings' || v.section === 'control' ? 'page' : undefined} onClick={() => s.go({ section: 'settings' })}><Icon name="gear" />Settings</button>
       </nav>
       {s.captureOpen && <Capture />}
       {s.reminderId && <ReminderSheet id={s.reminderId} />}

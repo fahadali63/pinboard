@@ -1,0 +1,89 @@
+<!doctype html>
+<!-- Development-only mockup: the live app inside Pro Max-sized frames (440 × 956 pt).
+     Open with `npm run dev`, then http://localhost:5173/mockup/iphone.html -->
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Pinboard on iPhone</title>
+  <style>
+    :root { --fog: #E0E2DB; --ink: #191716; --muted: #5C5A55; }
+    * { box-sizing: border-box; }
+    body { margin: 0; background: var(--fog); color: var(--ink); font: 15px/20px -apple-system, "SF Pro Text", Inter, system-ui, sans-serif; }
+    header { display: flex; align-items: center; justify-content: space-between; padding: 40px 64px 8px; }
+    header img { height: 44px; }
+    header p { margin: 0; color: var(--muted); font-size: 17px; }
+    .row { display: flex; gap: 48px; justify-content: center; padding: 32px 64px 56px; flex-wrap: nowrap; }
+    figure { margin: 0; display: grid; gap: 16px; justify-items: center; }
+    figcaption { font: 600 17px/22px ui-rounded, "SF Pro Rounded", Inter, system-ui, sans-serif; }
+    figcaption span { display: block; font: 400 13px/18px -apple-system, Inter, system-ui, sans-serif; color: var(--muted); text-align: center; }
+
+    /* Device: titanium band, black bezel, screen 440 × 956 with 62pt corners */
+    .phone { position: relative; width: 476px; height: 992px; border-radius: 80px; padding: 18px;
+      background: linear-gradient(145deg, #8E8C86 0%, #4A4844 18%, #6B6964 50%, #3E3C38 82%, #8A8882 100%);
+      box-shadow: 0 40px 80px rgba(25,23,22,.28), 0 8px 20px rgba(25,23,22,.18), inset 0 0 0 1.5px rgba(255,255,255,.18); }
+    .phone::before { content: ""; position: absolute; inset: 6px; border-radius: 74px; background: #050505; }
+    .btn-side { position: absolute; width: 4px; border-radius: 2px; background: linear-gradient(90deg, #3A3834, #77746E); }
+    .btn-side.r { right: -3px; top: 260px; height: 108px; }
+    .btn-side.l1 { left: -3px; top: 190px; height: 34px; }
+    .btn-side.l2 { left: -3px; top: 250px; height: 66px; }
+    .btn-side.l3 { left: -3px; top: 330px; height: 66px; }
+    .screen { position: relative; width: 440px; height: 956px; border-radius: 62px; overflow: hidden; background: var(--paper); isolation: isolate; }
+    .screen iframe { position: absolute; left: 0; top: 59px; width: 440px; height: 863px; border: 0; background: var(--paper); }
+    .status { position: absolute; inset: 0 0 auto 0; height: 59px; display: flex; align-items: center; justify-content: space-between; padding: 6px 38px 0 52px; color: var(--fg); font: 600 17px/1 -apple-system, "SF Pro Text", Inter, system-ui, sans-serif; z-index: 2; }
+    .status svg { display: block; }
+    .status .icons { display: flex; gap: 7px; align-items: center; }
+    .island { position: absolute; top: 11px; left: 50%; transform: translateX(-50%); width: 126px; height: 37px; border-radius: 20px; background: #000; z-index: 3; }
+    .bottom { position: absolute; inset: auto 0 0 0; height: 34px; background: var(--raised); z-index: 1; }
+    .home { position: absolute; bottom: 8px; left: 50%; transform: translateX(-50%); width: 144px; height: 5px; border-radius: 3px; background: var(--fg); z-index: 2; }
+    .light { --paper: #EDEEE9; --raised: #FFFFFF; --fg: #191716; }
+    .dark { --paper: #191716; --raised: #24221F; --fg: #EEEFEA; }
+    .amoled { --paper: #000000; --raised: #121211; --fg: #EEEFEA; }
+    .capture-bg { --raised: #EDEEE9; }
+  </style>
+</head>
+<body>
+  <header>
+    <img src="/brand/pinboard-lockup-horizontal.svg" alt="Pinboard" />
+    <p>Everything you keep, held by one pin.</p>
+  </header>
+  <div class="row" id="row"></div>
+  <template id="phone">
+    <figure>
+      <div class="phone">
+        <i class="btn-side r"></i><i class="btn-side l1"></i><i class="btn-side l2"></i><i class="btn-side l3"></i>
+        <div class="screen">
+          <div class="status"><span>9:41</span><span class="icons">
+            <svg width="19" height="12" viewBox="0 0 19 12" fill="currentColor" aria-hidden="true"><rect x="0" y="8" width="3" height="4" rx="1"/><rect x="5" y="5.5" width="3" height="6.5" rx="1"/><rect x="10" y="3" width="3" height="9" rx="1"/><rect x="15" y="0" width="3" height="12" rx="1"/></svg>
+            <svg width="17" height="12" viewBox="0 0 17 12" fill="currentColor" aria-hidden="true"><path d="M8.5 2.6c2.3 0 4.4.9 6 2.4l1.2-1.2A10.2 10.2 0 0 0 8.5.9 10.2 10.2 0 0 0 1.3 3.8L2.5 5a8.5 8.5 0 0 1 6-2.4Zm0 3.4c1.4 0 2.6.5 3.6 1.4l1.2-1.2a6.8 6.8 0 0 0-9.6 0l1.2 1.2c1-.9 2.2-1.4 3.6-1.4Zm0 3.4c.5 0 1 .2 1.3.5L8.5 11.2 7.2 9.9c.3-.3.8-.5 1.3-.5Z"/></svg>
+            <svg width="27" height="13" viewBox="0 0 27 13" aria-hidden="true"><rect x="0.5" y="0.5" width="23" height="12" rx="3.8" fill="none" stroke="currentColor" opacity=".4"/><rect x="2" y="2" width="18" height="9" rx="2.5" fill="currentColor"/><path d="M25 4.5v4c.8-.3 1.3-1.1 1.3-2s-.5-1.7-1.3-2Z" fill="currentColor" opacity=".5"/></svg>
+          </span></div>
+          <div class="island"></div>
+          <iframe loading="eager"></iframe>
+          <div class="bottom"></div>
+          <div class="home"></div>
+        </div>
+      </div>
+      <figcaption></figcaption>
+    </figure>
+  </template>
+  <script type="module">
+    const shots = [
+      { view: 'board', theme: 'light', title: 'Board', sub: 'Light' },
+      { view: 'reminders', theme: 'dark', title: 'Reminders', sub: 'Dark' },
+      { view: 'note', theme: 'amoled', title: 'Note with math', sub: 'Pure black (AMOLED)' },
+      { view: 'capture', theme: 'light', title: 'Capture', sub: 'Type, talk, scan or draw' },
+    ];
+    const row = document.getElementById('row');
+    const tpl = document.getElementById('phone');
+    for (const s of shots) {
+      const node = tpl.content.cloneNode(true);
+      node.querySelector('.screen').classList.add(s.theme, ...(s.view === 'capture' ? ['capture-bg'] : []));
+      node.querySelector('iframe').src = `/?demo=${s.view}&theme=${s.theme}`;
+      node.querySelector('iframe').title = `${s.title}, ${s.sub}`;
+      node.querySelector('figcaption').innerHTML = `${s.title}<span>${s.sub}</span>`;
+      row.appendChild(node);
+    }
+  </script>
+</body>
+</html>

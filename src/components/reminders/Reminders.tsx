@@ -85,6 +85,7 @@ export function RemindersColumn() {
           <button className="icon-btn back" aria-label="Back to lists" onClick={() => s.setPane('nav')}><Icon name="left" /></button>
           {list && <span style={{ width: 14, height: 14, borderRadius: '50%', background: listColor(list.color), flex: 'none' }} />}
           <h1>{title}</h1>
+          <button className="icon-btn" aria-label="Search" title="Search" onClick={() => s.focusSearch()}><Icon name="search" /></button>
           {(filter.type === 'list' || filter.type === 'all') && (
             <button className="btn sm quiet" onClick={() => setShowDone(!showDone)}>{showDone ? 'Hide done' : 'Show done'}</button>
           )}

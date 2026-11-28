@@ -59,6 +59,7 @@ export function DaysView() {
         <div className="column-title">
           <button className="icon-btn back" aria-label="Back" onClick={() => s.setPane('nav')}><Icon name="left" /></button>
           <h1>Dates</h1>
+          <button className="icon-btn" aria-label="Search" title="Search" onClick={() => s.focusSearch()}><Icon name="search" /></button>
           <button className="icon-btn on" aria-label="Add a date" title="Add a date" onClick={() => setEdit({ type: 'birthday', yearly: true, know_year: true })}><Icon name="plus" /></button>
         </div>
         <div className="seg" role="tablist" aria-label="Sections" style={{ alignSelf: 'flex-start' }}>

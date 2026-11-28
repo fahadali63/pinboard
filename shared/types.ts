@@ -97,6 +97,8 @@ export type KeepsakeSettings = {
 
 export type ProfileSettings = {
   theme?: 'system' | 'light' | 'dark';
+  /** Pure black dark theme for OLED screens. */
+  amoled?: boolean;
   notesView?: 'list' | 'grid';
   waReminders?: boolean;
   pushReminders?: boolean;
