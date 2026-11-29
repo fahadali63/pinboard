@@ -61,6 +61,7 @@ export function Sidebar() {
           <Row icon="board" label="Board" active={v.section === 'notes'} onClick={() => go({ section: 'notes', filter: { type: 'all' } })} />
           <Row icon="bell" label="Reminders" count={counts.today} active={v.section === 'reminders'} onClick={() => go({ section: 'reminders', filter: { type: 'today' } })} />
           <Row icon="calendar" label="Dates" active={v.section === 'days'} onClick={() => go({ section: 'days' })} />
+          <Row icon="search" label="Search" active={false} onClick={() => s.focusSearch()} />
         </div>
 
         {v.section === 'notes' && <>
@@ -110,6 +111,9 @@ export function Sidebar() {
         </>}
       </div>
 
+      <div className="side-bottom">
+        <Row icon="gear" label="Settings" active={v.section === 'settings' || v.section === 'control'} onClick={() => go({ section: 'settings' })} />
+      </div>
       <AccountChip />
       {prompt.node}{confirm.node}
     </nav>

@@ -50,7 +50,7 @@ export async function renderGoogleButton(el: HTMLElement, opts: { dark: boolean;
   });
   el.replaceChildren();
   g.accounts.id.renderButton(el, {
-    type: 'standard', theme: opts.dark ? 'filled_black' : 'outline', size: 'large', shape: 'pill',
+    type: 'standard', theme: opts.dark ? 'filled_black' : 'outline', size: 'large', shape: 'rectangular',
     text: 'continue_with', logo_alignment: 'center', width: Math.min(400, Math.max(200, Math.round(opts.width))),
   });
 }

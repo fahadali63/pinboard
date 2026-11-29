@@ -34,6 +34,7 @@ const EMPTY: Record<string, [string, string]> = {
 
 export function RemindersColumn() {
   const s = useStore();
+  const counts = useMemo(() => remCounts(s.reminders), [s.reminders]);
   const filter = s.view.section === 'reminders' ? s.view.filter : { type: 'today' as const };
   const [showDone, setShowDone] = useState(false);
   const prompt = usePrompt();
@@ -82,6 +83,7 @@ export function RemindersColumn() {
   return (
     <section className="column" aria-label={title}>
       <div className="column-head wide">
+        {filter.type === 'today' && <div className="eyebrow-date">{(() => { const od = s.reminders.filter((r) => !r.completed_at && !r.parent_id && isOverdue(r)).length; return [`${counts.today} left`, od ? `${od} overdue` : ''].filter(Boolean).join(' · '); })()}</div>}
         <div className="column-title">
           <button className="icon-btn back" aria-label="Back to lists" onClick={() => s.setPane('nav')}><Icon name="left" /></button>
           {list && <span style={{ width: 14, height: 14, borderRadius: '50%', background: listColor(list.color), flex: 'none' }} />}
@@ -101,6 +103,14 @@ export function RemindersColumn() {
             } },
           ]} />}
           <ProfileButton />
+        </div>
+        <div className="chips rem-chips" role="group" aria-label="Smart lists">
+          {(['today', 'scheduled', 'flagged', 'all', 'completed'] as const).map((k) => {
+            const c = k === 'completed' ? 0 : counts[k];
+            return <button key={k} className="chip" aria-pressed={filter.type === k} onClick={() => s.go({ section: 'reminders', filter: { type: k } })}>
+              {{ today: 'Today', scheduled: 'Scheduled', flagged: 'Flagged', all: 'All', completed: 'Done' }[k]}{c > 0 && <span className="count">{c}</span>}
+            </button>;
+          })}
         </div>
       </div>
       <div className="column-scroll"><div className="wide">

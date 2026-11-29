@@ -160,7 +160,8 @@ export function Capture() {
   return (
     <Sheet title="Capture" onClose={() => s.setCapture(false)} className="capture">
       <div className="sheet-body">
-        <div className="capture-bar">
+        <div className={`capture-bar ${listening ? 'is-listening' : ''}`}>
+          {listening && <span className="wave" aria-hidden="true">{Array.from({ length: 9 }, (_, i) => <i key={i} style={{ animationDelay: `${i * 90}ms` }} />)}</span>}
           <textarea ref={ta} autoFocus rows={1} value={text} placeholder={listening ? 'Listening' : PLACEHOLDERS[ph]}
             aria-label="Add anything: type or talk in plain words" onChange={(e) => setText(e.target.value)}
             onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); if (canSend) understand({ text: text.trim() }); } }} />

@@ -90,63 +90,96 @@ export function Welcome() {
   const [err, setErr] = useState<string | null>(null);
   const [skipAsk, setSkipAsk] = useState(false);
   const [gsiFailed, setGsiFailed] = useState(!GOOGLE_CLIENT_ID);
+  const [step, setStep] = useState<'intro' | 'signin'>('intro');
   const gBox = useRef<HTMLDivElement>(null);
   const dark = document.documentElement.dataset.resolvedTheme === 'dark';
 
   useEffect(() => {
-    if (!GOOGLE_CLIENT_ID || !gBox.current) return;
+    if (step !== 'signin' || !GOOGLE_CLIENT_ID || !gBox.current) return;
     renderGoogleButton(gBox.current, { dark, width: gBox.current.clientWidth || 320, onError: setErr }).catch(() => setGsiFailed(true));
-  }, [dark]);
+  }, [dark, step]);
+
+  const footer = (
+    <footer className="welcome-foot">
+      <nav aria-label="About Pinboard">
+        <button onClick={() => s.showInfo('about')}>About</button>
+        <button onClick={() => s.showInfo('help')}>Help</button>
+        <button onClick={() => s.showInfo('faq')}>FAQ</button>
+        <button onClick={() => s.showInfo('privacy')}>Privacy</button>
+      </nav>
+      <span>© {new Date().getFullYear()} Pinboard. All rights reserved.</span>
+    </footer>
+  );
 
   return (
     <main className="welcome">
-      <div className="welcome-card">
-        <img className="lockup on-light" src="/brand/pinboard-lockup-horizontal.svg" alt="Pinboard" width={180} height={45} />
-        <img className="lockup on-dark" src="/brand/pinboard-lockup-horizontal-reversed.svg" alt="Pinboard" width={180} height={45} />
-        <h1>Everything you keep, held by one pin.</h1>
-        <p className="lede">Notes, scans, handwriting, reminders and the dates that matter, in one place.</p>
-
-        <section className="why" aria-labelledby="why-title">
-          <h2 id="why-title">Why sign in</h2>
-          <ul>
-            {REASONS.map((r) => (
-              <li key={r.title}><span className="why-ico"><Icon name={r.icon} size={20} /></span><div><b>{r.title}</b><span>{r.body}</span></div></li>
-            ))}
-          </ul>
-        </section>
-
-        <div className="signin">
-          <div ref={gBox} className="gsi-box" hidden={gsiFailed} />
-          {gsiFailed && (
-            <button className="google" onClick={async () => { const { error } = await googleRedirect(); if (error) setErr(error.message); }}>
-              <GoogleG />Continue with Google
-            </button>
-          )}
-          <div className="or">or</div>
-          {sent ? <p className="small">Check <b>{email}</b> for a sign-in link.</p> : (
-            <form className="email-row" onSubmit={async (e) => {
-              e.preventDefault();
-              const { error } = await supabase.auth.signInWithOtp({ email, options: { emailRedirectTo: location.origin } });
-              if (error) setErr(error.message); else setSent(true);
-            }}>
-              <input className="input" type="email" required autoComplete="email" placeholder="email@example.com" value={email} onChange={(e) => setEmail(e.target.value)} aria-label="Email" />
-              <button className="btn" type="submit">Email me a link</button>
-            </form>
-          )}
-          {err && <p className="form-error" role="alert">{err}</p>}
-          <button className="btn quiet skip" onClick={() => setSkipAsk(true)}>Skip for now</button>
+      {step === 'intro' ? (
+        <div className="welcome-card intro">
+          <img className="lockup on-light" src="/brand/pinboard-lockup-horizontal.svg" alt="Pinboard" width={136} height={34} />
+          <img className="lockup on-dark" src="/brand/pinboard-lockup-horizontal-reversed.svg" alt="Pinboard" width={136} height={34} />
+          <div className="hero-cards" aria-hidden="true">
+            <div className="hc back" />
+            <div className="hc front">
+              <b>Groceries</b>
+              <span className="hc-row"><span className="box done"><Icon name="check" size={11} strokeWidth={3} /></span><s>Onions, 2 kg</s></span>
+              <span className="hc-row"><span className="box" />Tomatoes</span>
+              <span className="math-pill">12 x 450 = <b>5,400</b></span>
+            </div>
+            <span className="hc-pin" />
+          </div>
+          <div className="intro-text">
+            <h1>Everything you keep, held by one pin.</h1>
+            <p className="lede">Notes, scans, handwriting and every reminder in one place. Type it or say it.</p>
+          </div>
+          <div className="intro-actions">
+            <button className="btn primary big" onClick={() => setStep('signin')}>Get started</button>
+            <button className="btn quiet big" onClick={() => setSkipAsk(true)}>Use without an account</button>
+          </div>
+          {footer}
         </div>
+      ) : (
+        <div className="welcome-card">
+          <header className="signin-head">
+            <button className="icon-btn" aria-label="Back" onClick={() => setStep('intro')}><Icon name="left" /></button>
+            <h1>Sign in</h1>
+          </header>
+          <p className="lede">Sign in to keep everything safe. We'll email you a link, no password to remember.</p>
 
-        <footer className="welcome-foot">
-          <nav aria-label="About Pinboard">
-            <button onClick={() => s.showInfo('about')}>About</button>
-            <button onClick={() => s.showInfo('help')}>Help</button>
-            <button onClick={() => s.showInfo('faq')}>FAQ</button>
-            <button onClick={() => s.showInfo('privacy')}>Privacy</button>
-          </nav>
-          <span>© {new Date().getFullYear()} Pinboard. All rights reserved.</span>
-        </footer>
-      </div>
+          <section className="why" aria-labelledby="why-title">
+            <h2 id="why-title">Why sign in</h2>
+            <ul>
+              {REASONS.map((r) => (
+                <li key={r.title}><span className="why-ico"><Icon name={r.icon} size={20} /></span><div><b>{r.title}</b><span>{r.body}</span></div></li>
+              ))}
+            </ul>
+          </section>
+
+          <div className="signin">
+            {sent ? <p className="banner"><Icon name="check" /><span>Check <b>{email}</b> for a sign-in link.</span></p> : (
+              <form className="email-form" onSubmit={async (e) => {
+                e.preventDefault();
+                const { error } = await supabase.auth.signInWithOtp({ email, options: { emailRedirectTo: location.origin } });
+                if (error) setErr(error.message); else setSent(true);
+              }}>
+                <label htmlFor="signin-email">Email</label>
+                <input id="signin-email" className="input big" type="email" required autoComplete="email" placeholder="you@example.com" value={email} onChange={(e) => setEmail(e.target.value)} />
+                <button className="btn primary big" type="submit">Email me a link</button>
+              </form>
+            )}
+            <div className="or">or</div>
+            <div ref={gBox} className="gsi-box" hidden={gsiFailed} />
+            {gsiFailed && (
+              <button className="btn big google-outline" onClick={async () => { const { error } = await googleRedirect(); if (error) setErr(error.message); }}>
+                <GoogleG />Continue with Google
+              </button>
+            )}
+            {err && <p className="form-error" role="alert">{err}</p>}
+            <div className="privacy-note"><Icon name="lock" /><p>Your notes belong to you. Locked notes are encrypted on this device before they're saved.</p></div>
+            <button className="btn quiet skip" onClick={() => setSkipAsk(true)}>Skip for now</button>
+          </div>
+          {footer}
+        </div>
+      )}
 
       {skipAsk && (
         <Sheet title="Use without an account?" onClose={() => setSkipAsk(false)}

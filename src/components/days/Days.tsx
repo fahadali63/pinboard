@@ -79,9 +79,9 @@ export function DaysView() {
             {next && (
               <button className="next-up" onClick={() => setOpen(next.i)}>
                 <div className="big">{daysBetween(t, next.o!)}<small>{daysBetween(t, next.o!) === 1 ? 'day' : 'days'}</small></div>
-                <span className="when">Next up · {whenLabel(daysBetween(t, next.o!))}</span>
+                <span className="when">Next up</span>
                 <h2>{next.i.title}</h2>
-                <p className="muted">{new Date(next.o!.y, next.o!.m - 1, next.o!.d).toLocaleDateString(undefined, { weekday: 'short', month: 'long', day: 'numeric', year: 'numeric' })}{milestoneLabel(next.i, next.o!) ? ` · ${milestoneLabel(next.i, next.o!)}` : ''}</p>
+                <p className="muted">{new Date(next.o!.y, next.o!.m - 1, next.o!.d).toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' })}{milestoneLabel(next.i, next.o!) ? ` · ${milestoneLabel(next.i, next.o!)}` : ''}</p>
                 {next.i.idea && <p className="small" style={{ gridColumn: '1 / -1' }}>{next.i.idea}</p>}
               </button>
             )}

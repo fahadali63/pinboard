@@ -101,12 +101,15 @@ export function NotesColumn() {
           {home && <ProfileButton />}
         </div>
         {(!home || searching) && (
+          <div className="search-row">
           <label className="search">
             <Icon name="search" size={18} />
             <span className="sr-only">Search notes</span>
             <input ref={searchRef} type="search" placeholder={s.guest ? 'Search notes' : 'Search everything, by words or meaning'} value={q} onChange={(e) => setQ(e.target.value)}
               onKeyDown={(e) => { if (e.key === 'Escape') { setQ(''); setSearching(false); } }} />
           </label>
+          {home && <button className="btn quiet search-cancel" onClick={() => { setQ(''); setSearching(false); }}>Cancel</button>}
+          </div>
         )}
         {filter.type !== 'trash' && !home && (
           <div className="chips" role="group" aria-label="Filter notes">
