@@ -12,6 +12,7 @@ import type { Note } from '../../../shared/types';
 import { NoteEditor } from './NoteEditor';
 import { ProfileButton } from '../Account';
 import { api } from '../../lib/supabase';
+import { useCalendarEvents, todaysEvents } from '../../lib/calendar';
 
 export function notesTitle(f: NotesFilter, folders: { id: string; name: string }[]) {
   if (f.type === 'folder') return folders.find((x) => x.id === f.id)?.name ?? 'Folder';
@@ -349,6 +350,10 @@ function HomeTop() {
   const time = (iso: string, allDay: boolean) => (allDay ? 'Today' : new Date(iso).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' }));
   const goToday = () => s.go({ section: 'reminders', filter: { type: 'today' } });
   const rest = [upcoming.length > 1 ? `${upcoming.length - 1} more today` : '', overdue.length ? `${overdue.length} overdue` : ''].filter(Boolean);
+  const { events } = useCalendarEvents();
+  const nowMs = Date.now();
+  const nextEvent = todaysEvents(events).filter((e) => !e.allDay && new Date(e.end).getTime() > nowMs)[0];
+  const eventFirst = nextEvent && (!next || new Date(nextEvent.start).getTime() <= new Date(next.due_at!).getTime());
   const nd = nextDate ? daysBetween(ymd, nextDate.o!) : 0;
 
   return (
@@ -365,8 +370,13 @@ function HomeTop() {
 
       <div className="today-row">
         <div className="today-card wide-card">
-          <button className="today-hit" onClick={goToday} aria-label={next ? `Up next: ${next.title}` : 'Open Today'} />
-          {next ? <>
+          <button className="today-hit" onClick={goToday} aria-label={eventFirst ? `Up next: ${nextEvent.title}` : next ? `Up next: ${next.title}` : 'Open Today'} />
+          {eventFirst ? <>
+            <span className="today-label accent">{new Date(nextEvent.start).getTime() <= nowMs ? 'Now' : 'Up next'}</span>
+            <b className="today-big">{new Date(nextEvent.start).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })}</b>
+            <span className="today-title">{nextEvent.title}</span>
+            <span className="today-foot"><span><span className="cal-dot" style={{ background: nextEvent.color }} />{nextEvent.calendar} · until {new Date(nextEvent.end).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })}</span></span>
+          </> : next ? <>
             <span className="today-label accent">Up next</span>
             <b className="today-big">{time(next.due_at!, next.all_day)}</b>
             <span className="today-title">{next.title}</span>

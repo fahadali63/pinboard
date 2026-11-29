@@ -292,3 +292,35 @@ grant all on all tables in schema public to service_role;
 alter default privileges in schema public grant select, insert, update, delete on tables to authenticated;
 alter default privileges in schema public grant all on tables to service_role;
 revoke all on all tables in schema public from anon;
+
+-- ── Calendar feed: a private link calendar apps subscribe to ─────────
+-- Only a hash of the link's token is stored. Turning the link off or making a new one deletes the old row.
+create table if not exists public.calendar_links (
+  user_id uuid primary key default auth.uid() references auth.users on delete cascade,
+  token_hash text not null unique,
+  created_at timestamptz not null default now()
+);
+alter table public.calendar_links enable row level security;
+drop policy if exists own_rows on public.calendar_links;
+create policy own_rows on public.calendar_links for all using (user_id = auth.uid()) with check (user_id = auth.uid());
+
+-- Called with the link's token, without sign-in. Returns only titles and times of that person's
+-- open reminders and their dates: no notes, no note text, nothing else.
+create or replace function public.calendar_feed(p_token text) returns jsonb
+language plpgsql stable security definer set search_path = public, extensions as $$
+declare uid uuid;
+begin
+  if p_token is null or length(p_token) < 32 or length(p_token) > 128 then return null; end if;
+  select user_id into uid from public.calendar_links
+   where token_hash = encode(extensions.digest(p_token, 'sha256'), 'hex');
+  if uid is null then return null; end if;
+  return jsonb_build_object(
+    'reminders', coalesce((select jsonb_agg(jsonb_build_object('id', id, 'title', title, 'due_at', due_at, 'all_day', all_day, 'repeat', repeat, 'updated_at', updated_at))
+      from public.reminders where user_id = uid and due_at is not null and parent_id is null and completed_at is null), '[]'::jsonb),
+    'dates', coalesce((select jsonb_agg(jsonb_build_object('id', id, 'title', title, 'type', type, 'date', date, 'yearly', yearly))
+      from public.dates where user_id = uid), '[]'::jsonb)
+  );
+end $$;
+revoke all on function public.calendar_feed(text) from public;
+grant execute on function public.calendar_feed(text) to anon, authenticated;
+grant select, insert, update, delete on public.calendar_links to authenticated;

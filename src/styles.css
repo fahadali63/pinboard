@@ -1159,3 +1159,16 @@ kbd { font: 500 12px/1 var(--font-sans); border: 1px solid var(--line-strong); b
 .snooze .sheet-head h2, .capture .sheet-head h2 { text-align: left; font: 800 20px/26px var(--font-display); }
 .snooze .sheet-head > div:first-child { display: none; }
 .snooze { background: var(--surface-raised); }
+
+/* Calendars */
+.cal-dot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; flex: none; margin-right: 6px; vertical-align: 0; }
+.group-row > .cal-dot { margin: 0 10px; }
+.cal-actions { flex-wrap: wrap; gap: 8px; }
+.cal-add { flex-direction: column; align-items: stretch; gap: 10px; }
+.cal-add .input { text-align: left; max-width: none; }
+.cal-add-foot { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.cal-help { font-size: 13px; line-height: 19px; }
+.error-text { color: var(--danger); }
+.cal-row { align-items: stretch; }
+.cal-bar { width: 4px; border-radius: 4px; flex: none; margin: 2px 6px 2px 4px; }
+.cal-row .rem-title { font-weight: 500; }

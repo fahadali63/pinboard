@@ -25,7 +25,7 @@ export function db(): SupabaseClient {
 }
 
 let anon: SupabaseClient | null = null;
-const anonDb = () => (anon ??= createClient(supabaseUrl(), anonKey(), { auth: { persistSession: false, autoRefreshToken: false } }));
+export const anonDb = () => (anon ??= createClient(supabaseUrl(), anonKey(), { auth: { persistSession: false, autoRefreshToken: false } }));
 
 /** Client that acts as the signed-in user: every query is limited by row level security. */
 export function userDb(token: string): SupabaseClient {

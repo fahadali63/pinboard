@@ -86,3 +86,25 @@ test('stray characters from another script are caught', async () => {
   assert.equal(looksSane({ reply: '', actions: [{ type: 'create_reminder', title: 'Call the bank\u0DBA' }] } as never, 'remind me to call the bank'), false);
   assert.equal(looksSane({ reply: '', actions: [{ type: 'create_reminder', title: 'Ammi ki dawai' }] } as never, 'remind me Ammi ki dawai'), true);
 });
+
+test('calendar feed: repeats map to RRULE and events fold correctly', async () => {
+  const { buildIcs, rrule } = await import('../shared/ics.ts');
+  assert.equal(rrule({ freq: 'weekly', days: [1, 3] }), 'RRULE:FREQ=WEEKLY;BYDAY=MO,WE');
+  assert.equal(rrule({ freq: 'weekdays' }), 'RRULE:FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,FR');
+  assert.equal(rrule({ freq: 'monthly', interval: 2 }), 'RRULE:FREQ=MONTHLY;INTERVAL=2');
+  const ics = buildIcs({ name: 'Pinboard', host: 'x', reminders: [{ id: '1', title: 'Pay rent, flat; 2', due_at: '2026-12-01T05:00:00Z', all_day: false, repeat: { freq: 'monthly' } }], dates: [{ id: 'd', title: 'Mum', type: 'birthday', date: '1968-12-04', yearly: true }] });
+  assert.ok(ics.includes('SUMMARY:Pay rent\\, flat\\; 2'));
+  assert.match(ics, /DTSTART:20261201T050000Z/);
+  assert.match(ics, /DTSTART;VALUE=DATE:19681204\r\nDTEND;VALUE=DATE:19681205/);
+  assert.ok(ics.split('\r\n').every((l) => l.length <= 75));
+});
+
+test('calendar import: private and non-https addresses are refused', async () => {
+  const { safeCalendarUrl, eventsBetween } = await import('../netlify/functions/calendar-events.ts');
+  for (const bad of ['http://example.com/a.ics', 'https://127.0.0.1/a.ics', 'https://169.254.169.254/latest', 'https://localhost/x', 'https://10.0.0.5/x']) {
+    await assert.rejects(safeCalendarUrl(bad));
+  }
+  const ics = 'BEGIN:VCALENDAR\r\nVERSION:2.0\r\nBEGIN:VEVENT\r\nUID:a\r\nSUMMARY:Standup\r\nDTSTART:20261201T090000Z\r\nDTEND:20261201T091500Z\r\nRRULE:FREQ=DAILY;COUNT=5\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n';
+  const ev = eventsBetween(ics, new Date('2026-12-02T00:00:00Z'), new Date('2026-12-04T00:00:00Z'), { name: 'Work' });
+  assert.deepEqual(ev.map((e) => e.start), ['2026-12-02T09:00:00.000Z', '2026-12-03T09:00:00.000Z']);
+});

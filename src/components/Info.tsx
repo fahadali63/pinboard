@@ -94,6 +94,7 @@ const FAQ: [string, ReactNode][] = [
   ['Why do I not get notifications on iPhone?', 'iPhone only allows notifications for web apps added to the Home Screen. Open Pinboard in Safari, tap Share, then Add to Home Screen, open it from there and turn on notifications in Settings.'],
   ['I forgot my notes password', 'It cannot be recovered. Locked notes are encrypted with it on your device and nobody else has the key.'],
   ['How do I delete everything?', 'Delete notes, reminders and dates from the app; deleted notes are removed for good after 30 days. To close the account itself, contact the owner of this Pinboard.'],
+  ['Can I see Pinboard in my calendar?', 'Yes. In Settings, Calendars, turn on Show Pinboard in your calendar, then tap Add to Google Calendar, or Apple or Outlook. Reminders with a time and your Dates appear there and update by themselves. You can also connect your own calendars so today’s events show on the Board and in Today.'],
   ['Does it work offline?', 'Yes, for reading. Pinboard shows your last synced copy. Changes need a connection; guest mode works fully offline.'],
 ];
 

@@ -5,6 +5,8 @@ import { Empty, MenuButton, Sheet, Switch, usePrompt, useConfirm } from '../ui';
 import { dueLabel, isOverdue, isToday, relDay, LIST_COLORS, listColor, toLocalInput, fromLocalInput, safeUrl } from '../../lib/format';
 import { describeRepeat } from '../../../shared/recur';
 import { ProfileButton } from '../Account';
+import { TodayEvents } from '../Calendars';
+import { useCalendarEvents, todaysEvents } from '../../lib/calendar';
 import type { Reminder, Repeat } from '../../../shared/types';
 
 export function remTitle(f: RemFilter, lists: { id: string; name: string }[]) {
@@ -35,6 +37,8 @@ const EMPTY: Record<string, [string, string]> = {
 export function RemindersColumn() {
   const s = useStore();
   const counts = useMemo(() => remCounts(s.reminders), [s.reminders]);
+  const { events: calEvents } = useCalendarEvents();
+  const todayEv = todaysEvents(calEvents);
   const filter = s.view.section === 'reminders' ? s.view.filter : { type: 'today' as const };
   const [showDone, setShowDone] = useState(false);
   const prompt = usePrompt();
@@ -114,6 +118,7 @@ export function RemindersColumn() {
         </div>
       </div>
       <div className="column-scroll"><div className="wide">
+        {filter.type === 'today' && <TodayEvents events={todayEv} />}
         {items.length === 0 && EMPTY[filter.type] && <Empty title={EMPTY[filter.type][0]} body={EMPTY[filter.type][1]} />}
         {groups.map((g) => {
           const addHere = canAdd && (!!g.listId || filter.type !== 'all');

@@ -35,6 +35,7 @@
 | **Dates** | Birthdays, anniversaries and special days for anyone you celebrate, with countdowns, ages, gift ideas and message templates. |
 | **Capture** | Type or say "remind me to bring onions tomorrow". Pinboard shows what it understood as a card you can edit, and saves only when you tap Save. |
 | **Smart search** | Search by meaning across notes, reminders and dates: "dentist" finds "teeth cleaning on Friday". Capture also shows similar items you already have. |
+| **Calendars** | A private calendar link puts reminders and Dates into Google Calendar, Apple Calendar or Outlook. Connect your own calendars to see today's events next to your reminders. |
 | **No account needed** | Skip sign-in and Pinboard keeps everything in your browser. Sign in later and it is backed up automatically. |
 | **Themes** | Light, dark, and pure black (AMOLED) for OLED screens. Follows your device or set it yourself. |
 | **Private by design** | Every row belongs to its owner, locked notes are encrypted on your device, and server keys never reach the browser. See [SECURITY.md](SECURITY.md). |

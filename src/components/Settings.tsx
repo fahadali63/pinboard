@@ -5,6 +5,7 @@ import { Switch, usePrompt } from './ui';
 import { supabase } from '../lib/supabase';
 import { pushState, enablePush, disablePush, download, type PushState } from '../lib/device';
 import { Avatar, useAccount } from './Account';
+import { CalendarSettings } from './Calendars';
 import { createPassword, forgetKey } from '../lib/crypto';
 
 const TZS: string[] = (Intl as unknown as { supportedValuesOf?: (k: string) => string[] }).supportedValuesOf?.('timeZone') ?? [];
@@ -103,6 +104,8 @@ export function SettingsView() {
               </div>
             </div>
           )}
+
+          <CalendarSettings />
 
           <div>
             <h2>Locked notes</h2>

@@ -104,6 +104,10 @@ export type ProfileSettings = {
   dates?: Partial<DatesSettings>;
   /** AES-GCM verifier for the notes password */
   lockCheck?: { salt: string; iv: string; data: string } | null;
+  /** Token of the private calendar link (only its hash is stored in calendar_links). */
+  calendarFeed?: string | null;
+  /** Calendars shown in Pinboard: private iCal addresses of the person's own calendars. */
+  calendars?: { id: string; name: string; url: string; color?: string }[];
   /** The notifications onboarding was shown (turned on or Not now). */
   notifyAsked?: boolean;
 };
