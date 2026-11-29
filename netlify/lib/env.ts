@@ -24,11 +24,14 @@ export function db(): SupabaseClient {
   return admin;
 }
 
+let anon: SupabaseClient | null = null;
+const anonDb = () => (anon ??= createClient(supabaseUrl(), anonKey(), { auth: { persistSession: false, autoRefreshToken: false } }));
+
 /** Client that acts as the signed-in user: every query is limited by row level security. */
 export function userDb(token: string): SupabaseClient {
   return createClient(supabaseUrl(), anonKey(), {
     auth: { persistSession: false, autoRefreshToken: false },
-    global: { headers: { authorization: `Bearer ${token}` } },
+    global: { headers: { Authorization: `Bearer ${token}` } },
   });
 }
 
@@ -58,11 +61,15 @@ export type User = { id: string; email?: string; sb: SupabaseClient; owner: bool
 export async function requireUser(req: Request): Promise<User | Response> {
   const token = req.headers.get('authorization')?.replace(/^Bearer\s+/i, '');
   if (!token || token.length > 4096) return json({ error: 'Sign in first.' }, 401);
-  const sb = userDb(token);
-  const { data, error } = await sb.auth.getUser(token);
-  if (error || !data.user) return json({ error: 'Your session expired. Sign in again.' }, 401);
+  // Check the token with a plain client: a client that already carries the token in its headers
+  // would send it twice, and Supabase rejects that as an invalid bearer token.
+  const { data, error } = await anonDb().auth.getUser(token);
+  if (error || !data.user) {
+    console.error('auth check failed', error?.status, error?.message);
+    return json({ error: 'Your session expired. Sign in again.' }, 401);
+  }
   if (!isAllowed(data.user.email)) return json({ error: 'This account is not allowed to use Pinboard.' }, 403);
-  return { id: data.user.id, email: data.user.email, sb, owner: isOwner(data.user.email) };
+  return { id: data.user.id, email: data.user.email, sb: userDb(token), owner: isOwner(data.user.email) };
 }
 
 /** Counts one AI call for today; false once the daily cap (AI_DAILY_LIMIT, default 300) is reached. */

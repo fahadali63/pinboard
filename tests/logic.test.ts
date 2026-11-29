@@ -74,3 +74,15 @@ test('older Dates settings carry over and couple days follow who you celebrate',
   assert.ok(!none.includes('sp:valentine'));
   assert.ok(none.includes('sp:mothers'));
 });
+
+test('garbled model answers are caught', async () => {
+  const { looksSane } = await import('../netlify/lib/assistant.ts');
+  assert.equal(looksSane({ reply: '', actions: [{ type: 'create_reminder', title: 'Call the bank' }] } as never), true);
+  assert.equal(looksSane({ reply: '', actions: [{ type: 'create_reminder', title: 'Call the bank, due_local: 2026-11-30T17:00 - wait' }] } as never), false);
+});
+
+test('stray characters from another script are caught', async () => {
+  const { looksSane } = await import('../netlify/lib/assistant.ts');
+  assert.equal(looksSane({ reply: '', actions: [{ type: 'create_reminder', title: 'Call the bank\u0DBA' }] } as never, 'remind me to call the bank'), false);
+  assert.equal(looksSane({ reply: '', actions: [{ type: 'create_reminder', title: 'Ammi ki dawai' }] } as never, 'remind me Ammi ki dawai'), true);
+});

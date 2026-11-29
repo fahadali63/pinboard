@@ -12,10 +12,14 @@ export async function gemini<T>(opts: {
   parts: Part[];
   schema: Record<string, unknown>;
   temperature?: number;
+  /** "low" keeps answers fast; Netlify cuts a request off at about 26 seconds. */
+  thinking?: 'low' | 'high';
+  timeoutMs?: number;
 }): Promise<T> {
   const model = opts.model ?? textModel();
   const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
     method: 'POST',
+    signal: AbortSignal.timeout(opts.timeoutMs ?? 20000),
     headers: { 'content-type': 'application/json', 'x-goog-api-key': env('GEMINI_API_KEY') },
     body: JSON.stringify({
       systemInstruction: { parts: [{ text: opts.system }] },
@@ -24,6 +28,7 @@ export async function gemini<T>(opts: {
         temperature: opts.temperature ?? 0.2,
         responseMimeType: 'application/json',
         responseSchema: opts.schema,
+        ...(opts.thinking ? { thinkingConfig: { thinkingLevel: opts.thinking } } : {}),
       },
     }),
   });
@@ -43,6 +48,6 @@ export const S = {
   int: (description?: string) => ({ type: 'INTEGER', nullable: true, ...(description ? { description } : {}) }),
   bool: (description?: string) => ({ type: 'BOOLEAN', nullable: true, ...(description ? { description } : {}) }),
   arr: (items: Record<string, unknown>, description?: string) => ({ type: 'ARRAY', items, nullable: true, ...(description ? { description } : {}) }),
-  obj: (properties: Record<string, unknown>, required: string[] = []) => ({ type: 'OBJECT', properties, required }),
+  obj: (properties: Record<string, unknown>, required: string[] = []) => ({ type: 'OBJECT', properties, required, propertyOrdering: Object.keys(properties) }),
   enum: (values: string[], description?: string) => ({ type: 'STRING', enum: values, ...(description ? { description } : {}) }),
 };

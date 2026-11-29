@@ -40,7 +40,7 @@ type Plan = { reply: string; actions: Action[] };
 const ACTION_SCHEMA = S.obj({
   type: S.enum(['create_reminder', 'complete_reminder', 'delete_reminder', 'reschedule_reminder', 'query_reminders',
     'create_note', 'append_note', 'search_notes', 'add_date', 'upcoming_dates', 'none']),
-  title: S.str('Reminder title, note title, or special-date name. Short, no date words.'),
+  title: S.str('The final title only, 1 to 8 words, as the person would write it. No dates, no field names, no notes.'),
   body: S.str('Note text. Use "- [ ] item" lines for checklist items.'),
   checklist_items: S.arr({ type: 'STRING' }, 'Items to add as checklist entries (shopping, to-dos).'),
   due_local: S.str('Local date-time "YYYY-MM-DDTHH:mm" in the user timezone. Omit when no time/date was given.'),
@@ -60,10 +60,12 @@ const ACTION_SCHEMA = S.obj({
   know_year: S.bool(),
 }, ['type']);
 
-const PLAN_SCHEMA = S.obj({
+export const PLAN_SCHEMA = S.obj({
+  // Scratch space first: models that need to think out loud do it here, not inside a title.
+  thinking: S.str('Your brief working notes. Never shown to the person.'),
   reply: S.str('One short, friendly confirmation or answer. No emoji.'),
   actions: S.arr(ACTION_SCHEMA),
-}, ['reply', 'actions']);
+}, ['thinking', 'reply', 'actions']);
 
 type Ctx = {
   sb: SupabaseClient;
@@ -120,7 +122,30 @@ export async function plan(ctx: Ctx, input: { text?: string; audio?: { mime: str
     parts.push({ inlineData: { mimeType: input.audio.mime, data: input.audio.data } });
     parts.push({ text: 'This voice message is the user speaking a request. Understand it and plan actions.' + (input.text ? `\nAlso typed: ${input.text}` : '') });
   } else parts.push({ text: input.text ?? '' });
-  return gemini<Plan>({ model: input.audio ? visionModel() : textModel(), system: systemPrompt(ctx), parts, schema: PLAN_SCHEMA });
+  const ask = (model: string, timeoutMs: number) =>
+    gemini<Plan>({ model, system: systemPrompt(ctx), parts, schema: PLAN_SCHEMA, temperature: 0, thinking: 'low', timeoutMs });
+  // Lite with low thinking answers in a few seconds. Flash is the fallback, inside Netlify's ~26 s limit.
+  const primary = input.audio ? visionModel() : textModel();
+  const backup = input.audio ? textModel() : visionModel();
+  const started = Date.now();
+  const first = await ask(primary, 12000).catch((e) => { console.error('plan', primary, (e as Error).message); return null; });
+  if (first && looksSane(first, input.text)) return first;
+  const left = 23000 - (Date.now() - started);
+  const second = left > 4000 ? await ask(backup, left).catch((e) => { console.error('plan', backup, (e as Error).message); return null; }) : null;
+  if (second && looksSane(second, input.text)) return second;
+  return { reply: first || second ? "Couldn't read that clearly. Try saying it another way." : 'Gemini is busy right now. Try again in a moment.', actions: [] };
+}
+
+/** Rejects answers where model chatter or stray characters leaked into the fields shown to the person. */
+export function looksSane(p: Plan, typed?: string) {
+  const bad = /due_local|YYYY|[{}]|\[@|```|title instead|all_day:/i;
+  // Text typed only in Latin letters should not come back with other scripts in it.
+  const latinOnly = typed !== undefined && !/[^\u0000-ɏ -⁯]/.test(typed);
+  const foreign = (t: string) => latinOnly && /[^\u0000-ɏ -⁯]/.test(t);
+  return Array.isArray(p?.actions) && !bad.test(p.reply ?? '') && p.actions.every((x) => {
+    const t = x?.title ?? '';
+    return t.length <= 160 && !bad.test(t) && !foreign(t) && !bad.test(x?.target ?? '') && !bad.test(x?.list_name ?? '');
+  });
 }
 
 // ── Execution ────────────────────────────────────────────────────────
