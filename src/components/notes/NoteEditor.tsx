@@ -24,6 +24,8 @@ type InkSession = { attrs: InkAttrs; save: (a: InkAttrs) => void; remove?: () =>
 export function NoteEditor({ note }: { note: Note }) {
   const s = useStore();
   const [locked, setLocked] = useState(note.locked && !isUnlocked());
+  const [unlockPw, setUnlockPw] = useState('');
+  const [unlockErr, setUnlockErr] = useState(false);
   const [ready, setReady] = useState(false);
   const [ink, setInk] = useState<InkSession | null>(null);
   const [scanning, setScanning] = useState(false);
@@ -226,14 +228,28 @@ export function NoteEditor({ note }: { note: Note }) {
   }
 
   if (locked) {
+    const check = s.profile?.settings.lockCheck;
     return (
-      <div className="detail-empty">
-        <div className="empty">
-          <Icon name="lock" size={36} />
-          <h2>This note is locked</h2>
-          <p>Enter your notes password to view it.</p>
-          <button className="btn primary" onClick={async () => { if (await ensureKey()) setLocked(false); }}>Unlock note</button>
+      <div className="locked-page">
+        <div className="locked-head">
+          <button className="icon-btn" aria-label="Back" onClick={() => s.openNote(null)}><Icon name="left" /></button>
+          <h1>{note.title || 'Locked note'}</h1>
         </div>
+        <form className="locked-body" onSubmit={async (ev) => {
+          ev.preventDefault();
+          if (!check) { if (await ensureKey()) setLocked(false); return; }
+          const ok = await unlock(unlockPw, check);
+          if (ok) { setUnlockPw(''); setLocked(false); } else { setUnlockErr(true); s.toast('Wrong password'); }
+        }}>
+          <span className="lock-badge" aria-hidden="true"><Icon name="lock" size={24} /></span>
+          <h2>This note is locked</h2>
+          <p>Enter your notes password. It never leaves this device.</p>
+          {check && <>
+            <label className="sr-only" htmlFor="unlock-pw">Notes password</label>
+            <input id="unlock-pw" className={`input big ${unlockErr ? 'invalid' : ''}`} type="password" autoComplete="current-password" autoFocus value={unlockPw} onChange={(ev) => { setUnlockPw(ev.target.value); setUnlockErr(false); }} />
+          </>}
+          <button className="btn primary big" type="submit" disabled={!!check && !unlockPw}>Unlock</button>
+        </form>
         {prompt.node}
       </div>
     );

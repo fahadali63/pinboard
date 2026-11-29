@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useStore, type NotesFilter } from '../../lib/store';
 import { Icon } from '../Icon';
-import { Empty, MenuButton, useConfirm } from '../ui';
+import { Empty, Menu, MenuButton, useConfirm, type MenuItem } from '../ui';
+import { NOTE_COLORS } from '../../lib/format';
 import { noteStamp, noteColor, dueLabel, isOverdue } from '../../lib/format';
 import { allDayItems, nextOccurrence, daysBetween, resolveDates, whenLabel, milestoneLabel } from '../../../shared/dates';
 import { evaluateLines } from '../../lib/math';
@@ -39,6 +40,7 @@ export function NotesColumn() {
   const view = s.view.section === 'notes' ? s.view : null;
   const [q, setQ] = useState('');
   const [quick, setQuick] = useState<Quick>('all');
+  const [menu, setMenu] = useState<{ n: Note; el: HTMLElement } | null>(null);
   const searchRef = useRef<HTMLInputElement>(null);
   const confirm = useConfirm();
   const mode = s.profile?.settings.notesView ?? 'grid';
@@ -69,7 +71,7 @@ export function NotesColumn() {
   const reminderFor = (id: string) => s.reminders.find((r) => r.note_id === id && !r.completed_at && r.due_at);
 
   const Item = ({ n }: { n: Note }) => mode === 'grid'
-    ? <NoteCard n={n} current={s.noteId === n.id} onOpen={() => s.openNote(n.id)} due={reminderFor(n.id)} />
+    ? <NoteCard n={n} current={s.noteId === n.id} onOpen={() => s.openNote(n.id)} due={reminderFor(n.id)} onMenu={filter.type === 'trash' ? undefined : (el) => setMenu({ n, el })} />
     : (
       <button className="note-row" aria-current={s.noteId === n.id} onClick={() => s.openNote(n.id)}>
         <div className="t">
@@ -142,22 +144,67 @@ export function NotesColumn() {
             })}
           </div>
         )}
-        {filter.type === 'trash' && list.length > 0 && <p className="footnote muted" style={{ margin: '0 0 12px' }}>Deleted notes are kept for 30 days, then removed for good. Open one to restore it.</p>}
+        {filter.type === 'trash' && list.length > 0 && <p className="trash-intro">Notes stay here for 30 days, then they are gone for good.</p>}
         {list.length === 0 && (q
           ? <Empty title={`No notes contain "${q}"`} body={s.guest ? 'Search covers note text.' : 'Smart matches by meaning appear below.'} />
           : filter.type === 'trash' ? <Empty title="Nothing deleted" body="Notes you delete stay here for 30 days." />
           : filter.type === 'archive' ? <Empty title="No archived notes" body="Archive notes you want to keep but not see every day." />
           : quick !== 'all' ? <Empty title="Nothing here" body="Try another filter." />
-          : <Empty title="Nothing pinned yet" body="Type, talk or scan to add your first note." action={<button className="btn primary" onClick={newNote}>New note</button>} />)}
+          : home && s.syncing ? <BoardSkeleton />
+          : home ? <EmptyBoard onNote={newNote} />
+          : <Empty title="Nothing here yet" body="Type, talk or scan to add a note." action={<button className="btn primary" onClick={newNote}>New note</button>} />)}
         {pinned.length > 0 && rest.length > 0 && <div className="section-label">Pinned</div>}
         {pinned.length > 0 && <div className={mode === 'grid' ? 'board' : ''}>{pinned.map((n) => <Item key={n.id} n={n} />)}</div>}
         {pinned.length > 0 && rest.length > 0 && <div className="section-label">Notes</div>}
         <div className={mode === 'grid' ? 'board' : ''}>{rest.map((n) => <Item key={n.id} n={n} />)}</div>
+        {filter.type === 'trash' && list.length > 0 && (
+          <div className="trash-actions">
+            <button className="btn big" onClick={async () => { for (const n of list) await s.restoreNote(n.id); s.toast(`Restored ${list.length} ${list.length === 1 ? 'note' : 'notes'}.`); }}>Restore all</button>
+            <button className="btn big danger" onClick={async () => {
+              if (await confirm.confirm(`Delete ${list.length} note${list.length === 1 ? '' : 's'} now?`, 'Delete', 'They are gone for good, with their scans and recordings.')) s.emptyTrash();
+            }}>Delete all</button>
+          </div>
+        )}
         {q.trim().length >= 3 && !s.guest && <SmartMatches q={q.trim()} exclude={list.map((n) => n.id)} />}
       </div>
+      {menu && <Menu anchor={menu.el} onClose={() => setMenu(null)} items={cardMenu(menu.n)} />}
       {confirm.node}
     </section>
   );
+
+  function cardMenu(n: Note): MenuItem[] {
+    return [
+      { label: n.pinned ? 'Unpin' : 'Pin to top', icon: 'pin', run: () => s.saveNote(n.id, { pinned: !n.pinned }) },
+      { label: 'Add reminder', icon: 'bell', run: async () => { const r = await s.createReminder({ title: n.title || 'Note', note_id: n.id, due_at: (() => { const d = new Date(); d.setDate(d.getDate() + 1); d.setHours(9, 0, 0, 0); return d.toISOString(); })() }); if (r) s.openReminder(r.id); } },
+      { custom: <div className="swatches" role="group" aria-label="Change colour">{[null, ...NOTE_COLORS].map((c) => <button key={c ?? 'none'} aria-label={c ?? 'No colour'} aria-pressed={n.color === c} style={{ background: c ? `var(--note-${c})` : 'var(--surface-raised)' }} onClick={() => { s.saveNote(n.id, { color: c }); setMenu(null); }} />)}</div> },
+      ...(s.folders.length > 1 ? s.folders.filter((f) => f.id !== n.folder_id).map((f) => ({ label: `Move to ${f.name}`, icon: 'folder' as const, run: () => s.saveNote(n.id, { folder_id: f.id }) })) : []),
+      { label: 'Share', icon: 'share', run: () => { const text = `${n.title}\n${n.plain}`.trim(); if (navigator.share) navigator.share({ title: n.title, text }).catch(() => undefined); else { navigator.clipboard.writeText(text); s.toast('Copied the note'); } } },
+      { sep: true },
+      { label: 'Delete', icon: 'trash', danger: true, run: async () => { if (await confirm.confirm(`Delete "${n.title || 'this note'}"?`, 'Delete', 'You can restore it from Recently Deleted for 30 days.')) s.trashNote(n.id); } },
+    ];
+  }
+}
+
+/** The Board with nothing on it yet: pinned cards, a line of help, and three ways to start. */
+function EmptyBoard({ onNote }: { onNote: () => void }) {
+  const s = useStore();
+  return (
+    <div className="empty-board">
+      <div className="eb-cards" aria-hidden="true"><span className="ec back" /><span className="ec front" /><span className="ec-pin" /></div>
+      <h2>Nothing pinned yet</h2>
+      <p>Type, talk or scan to add your first note. Or try "remind me to call Ammi at 6".</p>
+      <div className="eb-actions">
+        <button className="btn" onClick={onNote}><Icon name="text" size={18} />Note</button>
+        <button className="btn" onClick={() => s.setCapture(true, { voice: true })}><Icon name="mic" size={18} />Talk</button>
+        <button className="btn" onClick={() => s.startNoteWith('scan')}><Icon name="scan" size={18} />Scan</button>
+      </div>
+    </div>
+  );
+}
+
+/** Placeholders while the Board loads from the account. */
+function BoardSkeleton() {
+  return <div className="skeleton-grid" aria-busy="true" aria-label="Loading notes">{Array.from({ length: 6 }, (_, i) => <div key={i} className="sk-card"><i /><i /><i /><i /></div>)}</div>;
 }
 
 function snippet(n: Note) {
@@ -167,7 +214,8 @@ function snippet(n: Note) {
 }
 
 /** A note on the board: typed, checklist, scanned or handwritten (brand NoteCard). */
-function NoteCard({ n, current, onOpen, due }: { n: Note; current: boolean; onOpen: () => void; due?: { due_at: string | null; all_day: boolean } }) {
+function NoteCard({ n, current, onOpen, due, onMenu }: { n: Note; current: boolean; onOpen: () => void; due?: { due_at: string | null; all_day: boolean }; onMenu?: (el: HTMLElement) => void }) {
+  const press = useRef<{ t: number; fired: boolean } | null>(null);
   const p = n.preview ?? {};
   const lines = n.locked ? [] : n.plain.split('\n').map((l) => l.trim()).filter(Boolean);
   const body = (lines[0] === n.title ? lines.slice(1) : lines).filter((l) => !/^\[( |x)\]/.test(l));
@@ -181,7 +229,13 @@ function NoteCard({ n, current, onOpen, due }: { n: Note; current: boolean; onOp
   const tag = n.labels[0];
 
   return (
-    <button className={`note ${n.color ? `c-${n.color}` : ''}`} aria-current={current} onClick={onOpen}>
+    <button className={`note ${n.color ? `c-${n.color}` : ''}`} aria-current={current} aria-haspopup={onMenu ? 'menu' : undefined}
+      onClick={() => { if (press.current?.fired) { press.current = null; return; } onOpen(); }}
+      onContextMenu={(e) => { if (!onMenu) return; e.preventDefault(); onMenu(e.currentTarget); }}
+      onPointerDown={(e) => { if (!onMenu || e.pointerType === 'mouse') return; const el = e.currentTarget; const t = window.setTimeout(() => { press.current = { t: 0, fired: true }; navigator.vibrate?.(10); onMenu(el); }, 500); press.current = { t, fired: false }; }}
+      onPointerUp={() => { if (press.current && !press.current.fired) { clearTimeout(press.current.t); press.current = null; } }}
+      onPointerMove={(e) => { if (press.current && !press.current.fired && (Math.abs(e.movementX) + Math.abs(e.movementY) > 6)) { clearTimeout(press.current.t); press.current = null; } }}
+      onKeyDown={(e) => { if (onMenu && (e.key === 'ContextMenu' || (e.shiftKey && e.key === 'F10'))) { e.preventDefault(); onMenu(e.currentTarget); } }}>
       {n.pinned && <span className="pinned" aria-label="Pinned" />}
       <h3 className="note-title">{n.locked && <Icon name="lock" size={18} />}{n.title || 'New note'}</h3>
       {n.locked ? <p className="note-body muted">Locked</p> : <>
@@ -198,7 +252,8 @@ function NoteCard({ n, current, onOpen, due }: { n: Note; current: boolean; onOp
         {math && <span className="math-pill">{math.expr} = <b>{math.value}</b></span>}
       </>}
       <div className="note-meta">
-        {due?.due_at ? <><Icon name="clock" />{dueLabel(due)}</>
+        {n.trashed_at ? <span>{deletedLabel(n.trashed_at)}</span>
+          : due?.due_at ? <><Icon name="clock" />{dueLabel(due)}</>
           : p.scanPages ? <><Icon name="scan" />Scanned · {p.scanPages} {p.scanPages === 1 ? 'page' : 'pages'}</>
           : p.ink ? <><Icon name="pen" />Handwritten</>
           : <span>{noteStamp(n.updated_at)}</span>}
@@ -306,6 +361,7 @@ function HomeTop() {
         </div>
       )}
       <CaptureBar className="home-capture" />
+      {!s.online && <div className="banner offline" role="status"><Icon name="alert" /><span>Offline. Changes are saved on this device and sync when you reconnect.</span></div>}
 
       <div className="today-row">
         <div className="today-card wide-card">
@@ -383,4 +439,11 @@ function SmartMatches({ q, exclude }: { q: string; exclude: string[] }) {
       )}
     </section>
   );
+}
+
+function deletedLabel(iso: string) {
+  const days = Math.floor((Date.now() - new Date(iso).getTime()) / 864e5);
+  const when = days <= 0 ? 'today' : days === 1 ? 'yesterday' : new Date(iso).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+  const left = Math.max(0, 30 - days);
+  return `Deleted ${when} · ${left} ${left === 1 ? 'day' : 'days'} left`;
 }

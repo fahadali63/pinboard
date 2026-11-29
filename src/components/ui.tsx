@@ -109,7 +109,7 @@ export function Toasts() {
     <div className="toasts" role="status" aria-live="polite">
       {toasts.map((t) => (
         <div className="toast" key={t.id}>
-          <span>{t.text}</span>
+          <span>{t.text.split(/(\*[^*\n]+\*)/g).map((p, i) => (/^\*[^*]+\*$/.test(p) ? <b key={i}>{p.slice(1, -1)}</b> : p))}</span>
           {t.action && <button onClick={() => { t.action!.run(); dismiss(t.id); }}>{t.action.label}</button>}
         </div>
       ))}
@@ -161,14 +161,14 @@ export function useConfirm() {
   const confirm = (title: string, action: string, body?: string) => new Promise<boolean>((resolve) => setState({ title, action, body, resolve }));
   const close = (ok: boolean) => { state?.resolve(ok); setState(null); };
   const node = state && (
-    <Sheet title="" onClose={() => close(false)}
-      footer={<>
-        <button className="btn quiet" onClick={() => close(false)}>Cancel</button>
-        <button className="btn danger" autoFocus onClick={() => close(true)}><Icon name="trash" size={18} />{state.action}</button>
-      </>}>
-      <div className="sheet-body">
-        <h2 className="title-3" style={{ margin: 0 }}>{state.title}</h2>
-        {state.body && <p className="muted" style={{ margin: 0 }}>{state.body}</p>}
+    <Sheet onClose={() => close(false)} className="alert">
+      <div className="alert-body">
+        <h2>{state.title}</h2>
+        {state.body && <p>{state.body}</p>}
+      </div>
+      <div className="alert-actions">
+        <button className="btn" onClick={() => close(false)}>Cancel</button>
+        <button className="btn danger" autoFocus onClick={() => close(true)}>{state.action}</button>
       </div>
     </Sheet>
   );

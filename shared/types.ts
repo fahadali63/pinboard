@@ -104,6 +104,8 @@ export type ProfileSettings = {
   dates?: Partial<DatesSettings>;
   /** AES-GCM verifier for the notes password */
   lockCheck?: { salt: string; iv: string; data: string } | null;
+  /** The notifications onboarding was shown (turned on or Not now). */
+  notifyAsked?: boolean;
 };
 
 export type Profile = {

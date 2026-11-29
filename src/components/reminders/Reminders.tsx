@@ -166,6 +166,7 @@ function NewReminder({ listId, filter }: { listId?: string; filter: RemFilter })
 export function ReminderRow({ r, sub }: { r: Reminder; sub?: boolean }) {
   const s = useStore();
   const [title, setTitle] = useState(r.title);
+  const [snooze, setSnooze] = useState(false);
   useEffect(() => setTitle(r.title), [r.title]);
   const children = s.reminders.filter((c) => c.parent_id === r.id);
   const list = s.lists.find((l) => l.id === r.list_id);
@@ -207,10 +208,12 @@ export function ReminderRow({ r, sub }: { r: Reminder; sub?: boolean }) {
         </div>
         <div className="rem-tools">
           {r.flagged && <span className="rem-flag" aria-label="Flagged" style={{ display: 'grid' }}><Icon name="flag" /></span>}
+          {!done && r.due_at && (overdue || isToday(r)) && <button className="icon-btn" aria-label={`Snooze ${r.title}`} title="Snooze" onClick={() => setSnooze(true)}><Icon name="clock" /></button>}
           <button className="icon-btn" aria-label={`Details for ${r.title}`} title="Details" onClick={() => s.openReminder(r.id)}><Icon name="more" /></button>
         </div>
       </div>
       {children.map((c) => <ReminderRow key={c.id} r={c} sub />)}
+      {snooze && <SnoozeSheet r={r} onClose={() => setSnooze(false)} />}
     </>
   );
 }
@@ -352,6 +355,40 @@ export function ReminderSheet({ id }: { id: string }) {
           </div>
         )}
         <p className="small faint" style={{ margin: 0 }}>Created {new Date(r.created_at).toLocaleString()}{r.source === 'voice' ? ' from voice' : ''}.</p>
+      </div>
+    </Sheet>
+  );
+}
+
+/** Snooze choices with the time each one lands on, as in the design. */
+function SnoozeSheet({ r, onClose }: { r: Reminder; onClose: () => void }) {
+  const s = useStore();
+  const now = new Date();
+  const at = (h: number, m = 0, addDays = 0) => { const d = new Date(); d.setDate(d.getDate() + addDays); d.setHours(h, m, 0, 0); return d; };
+  const evening = now.getHours() < 21 ? at(21) : at(21, 0, 1);
+  const options: { label: string; when: Date }[] = [
+    { label: '10 minutes', when: new Date(now.getTime() + 10 * 60e3) },
+    { label: '1 hour', when: new Date(now.getTime() + 60 * 60e3) },
+    { label: now.getHours() < 21 ? 'This evening' : 'Tomorrow evening', when: evening },
+    { label: 'Tomorrow morning', when: at(9, 0, 1) },
+  ];
+  const fmt = (d: Date) => d.toDateString() === now.toDateString()
+    ? d.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })
+    : d.toLocaleString(undefined, { weekday: 'short', hour: 'numeric', minute: '2-digit' });
+  const pick = async (d: Date) => { await s.saveReminder(r.id, { due_at: d.toISOString(), all_day: false }); s.toast(`Snoozed. *${r.title}*, ${fmt(d)}.`); onClose(); };
+  return (
+    <Sheet title={`Snooze "${r.title}"`} onClose={onClose} className="snooze">
+      <div className="sheet-body">
+        <div className="group">
+          {options.map((o, i) => (
+            <button key={o.label} className={`group-row link-row ${i === 1 ? 'suggested' : ''}`} onClick={() => pick(o.when)}>
+              <Icon name="clock" /><span className="grow">{o.label}</span><span className="snooze-at">{fmt(o.when)}</span>
+            </button>
+          ))}
+          <button className="group-row link-row" onClick={() => { onClose(); s.openReminder(r.id); }}>
+            <Icon name="calendar" /><span className="grow">Pick a time</span><Icon name="right" size={18} />
+          </button>
+        </div>
       </div>
     </Sheet>
   );

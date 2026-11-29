@@ -1,4 +1,4 @@
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import { useStore } from './lib/store';
 import { configured } from './lib/supabase';
 import { Sidebar } from './components/Sidebar';
@@ -12,7 +12,7 @@ import { Toasts } from './components/ui';
 import { Icon } from './components/Icon';
 import { Welcome } from './components/Account';
 import { InfoView } from './components/Info';
-import { isMac } from './lib/device';
+import { isMac, pushState, enablePush } from './lib/device';
 
 function readLocalTheme(): { theme: 'system' | 'light' | 'dark'; amoled: boolean } {
   try { return { theme: 'system', amoled: false, ...JSON.parse(localStorage.getItem('pinboard.theme') || '{}') }; } catch { return { theme: 'system', amoled: false }; }
@@ -64,7 +64,7 @@ export function App() {
   useEffect(() => { document.title = s.info ? `${s.info === 'faq' ? 'FAQ' : s.info[0].toUpperCase() + s.info.slice(1)} · Pinboard` : 'Pinboard'; }, [s.info]);
 
   if (!configured && !demo) return <SetupNeeded />;
-  if (!s.ready) return <div className="gate" aria-busy="true"><img src="/brand/pinboard-mark.svg" alt="Pinboard" width={56} height={56} /></div>;
+  if (!s.ready) return <Splash />;
   if (s.info) return <><InfoView /><Toasts /></>;
   if (!s.session && !s.guest) return <Welcome />;
 
@@ -86,7 +86,7 @@ export function App() {
         {v.section === 'control' && <ControlView />}
         {v.section === 'notes' && (!boardMode || s.noteId) && <NoteDetail />}
       </div>
-      {!s.online && <div className="toasts top"><div className="toast"><Icon name="alert" size={18} />Offline. Showing your last synced copy.</div></div>}
+      {!s.online && !onBoard && <div className="toasts top"><div className="toast"><Icon name="alert" size={18} />Offline. Showing your last synced copy.</div></div>}
       {s.syncError && s.online && <div className="toasts top"><div className="toast">Couldn't sync: {s.syncError} <button onClick={() => s.loadAll()}>Try again</button></div></div>}
       <button className="capture-fab" onClick={() => s.setCapture(true)} aria-label={`Capture: type, talk, scan or draw (${isMac ? 'Command' : 'Control'} K)`} title={`Capture (${isMac ? '⌘K' : 'Ctrl K'})`}>
         <Icon name="plus" size={26} strokeWidth={2.25} />
@@ -100,8 +100,53 @@ export function App() {
       </nav>
       {s.captureOpen && <Capture />}
       {s.reminderId && <ReminderSheet id={s.reminderId} />}
+      {s.session && !s.guest && s.profile && !s.profile.settings.notifyAsked && <NotifyOnboarding />}
       <Toasts />
     </>
+  );
+}
+
+/** Launch screen, as in the design: the pinned cards on ink. */
+function Splash() {
+  return (
+    <div className="splash" aria-busy="true" aria-label="Pinboard is opening">
+      <div className="splash-cards" aria-hidden="true"><span className="sc back" /><span className="sc front" /><span className="sc-pin" /></div>
+      <img src="/brand/pinboard-wordmark-reversed.svg" alt="Pinboard" width={124} height={34} onError={(e) => { (e.target as HTMLImageElement).style.display = 'none'; }} />
+      <p>Everything you keep, held by one pin.</p>
+    </div>
+  );
+}
+
+/** Asked once after the first sign-in: why notifications help, then the browser prompt. */
+function NotifyOnboarding() {
+  const s = useStore();
+  const [state, setState] = useState<string>('');
+  useEffect(() => { pushState().then(setState); }, []);
+  if (!state || state === 'on' || state === 'unsupported' || state === 'no-key') return null;
+  const done = () => s.updateSettings({ notifyAsked: true });
+  return (
+    <div className="onboard" role="dialog" aria-modal="true" aria-labelledby="onboard-title">
+      <div className="onboard-inner">
+        <div className="dots" aria-hidden="true"><i /><i className="on" /><i /></div>
+        <div className="mock-notif" aria-hidden="true">
+          <div className="mn-head"><img src="/icons/app-icon-192.png" alt="" width={18} height={18} /><span>PINBOARD</span><span className="mn-time">now</span></div>
+          <b>Bring onions</b>
+          <span className="mn-sub">Today at 6:00 PM · Groceries</span>
+          <div className="mn-actions"><span>Done</span><span>Snooze 1 hour</span></div>
+        </div>
+        <h1 id="onboard-title">Never miss a reminder</h1>
+        <p>Pinboard only notifies you about things you asked to be reminded of. Mark them done or snooze them right from the notification.</p>
+        {state === 'needs-install' && <p className="banner">On iPhone, first tap Share, then Add to Home Screen, and open Pinboard from there.</p>}
+        {state === 'denied' && <p className="banner">Notifications are blocked for this site. Allow them in your browser's site settings.</p>}
+        <div className="onboard-actions">
+          {state === 'off' && <button className="btn primary big" onClick={async () => {
+            try { await enablePush(s.profile!.id); await s.updateSettings({ pushReminders: true, notifyAsked: true }); s.toast('Done. Notifications are on for this device.'); }
+            catch (e) { s.toast((e as Error).message); done(); }
+          }}>Turn on notifications</button>}
+          <button className="btn quiet big" onClick={done}>Not now</button>
+        </div>
+      </div>
+    </div>
   );
 }
 

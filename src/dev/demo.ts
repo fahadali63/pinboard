@@ -65,7 +65,7 @@ export function seedDemo(params: URLSearchParams) {
     ready: true,
     session: { user: { id: u, email: 'demo@example.com', user_metadata: {} }, access_token: 'demo' } as never,
     profile: { id: u, display_name: 'Demo', timezone: Intl.DateTimeFormat().resolvedOptions().timeZone, 
-      settings: { theme: theme === 'light' ? 'light' : 'dark', amoled: theme === 'amoled', dates: { partner: 'partner', partnerName: 'Sara', myName: 'Fahad' } } },
+      settings: { notifyAsked: true, theme: theme === 'light' ? 'light' : 'dark', amoled: theme === 'amoled', dates: { partner: 'partner', partnerName: 'Sara', myName: 'Fahad' } } },
     folders: [{ id: 'f1', user_id: u, name: 'Notes', parent_id: null, sort: 0, created_at: iso(now) }],
     notes, reminders, dates,
     contents: { n1: groceries },

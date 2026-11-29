@@ -39,6 +39,8 @@ type State = {
   lists: ReminderList[];
   dates: KeepDate[];
   online: boolean;
+  /** First load from the account is still running (the Board shows placeholders). */
+  syncing: boolean;
   syncError: string | null;
   view: View;
   noteId: string | null;
@@ -155,6 +157,7 @@ export const useStore = create<State & Actions>((set, get) => {
     profile: null,
     folders: [], notes: [], contents: {}, reminders: [], lists: [], dates: [],
     online: navigator.onLine,
+    syncing: false,
     syncError: null,
     view: initialView(),
     noteId: null,
@@ -212,6 +215,7 @@ export const useStore = create<State & Actions>((set, get) => {
     async loadAll() {
       const id = uid();
       if (!id) return;
+      set({ syncing: true });
       try {
         const [p, f, n, r, l, d] = await Promise.all([
           supabase.from('profiles').select('*').eq('id', id).maybeSingle(),
@@ -236,7 +240,7 @@ export const useStore = create<State & Actions>((set, get) => {
         set({
           profile: { ...profile, settings: profile?.settings ?? {} } as Profile,
           folders: f.data ?? [], notes: (n.data ?? []) as Note[], reminders: r.data ?? [], lists: l.data ?? [], dates: d.data ?? [],
-          ready: true, syncError: null,
+          ready: true, syncError: null, syncing: false,
         });
         writeCache(get());
         subscribe(id);
@@ -244,7 +248,7 @@ export const useStore = create<State & Actions>((set, get) => {
         if (hasLocalContent()) await backupGuestData();
       } catch (e) {
         console.error('load', e);
-        set({ ready: true, syncError: (e as Error).message ?? 'Could not reach the server.' });
+        set({ ready: true, syncing: false, syncError: (e as Error).message ?? 'Could not reach the server.' });
       }
     },
 

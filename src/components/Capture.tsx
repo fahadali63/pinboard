@@ -114,9 +114,15 @@ export function Capture() {
       return;
     }
     try {
-      const out = await api<{ reply: string }>('/api/assist', { confirm: [it.action], tz, source: viaVoice ? 'voice' : 'app' });
+      const out = await api<{ reply: string; created?: { kind: 'note' | 'reminder' | 'date'; id: string }[] }>('/api/assist', { confirm: [it.action], tz, source: viaVoice ? 'voice' : 'app' });
       setItems((xs) => xs.map((x) => (x.id === it.id ? { ...x, state: 'saved', reply: out.reply } : x)));
-      s.loadAll();
+      await s.loadAll();
+      const created = out.created ?? [];
+      const undo = created.length && it.action.type.startsWith('create') || it.action.type === 'add_date'
+        ? { label: 'Undo', run: () => { for (const c of created) { if (c.kind === 'reminder') s.deleteReminder(c.id); else if (c.kind === 'note') s.purgeNote(c.id); else s.deleteDate(c.id); } } }
+        : undefined;
+      const last = items.filter((x) => x.id !== it.id && x.state !== 'saved').length === 0;
+      if (last) { s.setCapture(false); s.toast((out.reply || 'Saved.').replace(/^Done\.\s*/, 'Saved. '), undo); }
     } catch (e) {
       setItems((xs) => xs.map((x) => (x.id === it.id ? { ...x, state: 'ready' } : x)));
       s.toast((e as Error).message);
