@@ -17,7 +17,7 @@ Netlify → Site configuration → Environment variables (live). Use the same na
    - In [Google Cloud Console](https://console.cloud.google.com/apis/credentials) create an OAuth client
      (Web application). Authorised redirect URI: `https://<your-project>.supabase.co/auth/v1/callback`.
    - Paste the client ID and secret into Supabase.
-5. **Authentication → URL Configuration**: Site URL = your live address (e.g. `https://keepsakeai.netlify.app`);
+5. **Authentication → URL Configuration**: Site URL = your live address (`https://pinboardai.netlify.app`);
    add `http://localhost:8888` and `http://localhost:5173` to Redirect URLs for local testing.
 
 ## 2. Gemini (plain-language capture, scans, handwriting, voice)
@@ -83,6 +83,6 @@ Deploy by connecting the GitHub repo to Netlify (build command and publish folde
 `netlify.toml`), or `netlify deploy --prod`. The reminder sender (`netlify/functions/dispatch.ts`)
 runs every minute as a Netlify scheduled function once deployed.
 
-**To bring over your Keepsake dates:** deploy to the same `keepsakeai.netlify.app` site, then open
+**To bring over your Keepsake dates:** open https://keepsakeai.netlify.app, use Settings, Backup in the old app to save a keepsake-backup file, then in Pinboard (https://pinboardai.netlify.app) go to Settings, Bring over Keepsake dates, Backup file. Or deploy to the same `keepsakeai.netlify.app` site, then open
 it on the phone or browser you used before. The app finds the old data in that browser and offers to
 import it. Old `keepsake-backup-*.json` files can be imported from Settings too.

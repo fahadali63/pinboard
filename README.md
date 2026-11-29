@@ -5,7 +5,7 @@
   </picture>
 </p>
 
-<p align="center"><b>Everything you keep, held by one pin.</b></p>
+<p align="center"><b>Everything you keep, held by one pin.</b><br><a href="https://pinboardai.netlify.app">pinboardai.netlify.app</a></p>
 
 <p align="center">
   Notes, scans, handwriting, attachments and every kind of reminder in one installable app.<br>
