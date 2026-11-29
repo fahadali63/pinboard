@@ -10,7 +10,7 @@ import type { Repeat } from '../../shared/types';
 
 /** Placeholder rotates through real examples so people learn what Capture understands. */
 const PLACEHOLDERS = ['Add anything', 'Remind me to call Ali at 5', 'Add milk to groceries', "What's on today?", 'Pay rent on the 1st every month'];
-const EXAMPLES = ['Remind me to bring onions tomorrow', 'Add milk, eggs and bread to groceries', 'Pay rent on the 1st every month at 10am', "What's on today?", "Ammi's birthday is 4 December"];
+const EXAMPLES = ['Remind me to bring onions tomorrow', 'Add milk, eggs and bread to groceries', 'Pay rent on the 1st every month at 10am', "What's on today?", "Mum's birthday is 4 December", 'Find my notes about the car'];
 
 type Action = {
   type: string; title?: string | null; body?: string | null; checklist_items?: string[] | null; due_local?: string | null; all_day?: boolean | null;
@@ -19,8 +19,9 @@ type Action = {
 };
 type Item = { id: number; action: Action; state: 'ready' | 'saving' | 'saved'; reply?: string };
 type Msg = { who: 'me' | 'agent' | 'err'; text: string };
+type Related = { kind: 'note' | 'reminder' | 'date'; id: string; title: string; detail: string };
 
-/** *bold* in agent replies (WhatsApp style) → <b>, rendered as text nodes, never HTML. */
+/** *bold* in agent replies (*like this*) → <b>, rendered as text nodes, never HTML. */
 function rich(text: string): ReactNode[] {
   return text.split(/(\*[^*\n]+\*)/g).map((part, i) => (/^\*[^*]+\*$/.test(part) ? <b key={i}>{part.slice(1, -1)}</b> : part));
 }
@@ -49,6 +50,7 @@ export function Capture() {
   const [log, setLog] = useState<Msg[]>([]);
   const [items, setItems] = useState<Item[]>([]);
   const [lists, setLists] = useState<string[]>([]);
+  const [related, setRelated] = useState<Related[]>([]);
   const [busy, setBusy] = useState(false);
   const [listening, setListening] = useState(false);
   const [ph, setPh] = useState(0);
@@ -61,6 +63,12 @@ export function Capture() {
 
   useEffect(() => { const t = setInterval(() => setPh((p) => (p + 1) % PLACEHOLDERS.length), 3500); return () => clearInterval(t); }, []);
   useEffect(() => () => { stopRef.current?.(); recRef.current?.cancel(); }, []);
+  // Started from the Board's Capture bar: read what was typed, or start listening.
+  useEffect(() => {
+    const seed = s.captureSeed;
+    if (seed?.text?.trim()) understand({ text: seed.text.trim() });
+    else if (seed?.voice) mic();
+  }, []);
 
   async function understand(input: { text?: string; audio?: { mime: string; data: string } }, voice = false) {
     if (busy) return;
@@ -68,10 +76,23 @@ export function Capture() {
     setViaVoice(voice);
     setLog([{ who: 'me', text: input.text ?? 'Voice message' }]);
     setItems([]);
+    setRelated([]);
     setText('');
+    if (s.guest) {
+      // No account: no server, so no plain-language reading. Offer the two plain saves instead.
+      const t = (input.text ?? '').trim();
+      setLog((l) => [...l, { who: 'agent', text: 'Without an account Pinboard saves exactly what you typed. Sign in to have it read dates, lists and repeats for you.' }]);
+      if (t) setItems([
+        { id: ++seq.current, action: { type: 'create_reminder', title: t }, state: 'ready' },
+        { id: ++seq.current, action: { type: 'create_note', title: t.split('\n')[0].slice(0, 80), body: t }, state: 'ready' },
+      ]);
+      setBusy(false);
+      return;
+    }
     try {
-      const out = await api<{ reply: string; actions: Action[]; lists: string[] }>('/api/assist', { ...input, tz });
+      const out = await api<{ reply: string; actions: Action[]; lists: string[]; related?: Related[] }>('/api/assist', { ...input, tz });
       setLists(out.lists ?? []);
+      setRelated(out.related ?? []);
       if (out.reply) setLog((l) => [...l, { who: 'agent', text: out.reply }]);
       setItems((out.actions ?? []).map((action) => ({ id: ++seq.current, action, state: 'ready' })));
     } catch (e) {
@@ -84,6 +105,14 @@ export function Capture() {
 
   async function save(it: Item) {
     setItems((xs) => xs.map((x) => (x.id === it.id ? { ...x, state: 'saving' } : x)));
+    if (s.guest) {
+      const a = it.action;
+      const ok = a.type === 'create_reminder'
+        ? await s.createReminder({ title: a.title ?? 'Reminder' })
+        : await s.createNote({ title: a.title ?? '', plain: a.body ?? '', content: { type: 'doc', content: (a.body ?? '').split('\n').map((line) => ({ type: 'paragraph', ...(line ? { content: [{ type: 'text', text: line }] } : {}) })) } });
+      setItems((xs) => xs.map((x) => (x.id === it.id ? { ...x, state: ok ? 'saved' : 'ready', reply: a.type === 'create_reminder' ? 'Saved to Reminders.' : 'Saved to your Board.' } : x)));
+      return;
+    }
     try {
       const out = await api<{ reply: string }>('/api/assist', { confirm: [it.action], tz, source: viaVoice ? 'voice' : 'app' });
       setItems((xs) => xs.map((x) => (x.id === it.id ? { ...x, state: 'saved', reply: out.reply } : x)));
@@ -159,6 +188,18 @@ export function Capture() {
           <div className="capture-log" aria-live="polite">
             {log.map((m, i) => <div key={i} className={`msg ${m.who}`}>{m.who === 'agent' ? rich(m.text) : m.text}</div>)}
             {busy && <div className="msg agent muted">Reading that</div>}
+          </div>
+        )}
+
+        {related.length > 0 && items.some((x) => x.state !== 'saved') && (
+          <div className="related" aria-label="Similar items you already have">
+            <span className="parse-head">You already have</span>
+            {related.map((r) => (
+              <button key={r.kind + r.id} className="match-row" onClick={() => { s.setCapture(false); if (r.kind === 'note') { s.go({ section: 'notes', filter: { type: 'all' } }); s.openNote(r.id); } else if (r.kind === 'reminder') s.openReminder(r.id); else s.go({ section: 'days' }); }}>
+                <span className="match-ico"><Icon name={r.kind === 'note' ? 'note' : r.kind === 'reminder' ? 'bell' : 'calendar'} size={18} /></span>
+                <span className="match-text"><b>{r.title}</b>{r.detail && <span>{r.detail}</span>}</span>
+              </button>
+            ))}
           </div>
         )}
 

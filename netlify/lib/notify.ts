@@ -1,6 +1,5 @@
 import webpush from 'web-push';
 import { db, env, optEnv, hmacHex } from './env.ts';
-import { sendText, sendTemplate } from './whatsapp.ts';
 import type { Profile } from '../../shared/types.ts';
 
 let vapidReady = false;
@@ -26,7 +25,7 @@ export type Alert = {
   reminderId?: string;
 };
 
-/** Sends to every device the user enabled, plus WhatsApp when allowed. Returns channels reached. */
+/** Sends to every device the user turned notifications on for. Returns channels reached. */
 export async function notifyUser(profile: Profile, alert: Alert) {
   const reached: string[] = [];
   const settings = profile.settings ?? {};
@@ -54,13 +53,5 @@ export async function notifyUser(profile: Profile, alert: Alert) {
     }
   }
 
-  if (settings.waReminders !== false && profile.whatsapp_number && optEnv('WHATSAPP_ACCESS_TOKEN')) {
-    const text = `${alert.title}${alert.body ? `\n${alert.body}` : ''}`;
-    const inWindow = profile.wa_last_inbound && Date.now() - new Date(profile.wa_last_inbound).getTime() < 23.5 * 3600e3;
-    try {
-      if (inWindow) { await sendText(profile.whatsapp_number, `Reminder: *${alert.title}*${alert.body ? `\n${alert.body}` : ''}\nReply "done" or "snooze 1 hour".`); reached.push('whatsapp'); }
-      else if (optEnv('WHATSAPP_REMINDER_TEMPLATE')) { await sendTemplate(profile.whatsapp_number, optEnv('WHATSAPP_REMINDER_TEMPLATE'), [text.slice(0, 900)]); reached.push('whatsapp'); }
-    } catch (e) { console.error('whatsapp reminder failed', (e as Error).message); }
-  }
   return reached;
 }

@@ -81,7 +81,7 @@ export function NoteEditor({ note }: { note: Note }) {
     return () => { live = false; };
   }, [editor, note.id, locked]);
 
-  // Changes from WhatsApp or another device show up live when you're not typing.
+  // Changes from Capture or another device show up live when you're not typing.
   const remote = s.contents[note.id];
   useEffect(() => {
     if (!editor || !ready || note.locked || remote === undefined) return;

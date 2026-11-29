@@ -4,6 +4,7 @@ import { Icon } from '../Icon';
 import { Empty, MenuButton, Sheet, Switch, usePrompt, useConfirm } from '../ui';
 import { dueLabel, isOverdue, isToday, relDay, LIST_COLORS, listColor, toLocalInput, fromLocalInput, safeUrl } from '../../lib/format';
 import { describeRepeat } from '../../../shared/recur';
+import { ProfileButton } from '../Account';
 import type { Reminder, Repeat } from '../../../shared/types';
 
 export function remTitle(f: RemFilter, lists: { id: string; name: string }[]) {
@@ -99,6 +100,7 @@ export function RemindersColumn() {
               if (await confirm.confirm(`Delete "${list.name}"?`, 'Delete list', body)) s.deleteList(list.id);
             } },
           ]} />}
+          <ProfileButton />
         </div>
       </div>
       <div className="column-scroll"><div className="wide">
@@ -160,7 +162,8 @@ export function ReminderRow({ r, sub }: { r: Reminder; sub?: boolean }) {
   const note = r.note_id ? s.notes.find((n) => n.id === r.note_id) : null;
   const done = !!r.completed_at;
   const overdue = isOverdue(r);
-  const today = !done && !overdue && isToday(r);
+  // The tint marks today's items inside longer lists; in Today itself every row would carry it.
+  const today = !done && !overdue && isToday(r) && !(s.view.section === 'reminders' && s.view.filter.type === 'today');
   const showList = !sub && s.view.section === 'reminders' && s.view.filter.type !== 'list' && s.view.filter.type !== 'all' && list;
   const url = safeUrl(r.url);
 
@@ -188,7 +191,6 @@ export function ReminderRow({ r, sub }: { r: Reminder; sub?: boolean }) {
             {showList && <span><span style={{ width: 8, height: 8, borderRadius: '50%', background: listColor(list!.color) }} />{list!.name}</span>}
             {note && <button className="btn link" onClick={() => { s.go({ section: 'notes', filter: { type: 'all' } }); s.openNote(note.id); }}><Icon name="note" />{note.title || 'Note'}</button>}
             {url && <a href={url} target="_blank" rel="noreferrer noopener"><Icon name="link" />{new URL(url).hostname || 'Link'}</a>}
-            {r.source === 'whatsapp' && <span><Icon name="message" />From WhatsApp</span>}
             {r.source === 'voice' && <span><Icon name="mic" />From voice</span>}
             {children.length > 0 && <span>{children.filter((c) => c.completed_at).length} of {children.length} subtasks</span>}
           </div>
@@ -339,7 +341,7 @@ export function ReminderSheet({ id }: { id: string }) {
             </div>
           </div>
         )}
-        <p className="small faint" style={{ margin: 0 }}>Created {new Date(r.created_at).toLocaleString()}{r.source !== 'app' ? ` from ${r.source === 'whatsapp' ? 'WhatsApp' : 'voice'}` : ''}.</p>
+        <p className="small faint" style={{ margin: 0 }}>Created {new Date(r.created_at).toLocaleString()}{r.source === 'voice' ? ' from voice' : ''}.</p>
       </div>
     </Sheet>
   );

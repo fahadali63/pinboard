@@ -17,7 +17,7 @@ export default async (req: Request) => {
     if (!ALLOWED.test(mime.split(';')[0])) return json({ error: 'That file type cannot be read. Use a photo, PDF or recording.' }, 415);
     if (data.length > 5.6e6) return json({ error: 'That file is too large to read. Keep it under 4 MB.' }, 413);
     if (!['ocr', 'handwriting', 'corners', 'transcribe'].includes(mode)) return json({ error: 'Unknown mode' }, 400);
-    if (!(await takeQuota(user.id, 'vision'))) return quotaReply();
+    if (!(await takeQuota(user, 'vision'))) return quotaReply();
     const media = { inlineData: { mimeType: mime.split(';')[0], data } };
 
     if (mode === 'ocr') return json(await readDocument({ mime: mime.split(';')[0], data }, typeof hint === 'string' ? hint.slice(0, 300) : undefined));

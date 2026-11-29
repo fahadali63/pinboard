@@ -1,15 +1,15 @@
-// Special-days engine: works on plain calendar dates so it behaves the same in any timezone.
-import { SPECIAL_DAYS, DEFAULT_ALERTS, EVENT_TYPES, type Alert, type DayRule } from './keepsake-data.ts';
-import type { KeepDate, KeepsakeSettings } from './types.ts';
+// Dates engine: works on plain calendar dates so it behaves the same in any timezone.
+import { SPECIAL_DAYS, DEFAULT_ALERTS, EVENT_TYPES, type Alert, type DayRule, type Partner } from './dates-data.ts';
+import type { KeepDate, DatesSettings, ProfileSettings } from './types.ts';
 import { daysInMonth, dayNum, fromDayNum } from './time.ts';
 
-export * from './keepsake-data.ts';
+export * from './dates-data.ts';
 
 export type Ymd = { y: number; m: number; d: number };
 
-export const defaultKeepsake = (): KeepsakeSettings => ({
-  relationship: 'gf',
-  herName: '',
+export const defaultDates = (): DatesSettings => ({
+  partner: 'partner',
+  partnerName: '',
   myName: '',
   specialAlerts: DEFAULT_ALERTS.map((a) => ({ ...a })),
   dateAlerts: DEFAULT_ALERTS.map((a) => ({ ...a })),
@@ -17,7 +17,20 @@ export const defaultKeepsake = (): KeepsakeSettings => ({
   enabledSpecial: [],
 });
 
-export const resolveKeepsake = (s?: Partial<KeepsakeSettings>): KeepsakeSettings => ({ ...defaultKeepsake(), ...(s ?? {}) });
+/** Reads settings.dates, falling back to the older settings.keepsake shape. */
+export function resolveDates(settings?: ProfileSettings | null): DatesSettings {
+  const cur = settings?.dates;
+  const old = (settings as { keepsake?: Record<string, unknown> } | undefined)?.keepsake;
+  const fromOld: Partial<DatesSettings> = old ? {
+    partner: ({ gf: 'girlfriend', wife: 'wife', both: 'partner' } as Record<string, Partner>)[String(old.relationship)] ?? 'partner',
+    partnerName: String(old.herName ?? ''), myName: String(old.myName ?? ''),
+    ...(Array.isArray(old.specialAlerts) ? { specialAlerts: old.specialAlerts as Alert[] } : {}),
+    ...(Array.isArray(old.dateAlerts) ? { dateAlerts: old.dateAlerts as Alert[] } : {}),
+    ...(Array.isArray(old.disabledSpecial) ? { disabledSpecial: old.disabledSpecial as string[] } : {}),
+    ...(Array.isArray(old.enabledSpecial) ? { enabledSpecial: old.enabledSpecial as string[] } : {}),
+  } : {};
+  return { ...defaultDates(), ...fromOld, ...(cur ?? {}) };
+}
 
 export function ruleDate(rule: DayRule, y: number): Ymd {
   if (rule.d) return { y, m: rule.m, d: Math.min(rule.d, daysInMonth(y, rule.m)) };
@@ -48,17 +61,16 @@ export type DayItem = {
   src: KeepDate | (typeof SPECIAL_DAYS)[number];
 };
 
-export function specialEnabled(id: string, rel: string | undefined, st: KeepsakeSettings) {
+export function specialEnabled(id: string, who: Partner[] | undefined, st: DatesSettings) {
   if (st.enabledSpecial.includes(id)) return true;
   if (st.disabledSpecial.includes(id)) return false;
-  if (rel && st.relationship !== 'both' && rel !== st.relationship) return false;
-  return true;
+  return !who || who.includes(st.partner);
 }
 
-export function allDayItems(dates: KeepDate[], st: KeepsakeSettings, includeDisabled = false): DayItem[] {
+export function allDayItems(dates: KeepDate[], st: DatesSettings, includeDisabled = false): DayItem[] {
   const items: DayItem[] = [];
   for (const s of SPECIAL_DAYS) {
-    const on = specialEnabled(s.id, s.rel, st);
+    const on = specialEnabled(s.id, s.for, st);
     if (!on && !includeDisabled) continue;
     items.push({
       id: 'sp:' + s.id, kind: 'special', title: s.name, cat: s.cat, key: !!s.key, enabled: on,

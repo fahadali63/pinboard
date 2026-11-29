@@ -3,11 +3,12 @@ import { useStore } from '../../lib/store';
 import { Icon } from '../Icon';
 import { Empty, Sheet, Switch } from '../ui';
 import {
-  allDayItems, nextOccurrence, daysBetween, whenLabel, milestoneLabel, resolveKeepsake,
-  SPECIAL_DAYS, EVENT_TYPES, ADD_IDEAS, GIFT_IDEAS, TEMPLATES, TIPS, ALERT_PRESETS, type DayItem, type Alert,
-} from '../../../shared/keepsake';
-import type { KeepDate, KeepsakeSettings } from '../../../shared/types';
+  allDayItems, nextOccurrence, daysBetween, whenLabel, milestoneLabel, resolveDates, specialEnabled,
+  SPECIAL_DAYS, EVENT_TYPES, ADD_IDEAS, GIFT_IDEAS, TEMPLATES, TIPS, ALERT_PRESETS, PARTNERS, type DayItem, type Alert, type Partner,
+} from '../../../shared/dates';
+import type { KeepDate, DatesSettings } from '../../../shared/types';
 import { download } from '../../lib/device';
+import { ProfileButton } from '../Account';
 
 const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 const todayYmd = () => { const d = new Date(); return { y: d.getFullYear(), m: d.getMonth() + 1, d: d.getDate() }; };
@@ -18,12 +19,12 @@ type Tab = 'upcoming' | 'ideas' | 'messages' | 'setup';
 
 export function DaysView() {
   const s = useStore();
-  const st = resolveKeepsake(s.profile?.settings.keepsake);
+  const st = resolveDates(s.profile?.settings);
   const [tab, setTab] = useState<Tab>('upcoming');
   const [filter, setFilter] = useState<'all' | 'mine' | 'special'>('all');
   const [edit, setEdit] = useState<Partial<KeepDate> | null>(null);
   const [open, setOpen] = useState<DayItem | null>(null);
-  const setSt = (patch: Partial<KeepsakeSettings>) => s.updateSettings({ keepsake: { ...st, ...patch } });
+  const setSt = (patch: Partial<DatesSettings>) => s.updateSettings({ dates: { ...st, ...patch } });
 
   const t = todayYmd();
   const upcoming = useMemo(() => allDayItems(s.dates, st)
@@ -57,12 +58,12 @@ export function DaysView() {
     <section className="column" aria-label="Dates">
       <div className="column-head wide">
         <div className="column-title">
-          <button className="icon-btn back" aria-label="Back" onClick={() => s.setPane('nav')}><Icon name="left" /></button>
           <h1>Dates</h1>
           <button className="icon-btn" aria-label="Search" title="Search" onClick={() => s.focusSearch()}><Icon name="search" /></button>
           <button className="icon-btn on" aria-label="Add a date" title="Add a date" onClick={() => setEdit({ type: 'birthday', yearly: true, know_year: true })}><Icon name="plus" /></button>
+          <ProfileButton />
         </div>
-        <div className="seg" role="tablist" aria-label="Sections" style={{ alignSelf: 'flex-start' }}>
+        <div className="seg seg-fill" role="tablist" aria-label="Sections">
           {(['upcoming', 'ideas', 'messages', 'setup'] as Tab[]).map((k) => (
             <button key={k} role="tab" aria-selected={tab === k} aria-pressed={tab === k} onClick={() => setTab(k)}>{{ upcoming: 'Upcoming', ideas: 'Ideas', messages: 'Messages', setup: 'Set up' }[k]}</button>
           ))}
@@ -72,7 +73,7 @@ export function DaysView() {
         <div className="days-wrap wide">
           {tab === 'upcoming' && <>
             {!s.dates.length && (
-              <div className="banner"><span style={{ flex: 1 }}>{st.herName ? `Add ${st.herName}'s birthday and your anniversary first.` : 'Add her birthday and your anniversary first. Then turn on notifications in Settings.'}</span>
+              <div className="banner"><span style={{ flex: 1 }}>{st.partner !== 'none' && st.partnerName ? `Start with ${st.partnerName}'s birthday and the birthdays of your family.` : 'Start with the birthdays and anniversaries you never want to miss.'}</span>
                 <button className="btn sm primary" onClick={() => setTab('setup')}>Set up</button></div>
             )}
             {next && (
@@ -84,11 +85,10 @@ export function DaysView() {
                 {next.i.idea && <p className="small" style={{ gridColumn: '1 / -1' }}>{next.i.idea}</p>}
               </button>
             )}
-            <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+            <div className="days-filter">
               <div className="seg" role="group" aria-label="Filter">
                 {(['all', 'mine', 'special'] as const).map((f) => <button key={f} aria-pressed={filter === f} onClick={() => setFilter(f)}>{{ all: 'Everything', mine: 'My dates', special: 'Special days' }[f]}</button>)}
               </div>
-              <span style={{ flex: 1 }} />
               <button className="btn sm quiet" onClick={exportIcs}><Icon name="calendar" size={18} />Add to calendar</button>
             </div>
             <div className="group">
@@ -107,7 +107,7 @@ export function DaysView() {
             <p className="footnote muted" style={{ margin: 0 }}>{tip}</p>
           </>}
 
-          {tab === 'ideas' && <IdeasTab onAdd={(title, type) => setEdit({ title, type, yearly: true, know_year: true })} />}
+          {tab === 'ideas' && <IdeasTab st={st} onAdd={(title, type) => setEdit({ title, type, yearly: true, know_year: true })} />}
           {tab === 'messages' && <MessagesTab st={st} dates={s.dates} />}
           {tab === 'setup' && <SetupTab st={st} setSt={setSt} onAdd={(title, type) => setEdit({ title, type, yearly: true, know_year: true })} />}
         </div>
@@ -134,7 +134,7 @@ function DayDetail({ item, onClose, onEdit }: { item: DayItem; onClose: () => vo
   );
 }
 
-function DateSheet({ init, st, onClose }: { init: Partial<KeepDate>; st: KeepsakeSettings; onClose: () => void }) {
+function DateSheet({ init, st, onClose }: { init: Partial<KeepDate>; st: DatesSettings; onClose: () => void }) {
   const s = useStore();
   const [f, setF] = useState<Partial<KeepDate>>({ type: 'other', yearly: true, know_year: true, ...init });
   const [custom, setCustom] = useState(!!init.alerts);
@@ -162,13 +162,13 @@ function DateSheet({ init, st, onClose }: { init: Partial<KeepDate>; st: Keepsak
         <button className="btn sm primary" onClick={submit} disabled={!f.title?.trim()}>Save date</button>
       </>}>
       <div className="sheet-body">
-        <label className="field"><span>What is it?</span><input className="input" autoFocus value={f.title ?? ''} placeholder="Her birthday" onChange={(e) => set({ title: e.target.value })} /></label>
+        <label className="field"><span>What is it?</span><input className="input" autoFocus value={f.title ?? ''} placeholder="Mum's birthday" onChange={(e) => set({ title: e.target.value })} /></label>
         <label className="field"><span>Type</span>
           <select className="select" value={f.type} onChange={(e) => set({ type: e.target.value })}>
             {Object.entries(EVENT_TYPES).map(([k, v]) => <option key={k} value={k}>{v.label}</option>)}
           </select>
         </label>
-        <div style={{ display: 'grid', gridTemplateColumns: '2fr 1fr 1.3fr', gap: 8 }}>
+        <div className="date-fields">
           <label className="field"><span>Month</span>
             <select className="select" value={month} onChange={(e) => set({ date: `${year}-${String(e.target.value).padStart(2, '0')}-${String(day).padStart(2, '0')}` })}>
               {MON.map((m, i) => <option key={m} value={i + 1}>{m}</option>)}
@@ -183,7 +183,7 @@ function DateSheet({ init, st, onClose }: { init: Partial<KeepDate>; st: Keepsak
           <div className="group-row"><span className="grow">Custom alerts<span className="small muted" style={{ display: 'block' }}>{custom ? '' : `Default: ${st.dateAlerts.map(alertText).join('; ')}`}</span></span><Switch label="Custom alerts" checked={custom} onChange={setCustom} /></div>
         </div>
         {custom && <AlertsEditor value={f.alerts ?? st.dateAlerts} onChange={(alerts) => set({ alerts })} />}
-        <label className="field"><span>Gift hints & notes</span><textarea className="textarea" value={f.notes ?? ''} placeholder="She mentioned the blue scarf at the market…" onChange={(e) => set({ notes: e.target.value })} /></label>
+        <label className="field"><span>Gift hints & notes</span><textarea className="textarea" value={f.notes ?? ''} placeholder="Mentioned the blue scarf at the market" onChange={(e) => set({ notes: e.target.value })} /></label>
       </div>
     </Sheet>
   );
@@ -197,11 +197,10 @@ function AlertsEditor({ value, onChange }: { value: Alert[]; onChange: (a: Alert
         {Object.entries(ALERT_PRESETS).map(([k, v]) => <button key={k} className="btn sm" onClick={() => onChange(v.map((a) => ({ ...a })))}>{k}</button>)}
       </div>
       {value.map((a, i) => (
-        <div className="group-row" key={i}>
+        <div className="group-row alert-row" key={i}>
           <select className="select" style={{ textAlign: 'left' }} aria-label="Days before" value={a.days} onChange={(e) => onChange(value.map((x, j) => (j === i ? { ...x, days: Number(e.target.value) } : x)))}>
             {[0, 1, 2, 3, 5, 7, 14, 30].map((d) => <option key={d} value={d}>{d === 0 ? 'On the day' : `${d} day${d === 1 ? '' : 's'} before`}</option>)}
           </select>
-          <span className="grow" />
           <input className="input" type="time" aria-label="Time" value={a.time} onChange={(e) => onChange(value.map((x, j) => (j === i ? { ...x, time: e.target.value } : x)))} />
           <button className="icon-btn" aria-label="Remove alert" onClick={() => onChange(value.filter((_, j) => j !== i))}><Icon name="close" size={16} /></button>
         </div>
@@ -211,13 +210,14 @@ function AlertsEditor({ value, onChange }: { value: Alert[]; onChange: (a: Alert
   );
 }
 
-function IdeasTab({ onAdd }: { onAdd: (title: string, type: string) => void }) {
+function IdeasTab({ st, onAdd }: { st: DatesSettings; onAdd: (title: string, type: string) => void }) {
+  const named = (t: string) => t.replace('{name}', st.partnerName || PARTNERS[st.partner] || 'Partner');
   const [cat, setCat] = useState('All');
   const cats = ['All', ...new Set(GIFT_IDEAS.map((g) => g.cat))];
   return <>
     <div>
-      <h2 style={{ font: '600 17px var(--font-rounded)', margin: '0 0 8px' }}>Gift & date ideas</h2>
-      <div className="seg" role="group" aria-label="Category" style={{ flexWrap: 'wrap' }}>{cats.map((c) => <button key={c} aria-pressed={cat === c} onClick={() => setCat(c)}>{c}</button>)}</div>
+      <h2 className="days-h">Gift and plan ideas</h2>
+      <div className="seg seg-scroll" role="group" aria-label="Category">{cats.map((c) => <button key={c} aria-pressed={cat === c} onClick={() => setCat(c)}>{c}</button>)}</div>
     </div>
     <div className="idea-grid">
       {GIFT_IDEAS.filter((g) => cat === 'All' || g.cat === cat).map((g) => (
@@ -225,12 +225,12 @@ function IdeasTab({ onAdd }: { onAdd: (title: string, type: string) => void }) {
       ))}
     </div>
     <div>
-      <h2 style={{ font: '600 17px var(--font-rounded)', margin: '8px 0' }}>Dates worth tracking</h2>
+      <h2 className="days-h">Dates worth tracking</h2>
       <div className="group">
-        {ADD_IDEAS.map((a) => (
+        {ADD_IDEAS.filter((a) => !a.couple || st.partner !== 'none').map((a) => (
           <div className="group-row" key={a.title}>
-            <div className="grow"><div style={{ fontWeight: 600 }}>{a.title}</div><div className="small muted">{a.why}</div></div>
-            <button className="btn sm" onClick={() => onAdd(a.title, a.type)}>Add date</button>
+            <div className="grow"><div className="row-title">{named(a.title)}</div><div className="small muted">{a.why}</div></div>
+            <button className="btn sm" onClick={() => onAdd(named(a.title), a.type)}>Add</button>
           </div>
         ))}
       </div>
@@ -238,65 +238,68 @@ function IdeasTab({ onAdd }: { onAdd: (title: string, type: string) => void }) {
   </>;
 }
 
-function MessagesTab({ st, dates }: { st: KeepsakeSettings; dates: KeepDate[] }) {
+function MessagesTab({ st, dates }: { st: DatesSettings; dates: KeepDate[] }) {
   const toast = useStore((s) => s.toast);
   const [occ, setOcc] = useState('birthday');
   const [v, setV] = useState(0);
   const ann = dates.find((d) => d.type === 'anniversary' && d.know_year);
   const years = ann ? `${new Date().getFullYear() - Number(ann.date.slice(0, 4))} years` : 'All these years';
   const tpl = TEMPLATES[occ];
-  const fill = (x: string) => x.replace(/\{her\}/g, st.herName || 'love').replace(/\{me\}/g, st.myName || 'Me').replace(/\{years\}/g, years);
+  const fill = (x: string) => x.replace(/\{name\}/g, st.partnerName || 'you').replace(/\{me\}/g, st.myName || '').replace(/\{years\}/g, years).trim();
   const body = fill(tpl.bodies[v % tpl.bodies.length]);
+  const canShare = typeof navigator.share === 'function';
   return <>
-    <div className="seg" role="group" aria-label="Occasion" style={{ flexWrap: 'wrap' }}>
+    <div className="seg seg-scroll" role="group" aria-label="Occasion">
       {Object.entries(TEMPLATES).map(([k, t]) => <button key={k} aria-pressed={occ === k} onClick={() => { setOcc(k); setV(0); }}>{t.label}</button>)}
     </div>
-    <div className="group"><div className="group-row" style={{ whiteSpace: 'pre-wrap', alignItems: 'flex-start' }}>{body}</div></div>
-    <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+    <div className="group"><div className="group-row message-body">{body}</div></div>
+    <div className="row-actions">
       {tpl.bodies.length > 1 && <button className="btn sm" onClick={() => setV(v + 1)}>Another version</button>}
       <button className="btn sm" onClick={() => { navigator.clipboard.writeText(body); toast('Copied the message'); }}><Icon name="copy" size={18} />Copy</button>
-      <a className="btn sm primary" href={`https://wa.me/?text=${encodeURIComponent(body)}`} target="_blank" rel="noreferrer noopener"><Icon name="message" size={18} />Send on WhatsApp</a>
+      {canShare && <button className="btn sm primary" onClick={() => navigator.share({ text: body }).catch(() => undefined)}><Icon name="share" size={18} />Share</button>}
     </div>
-    {!st.herName && <p className="small faint" style={{ margin: 0 }}>Add her name in Set up to personalise these.</p>}
+    {!st.partnerName && <p className="small faint" style={{ margin: 0 }}>Add names in Set up to personalise these.</p>}
   </>;
 }
 
-function SetupTab({ st, setSt, onAdd }: { st: KeepsakeSettings; setSt: (p: Partial<KeepsakeSettings>) => void; onAdd: (t: string, type: string) => void }) {
+function SetupTab({ st, setSt, onAdd }: { st: DatesSettings; setSt: (p: Partial<DatesSettings>) => void; onAdd: (t: string, type: string) => void }) {
   const toggle = (id: string, on: boolean) => setSt({
     enabledSpecial: on ? [...new Set([...st.enabledSpecial, id])] : st.enabledSpecial.filter((x) => x !== id),
     disabledSpecial: on ? st.disabledSpecial.filter((x) => x !== id) : [...new Set([...st.disabledSpecial, id])],
   });
   return <>
     <div className="group">
-      <div className="group-row"><span className="grow">Her name</span><input className="input" defaultValue={st.herName} placeholder="Name" onBlur={(e) => setSt({ herName: e.target.value.trim() })} /></div>
-      <div className="group-row"><span className="grow">Your name</span><input className="input" defaultValue={st.myName} placeholder="Name" onBlur={(e) => setSt({ myName: e.target.value.trim() })} /></div>
-      <div className="group-row"><span className="grow">She is your</span>
-        <select className="select" value={st.relationship} onChange={(e) => setSt({ relationship: e.target.value as KeepsakeSettings['relationship'] })}>
-          <option value="gf">Girlfriend</option><option value="wife">Wife</option><option value="both">Show both</option>
+      <div className="group-row"><span className="grow">Who you celebrate<span className="small muted" style={{ display: 'block' }}>Turns on the matching couple days</span></span>
+        <select className="select" value={st.partner} aria-label="Who you celebrate" onChange={(e) => setSt({ partner: e.target.value as Partner })}>
+          {Object.entries(PARTNERS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
         </select>
       </div>
+      {st.partner !== 'none' && <div className="group-row"><span className="grow">Their name</span><input className="input" defaultValue={st.partnerName} placeholder="Name" aria-label="Their name" onBlur={(e) => setSt({ partnerName: e.target.value.trim() })} /></div>}
+      <div className="group-row"><span className="grow">Your name<span className="small muted" style={{ display: 'block' }}>Signs the message templates</span></span><input className="input" defaultValue={st.myName} placeholder="Name" aria-label="Your name" onBlur={(e) => setSt({ myName: e.target.value.trim() })} /></div>
     </div>
-    <div className="group">
-      {[['Her birthday', 'birthday'], ['Our anniversary', 'anniversary']].map(([t, type]) => (
-        <div className="group-row" key={t}><span className="grow">{t}</span><button className="btn sm" onClick={() => onAdd(t, type)}>Add date</button></div>
-      ))}
-    </div>
+    {st.partner !== 'none' && (
+      <div className="group">
+        {[[`${st.partnerName || 'Their'}${st.partnerName ? "'s" : ''} birthday`, 'birthday'], ['Our anniversary', 'anniversary']].map(([t, type]) => (
+          <div className="group-row" key={type}><span className="grow">{t}</span><button className="btn sm" onClick={() => onAdd(t, type)}>Add</button></div>
+        ))}
+      </div>
+    )}
     <div>
-      <h2 style={{ font: '600 13px var(--font-sans)', color: 'var(--ink-muted)', margin: '0 0 6px 16px' }}>Alerts for your dates</h2>
+      <h2 className="group-h">Alerts for your dates</h2>
       <AlertsEditor value={st.dateAlerts} onChange={(dateAlerts) => setSt({ dateAlerts })} />
     </div>
     <div>
-      <h2 style={{ font: '600 13px var(--font-sans)', color: 'var(--ink-muted)', margin: '0 0 6px 16px' }}>Alerts for special days</h2>
+      <h2 className="group-h">Alerts for special days</h2>
       <AlertsEditor value={st.specialAlerts} onChange={(specialAlerts) => setSt({ specialAlerts })} />
     </div>
     <div>
-      <h2 style={{ font: '600 13px var(--font-sans)', color: 'var(--ink-muted)', margin: '0 0 6px 16px' }}>Special days to follow</h2>
+      <h2 className="group-h">Special days to follow</h2>
       <div className="group">
         {SPECIAL_DAYS.map((d) => {
-          const on = st.enabledSpecial.includes(d.id) || (!st.disabledSpecial.includes(d.id) && (!d.rel || st.relationship === 'both' || d.rel === st.relationship));
+          const on = specialEnabled(d.id, d.for, st);
           return (
             <div className="group-row" key={d.id}>
-              <div className="grow"><div style={{ fontWeight: 500 }}>{d.name}</div><div className="small muted">{d.cat} · {d.about}</div></div>
+              <div className="grow"><div className="row-title">{d.name}</div><div className="small muted">{d.cat} · {d.about}</div></div>
               <Switch label={d.name} checked={on} onChange={(v) => toggle(d.id, v)} />
             </div>
           );

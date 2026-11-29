@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { evaluateLines, evaluate } from '../src/lib/math.ts';
 import { nextDue, describeRepeat } from '../shared/recur.ts';
 import { localIsoToUtc, localParts } from '../shared/time.ts';
-import { ruleDate, allDayItems, nextOccurrence, resolveKeepsake } from '../shared/keepsake.ts';
+import { ruleDate, allDayItems, nextOccurrence, resolveDates } from '../shared/dates.ts';
 import { textToDoc, docToPlain, appendChecklistItems, notePreview, hashtags } from '../shared/doc.ts';
 import { cleanActions } from '../netlify/lib/assistant.ts';
 
@@ -36,7 +36,7 @@ test('repeating reminders keep local wall time', () => {
 
 test('dates', () => {
   assert.deepEqual(ruleDate({ m: 5, nth: 2, wd: 0 }, 2027), { y: 2027, m: 5, d: 9 });
-  const items = allDayItems([{ id: 'x', user_id: 'u', title: 'Birthday', type: 'birthday', date: '1999-03-14', yearly: true, know_year: true, notes: null, alerts: null, legacy_id: null, created_at: '' }], resolveKeepsake({}));
+  const items = allDayItems([{ id: 'x', user_id: 'u', title: 'Birthday', type: 'birthday', date: '1999-03-14', yearly: true, know_year: true, notes: null, alerts: null, legacy_id: null, created_at: '' }], resolveDates({}));
   assert.deepEqual(nextOccurrence(items.find((i) => i.id === 'x')!, { y: 2026, m: 11, d: 28 }), { y: 2027, m: 3, d: 14 });
 });
 
@@ -61,4 +61,16 @@ test('actions sent back by the app are sanitised', () => {
   assert.equal(out[1].due_local, null);
   assert.deepEqual(out[1].checklist_items, ['a', '2']);
   assert.deepEqual(cleanActions('nope'), []);
+});
+
+test('older Dates settings carry over and couple days follow who you celebrate', () => {
+  const st = resolveDates({ keepsake: { relationship: 'wife', herName: 'Sara', myName: 'Ali' } } as never);
+  assert.equal(st.partner, 'wife');
+  assert.equal(st.partnerName, 'Sara');
+  const ids = allDayItems([], st).map((i) => i.id);
+  assert.ok(ids.includes('sp:wife'));
+  assert.ok(!ids.includes('sp:husband'));
+  const none = allDayItems([], resolveDates({ dates: { partner: 'none' } } as never)).map((i) => i.id);
+  assert.ok(!none.includes('sp:valentine'));
+  assert.ok(none.includes('sp:mothers'));
 });

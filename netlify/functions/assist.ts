@@ -16,7 +16,7 @@ export default async (req: Request) => {
     if (Array.isArray(body.confirm)) {
       const actions = cleanActions(body.confirm);
       if (!actions.length) return json({ error: 'Nothing to save.' }, 400);
-      const out = await confirm(user.id, actions, body.source === 'voice' ? 'voice' : 'app', body.tz);
+      const out = await confirm(user.sb, user.id, actions, body.source === 'voice' ? 'voice' : 'app', body.tz);
       return json({ reply: out.lines.join('\n'), created: out.created });
     }
     const text = typeof body.text === 'string' ? body.text.slice(0, 4000) : undefined;
@@ -24,8 +24,8 @@ export default async (req: Request) => {
       ? { mime: String(body.audio.mime).split(';')[0], data: body.audio.data as string } : undefined;
     if (!text && !audio) return json({ error: 'Type or say something first.' }, 400);
     if (audio && audio.data.length > 5.6e6) return json({ error: 'That recording is too long. Keep it under two minutes.' }, 413);
-    if (!(await takeQuota(user.id, 'assist'))) return quotaReply();
-    return json(await preview(user.id, { text, audio }, body.tz));
+    if (!(await takeQuota(user, 'assist'))) return quotaReply();
+    return json(await preview(user.sb, user.id, { text, audio }, body.tz));
   } catch (e) {
     console.error('assist failed', e);
     return json({ error: (e as Error).message.includes('GEMINI_API_KEY') ? 'Add the Gemini API key to turn on plain-language capture.' : "Couldn't understand that just now. Try again in a moment." }, 500);

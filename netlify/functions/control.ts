@@ -1,7 +1,8 @@
-// GET /api/control: owner-only Control center data (health checks, WhatsApp log, counts).
-// Access: signed-in user whose email is in ADMIN_EMAIL (comma-separated).
+// GET /api/control: owner-only Control center data (health checks, usage, deliveries).
+// Access: the signed-in user whose email is OWNER_EMAIL. Reads only the owner's own rows.
 import type { Config } from '@netlify/functions';
-import { db, json, optEnv } from '../lib/env.ts';
+import { requireUser, json, optEnv, db } from '../lib/env.ts';
+import { syncIndex } from '../lib/semantic.ts';
 
 async function check(name: string, fn: () => Promise<string>) {
   const t = Date.now();
@@ -10,52 +11,53 @@ async function check(name: string, fn: () => Promise<string>) {
 }
 
 export default async (req: Request) => {
-  const token = req.headers.get('authorization')?.replace(/^Bearer\s+/i, '');
-  if (!token) return json({ error: 'Sign in first.' }, 401);
-  const { data: u } = await db().auth.getUser(token);
-  const admins = optEnv('ADMIN_EMAIL').split(',').map((s) => s.trim().toLowerCase()).filter(Boolean);
-  if (!u.user?.email || !admins.includes(u.user.email.toLowerCase())) return json({ error: 'Owner only.' }, 403);
-  const uid = u.user.id;
-  const sb = db();
+  const user = await requireUser(req);
+  if (user instanceof Response) return user;
+  if (!user.owner) return json({ error: 'Owner only.' }, 403);
+  const sb = user.sb;
+  const day = new Date().toISOString().slice(0, 10);
 
   const health = await Promise.all([
-    check('Database', async () => { const { error } = await sb.from('profiles').select('id', { head: true, count: 'exact' }); if (error) throw error; return 'Connected'; }),
+    check('Database', async () => { const { error } = await sb.from('profiles').select('id', { head: true, count: 'exact' }); if (error) throw error; return 'Connected, row level security on'; }),
     check('Gemini', async () => {
       const key = optEnv('GEMINI_API_KEY'); if (!key) throw new Error('GEMINI_API_KEY not set');
       const model = optEnv('GEMINI_MODEL', 'gemini-3.5-flash-lite');
       const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}`, { headers: { 'x-goog-api-key': key } });
       if (!r.ok) throw new Error(`${model}: HTTP ${r.status}`);
-      return `${model} reachable · vision ${optEnv('GEMINI_VISION_MODEL', 'gemini-3.8-flash')}`;
+      return `${model} · vision ${optEnv('GEMINI_VISION_MODEL', 'gemini-3.8-flash')}`;
     }),
-    check('WhatsApp', async () => {
-      const id = optEnv('WHATSAPP_PHONE_NUMBER_ID'); const tok = optEnv('WHATSAPP_ACCESS_TOKEN');
-      if (!id || !tok) throw new Error('Phone number ID or access token not set');
-      if (!optEnv('WHATSAPP_APP_SECRET')) throw new Error('WHATSAPP_APP_SECRET not set: incoming messages will be rejected');
-      const r = await fetch(`https://graph.facebook.com/${optEnv('WHATSAPP_GRAPH_VERSION', 'v23.0')}/${id}?fields=display_phone_number,verified_name,quality_rating`, { headers: { authorization: `Bearer ${tok}` } });
-      const j = await r.json(); if (!r.ok) throw new Error(j?.error?.message ?? `HTTP ${r.status}`);
-      return `${j.verified_name ?? 'Bot'} · ${j.display_phone_number} · quality ${j.quality_rating ?? 'n/a'}`;
+    check('Smart search', async () => {
+      const out = await syncIndex(sb);
+      const { count } = await sb.from('embeddings').select('item_id', { head: true, count: 'exact' });
+      return `${count ?? 0} items indexed with ${optEnv('GEMINI_EMBED_MODEL', 'gemini-embedding-2')}${out.remaining ? `, ${out.remaining} waiting` : ''}`;
+    }),
+    check('Reminder delivery', async () => {
+      if (!optEnv('SUPABASE_SERVICE_ROLE_KEY')) throw new Error('SUPABASE_SERVICE_ROLE_KEY not set: alerts cannot be sent while the app is closed');
+      const { error } = await db().from('reminders').select('id', { head: true, count: 'exact' });
+      if (error) throw new Error(`Service key rejected: ${error.message}`);
+      return 'Scheduled sender can read due reminders';
     }),
     check('Push', async () => {
       if (!optEnv('VITE_VAPID_PUBLIC_KEY') || !optEnv('VAPID_PRIVATE_KEY')) throw new Error('VAPID keys not set');
-      const { count } = await sb.from('push_subscriptions').select('id', { head: true, count: 'exact' }).eq('user_id', uid);
+      const { count } = await sb.from('push_subscriptions').select('id', { head: true, count: 'exact' });
       return `${count ?? 0} device(s) subscribed`;
     }),
   ]);
 
   const counts: Record<string, number> = {};
   for (const t of ['notes', 'reminders', 'dates', 'attachments', 'folders', 'reminder_lists']) {
-    const { count } = await sb.from(t).select('id', { head: true, count: 'exact' }).eq('user_id', uid);
+    const { count } = await sb.from(t).select('id', { head: true, count: 'exact' });
     counts[t] = count ?? 0;
   }
-  const { count: openReminders } = await sb.from('reminders').select('id', { head: true, count: 'exact' }).eq('user_id', uid).is('completed_at', null);
-  const { data: log } = await sb.from('wa_messages').select('id,from_number,body,reply,created_at').eq('user_id', uid).order('created_at', { ascending: false }).limit(50);
-  const { data: unlinked } = await sb.from('wa_messages').select('from_number,created_at').is('user_id', null).order('created_at', { ascending: false }).limit(10);
-  const { data: sentAlerts } = await sb.from('alerts_sent').select('key,sent_at').eq('user_id', uid).order('sent_at', { ascending: false }).limit(20);
-  const { data: recent } = await sb.from('reminders').select('title,due_at,notified_at,source').eq('user_id', uid).not('notified_at', 'is', null).order('notified_at', { ascending: false }).limit(20);
+  const { count: openReminders } = await sb.from('reminders').select('id', { head: true, count: 'exact' }).is('completed_at', null);
+  const { data: usage } = await sb.from('api_usage').select('kind,count').eq('day', day);
+  const { data: sentAlerts } = await sb.from('alerts_sent').select('key,sent_at').order('sent_at', { ascending: false }).limit(20);
+  const { data: recent } = await sb.from('reminders').select('title,due_at,notified_at,source').not('notified_at', 'is', null).order('notified_at', { ascending: false }).limit(20);
 
   return json({
-    health, counts: { ...counts, openReminders: openReminders ?? 0 },
-    whatsapp: { log: log ?? [], unlinked: unlinked ?? [], webhook: new URL('/api/whatsapp', req.url).toString() },
+    health,
+    counts: { ...counts, openReminders: openReminders ?? 0 },
+    usage: { limit: Number(optEnv('AI_DAILY_LIMIT', '300')) || 300, today: usage ?? [] },
     deliveries: { reminders: recent ?? [], specialDays: sentAlerts ?? [] },
   });
 };

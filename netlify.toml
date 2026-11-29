@@ -14,12 +14,12 @@
   targetPort = 5173
 
 # Security headers on every response.
-# connect-src allows Supabase (REST, Auth, Storage, Realtime websockets) and nothing else;
-# Gemini and WhatsApp are only ever called from the server functions.
+# connect-src allows Supabase (REST, Auth, Storage, Realtime websockets) and Google's sign-in button;
+# Gemini is only ever called from the server functions. lh3.googleusercontent.com serves Google profile photos.
 [[headers]]
   for = "/*"
   [headers.values]
-    Content-Security-Policy = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://*.supabase.co; media-src 'self' blob: https://*.supabase.co; font-src 'self'; connect-src 'self' https://*.supabase.co wss://*.supabase.co; worker-src 'self'; manifest-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self' https://*.supabase.co; object-src 'none'; upgrade-insecure-requests"
+    Content-Security-Policy = "default-src 'self'; script-src 'self' https://accounts.google.com/gsi/client; style-src 'self' 'unsafe-inline' https://accounts.google.com/gsi/style; img-src 'self' data: blob: https://*.supabase.co https://lh3.googleusercontent.com; media-src 'self' blob: https://*.supabase.co; font-src 'self'; connect-src 'self' https://*.supabase.co wss://*.supabase.co https://accounts.google.com/gsi/; frame-src https://accounts.google.com/gsi/; worker-src 'self'; manifest-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self' https://*.supabase.co; object-src 'none'; upgrade-insecure-requests"
     Strict-Transport-Security = "max-age=63072000; includeSubDomains; preload"
     X-Content-Type-Options = "nosniff"
     X-Frame-Options = "DENY"
@@ -27,6 +27,7 @@
     Permissions-Policy = "camera=(self), microphone=(self), geolocation=(), payment=(), usb=(), interest-cohort=()"
     Cross-Origin-Opener-Policy = "same-origin-allow-popups"
     X-Robots-Tag = "noindex, nofollow"
+    Cross-Origin-Resource-Policy = "same-site"
 
 # The service worker must never be cached, or updates and push handling go stale.
 [[headers]]

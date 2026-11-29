@@ -1,5 +1,5 @@
 // Pinboard service worker: offline app shell + reminder notifications with Done / Snooze buttons.
-const CACHE = 'pinboard-shell-v1';
+const CACHE = 'pinboard-shell-v2';
 
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(['/', '/index.html', '/manifest.webmanifest', '/favicon.svg', '/brand/pinboard-mark.svg'])).then(() => self.skipWaiting()));
@@ -50,7 +50,8 @@ self.addEventListener('notificationclick', (e) => {
     }));
     return;
   }
-  const target = d.url || '/';
+  // Only ever open a page of this app, whatever the payload says.
+  const target = typeof d.url === 'string' && d.url.startsWith('/') && !d.url.startsWith('//') ? d.url : '/';
   e.waitUntil(self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((list) => {
     for (const c of list) if ('focus' in c) { c.navigate(target); return c.focus(); }
     return self.clients.openWindow(target);

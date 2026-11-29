@@ -3,12 +3,14 @@ import { useStore, type NotesFilter } from '../../lib/store';
 import { Icon } from '../Icon';
 import { Empty, MenuButton, useConfirm } from '../ui';
 import { noteStamp, noteColor, dueLabel, isOverdue } from '../../lib/format';
-import { allDayItems, nextOccurrence, daysBetween, resolveKeepsake, whenLabel, milestoneLabel } from '../../../shared/keepsake';
+import { allDayItems, nextOccurrence, daysBetween, resolveDates, whenLabel, milestoneLabel } from '../../../shared/dates';
 import { evaluateLines } from '../../lib/math';
 import { fileUrl } from '../../lib/supabase';
 import { drawStroke, isDark, type Stroke } from './ink';
 import type { Note } from '../../../shared/types';
 import { NoteEditor } from './NoteEditor';
+import { ProfileButton } from '../Account';
+import { api } from '../../lib/supabase';
 
 export function notesTitle(f: NotesFilter, folders: { id: string; name: string }[]) {
   if (f.type === 'folder') return folders.find((x) => x.id === f.id)?.name ?? 'Folder';
@@ -86,21 +88,23 @@ export function NotesColumn() {
         <div className="column-title">
           {!home && <button className="icon-btn back" aria-label="Back to folders" onClick={() => s.setPane('nav')}><Icon name="left" /></button>}
           <h1>{title}</h1>
-          {home && <button className="icon-btn back" aria-label="Folders, lists and tags" title="Folders" onClick={() => s.setPane('nav')}><Icon name="folder" /></button>}
+          {home && <CaptureBar className="head-capture" />}
+          {home && <button className="icon-btn back" aria-label="Folders and tags" title="Folders" onClick={() => s.setPane('nav')}><Icon name="folder" /></button>}
           {home && <button className="icon-btn" aria-label="Search notes" title="Search" aria-pressed={searching} onClick={() => { setSearching(!searching); if (searching) setQ(''); else setTimeout(() => searchRef.current?.focus(), 0); }}><Icon name="search" /></button>}
-          <button className="icon-btn" aria-label={mode === 'grid' ? 'Show as list' : 'Show as board'} title={mode === 'grid' ? 'List' : 'Board'}
+          <button className="icon-btn view-toggle" aria-label={mode === 'grid' ? 'Show as list' : 'Show as board'} title={mode === 'grid' ? 'List' : 'Board'}
             onClick={() => s.updateSettings({ notesView: mode === 'grid' ? 'list' : 'grid' })}><Icon name={mode === 'grid' ? 'rows' : 'grid'} /></button>
           {filter.type === 'trash'
             ? <MenuButton label="Recently Deleted options" items={[{ label: 'Delete all now', icon: 'trash', danger: true, run: async () => {
                 if (await confirm.confirm(`Delete ${list.length} note${list.length === 1 ? '' : 's'} now?`, 'Delete all notes', 'They are gone for good, with their scans and recordings.')) s.emptyTrash();
               } }]} />
-            : <button className="icon-btn on" aria-label="New note" title="New note" onClick={newNote}><Icon name="compose" /></button>}
+            : !home && <button className="icon-btn on" aria-label="New note" title="New note" onClick={newNote}><Icon name="compose" /></button>}
+          {home && <ProfileButton />}
         </div>
         {(!home || searching) && (
           <label className="search">
             <Icon name="search" size={18} />
             <span className="sr-only">Search notes</span>
-            <input ref={searchRef} type="search" placeholder="Search notes, scans and handwriting" value={q} onChange={(e) => setQ(e.target.value)}
+            <input ref={searchRef} type="search" placeholder={s.guest ? 'Search notes' : 'Search everything, by words or meaning'} value={q} onChange={(e) => setQ(e.target.value)}
               onKeyDown={(e) => { if (e.key === 'Escape') { setQ(''); setSearching(false); } }} />
           </label>
         )}
@@ -128,7 +132,7 @@ export function NotesColumn() {
               if (k !== 'all' && !c) return null;
               return (
                 <button key={k} className="chip" aria-pressed={quick === k} onClick={() => setQuick(k)}>
-                  {{ all: 'All notes', pinned: 'Pinned', checklists: 'Checklists', scans: 'Scans', handwritten: 'Handwritten' }[k]}
+                  {{ all: 'All', pinned: 'Pinned', checklists: 'Checklists', scans: 'Scans', handwritten: 'Handwriting' }[k]}
                   <span className="count">{c}</span>
                 </button>
               );
@@ -137,7 +141,7 @@ export function NotesColumn() {
         )}
         {filter.type === 'trash' && list.length > 0 && <p className="footnote muted" style={{ margin: '0 0 12px' }}>Deleted notes are kept for 30 days, then removed for good. Open one to restore it.</p>}
         {list.length === 0 && (q
-          ? <Empty title={`Nothing matches "${q}"`} body="Search covers note text, scans, recordings and handwriting." />
+          ? <Empty title={`No notes contain "${q}"`} body={s.guest ? 'Search covers note text.' : 'Smart matches by meaning appear below.'} />
           : filter.type === 'trash' ? <Empty title="Nothing deleted" body="Notes you delete stay here for 30 days." />
           : filter.type === 'archive' ? <Empty title="No archived notes" body="Archive notes you want to keep but not see every day." />
           : quick !== 'all' ? <Empty title="Nothing here" body="Try another filter." />
@@ -146,6 +150,7 @@ export function NotesColumn() {
         {pinned.length > 0 && <div className={mode === 'grid' ? 'board' : ''}>{pinned.map((n) => <Item key={n.id} n={n} />)}</div>}
         {pinned.length > 0 && rest.length > 0 && <div className="section-label">Notes</div>}
         <div className={mode === 'grid' ? 'board' : ''}>{rest.map((n) => <Item key={n.id} n={n} />)}</div>
+        {q.trim().length >= 3 && !s.guest && <SmartMatches q={q.trim()} exclude={list.map((n) => n.id)} />}
       </div>
       {confirm.node}
     </section>
@@ -253,7 +258,21 @@ export function NoteDetail() {
   );
 }
 
-/** Top of the Board on the home view: the Capture bar and a swipeable Today strip. */
+/** The Board's Capture bar: type and press Enter, or tap the mic. Opens Capture with it. */
+function CaptureBar({ className = '' }: { className?: string }) {
+  const s = useStore();
+  const [text, setText] = useState('');
+  return (
+    <form className={`capture-bar-inline ${className}`} onSubmit={(e) => { e.preventDefault(); s.setCapture(true, { text }); setText(''); }}>
+      <label className="sr-only" htmlFor={`cap-${className}`}>Add anything</label>
+      <input id={`cap-${className}`} placeholder="Add anything" value={text} onChange={(e) => setText(e.target.value)} enterKeyHint="send" autoComplete="off" />
+      <button type="button" className="cb-btn talk" aria-label="Talk" onClick={() => s.setCapture(true, { voice: true })}><Icon name="mic" size={18} /></button>
+      <button type="submit" className="cb-btn send" aria-label={text.trim() ? 'Add' : 'Open Capture'}><Icon name="arrow" size={18} /></button>
+    </form>
+  );
+}
+
+/** Top of the Board on the home view: the Capture bar and the Today cards. */
 function HomeTop() {
   const s = useStore();
   const open = s.reminders.filter((r) => !r.completed_at && !r.parent_id && r.due_at);
@@ -263,7 +282,7 @@ function HomeTop() {
   const upcoming = today.filter((r) => !isOverdue(r));
   const next = upcoming[0];
   const later = open.filter((r) => new Date(r.due_at!).getTime() > endOfToday.getTime()).sort((a, b) => a.due_at!.localeCompare(b.due_at!))[0];
-  const st = resolveKeepsake(s.profile?.settings.keepsake);
+  const st = resolveDates(s.profile?.settings);
   const t = new Date(); const ymd = { y: t.getFullYear(), m: t.getMonth() + 1, d: t.getDate() };
   const nextDate = allDayItems(s.dates, st).filter((i) => i.kind === 'mine' || i.key)
     .map((i) => ({ i, o: nextOccurrence(i, ymd) })).filter((x) => x.o)
@@ -271,56 +290,94 @@ function HomeTop() {
 
   const time = (iso: string, allDay: boolean) => (allDay ? 'Today' : new Date(iso).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' }));
   const goToday = () => s.go({ section: 'reminders', filter: { type: 'today' } });
+  const rest = [upcoming.length > 1 ? `${upcoming.length - 1} more today` : '', overdue.length ? `${overdue.length} overdue` : ''].filter(Boolean);
+  const nd = nextDate ? daysBetween(ymd, nextDate.o!) : 0;
 
   return (
     <div className="home-top">
-      <button className="capture-pill" onClick={() => s.setCapture(true)} aria-label="Capture: type, talk, scan or draw">
-        <span>Add anything</span>
-        <span className="icon-btn sunken" aria-hidden="true"><Icon name="mic" /></span>
-        <span className="icon-btn on" aria-hidden="true"><Icon name="plus" strokeWidth={2.25} /></span>
-      </button>
+      {s.guest && (
+        <div className="banner warn guest-banner" role="note">
+          <Icon name="cloud" />
+          <span><b>Not backed up.</b> Notes are saved in this browser only.</span>
+          <button className="btn sm primary" onClick={() => s.leaveGuest()}>Sign in</button>
+        </div>
+      )}
+      <CaptureBar className="home-capture" />
 
-      <div className="today-strip" role="list" aria-label="Today">
-        {next ? (
-          <div className="today-card up-next" role="listitem">
-            <button className="today-hit" onClick={goToday} aria-label={`Up next: ${next.title}`} />
-            <span className="today-label">Up next</span>
-            <span className="today-big">{time(next.due_at!, next.all_day)}</span>
+      <div className="today-row">
+        <div className="today-card wide-card">
+          <button className="today-hit" onClick={goToday} aria-label={next ? `Up next: ${next.title}` : 'Open Today'} />
+          {next ? <>
+            <span className="today-label accent">Up next</span>
+            <b className="today-big">{time(next.due_at!, next.all_day)}</b>
             <span className="today-title">{next.title}</span>
             <span className="today-foot">
-              {upcoming.length > 1 ? `${upcoming.length - 1} more today` : 'Last one today'}
+              <span className={overdue.length ? 'overdue' : ''}>{rest.join(' · ') || 'Last one today'}</span>
               <button className="rem-check" role="checkbox" aria-checked={false} aria-label={`Mark done: ${next.title}`} onClick={() => s.toggleReminder(next.id)}>
                 <Icon name="check" size={14} strokeWidth={2.6} />
               </button>
             </span>
-          </div>
-        ) : (
-          <div className="today-card up-next" role="listitem">
-            <button className="today-hit" onClick={goToday} aria-label="Open Today" />
-            <span className="today-label">Today</span>
-            <span className="today-big">Clear</span>
-            <span className="today-title">{later ? `Next: ${later.title}` : 'Nothing due. Tap Capture to add a reminder.'}</span>
-            {later && <span className="today-foot">{dueLabel(later)}</span>}
-          </div>
-        )}
-        {overdue.length > 0 && (
-          <div className="today-card overdue-card" role="listitem">
-            <button className="today-hit" onClick={goToday} aria-label={`${overdue.length} overdue`} />
-            <span className="today-label overdue"><Icon name="alert" size={16} />Overdue</span>
-            <span className="today-big">{overdue.length}</span>
-            <span className="today-title">{overdue[0].title}{overdue.length > 1 ? ` and ${overdue.length - 1} more` : ''}</span>
-          </div>
-        )}
+          </> : <>
+            <span className={`today-label ${overdue.length ? 'overdue' : 'accent'}`}>{overdue.length ? 'Overdue' : 'Today'}</span>
+            <b className="today-big">{overdue.length ? overdue.length : 'Clear'}</b>
+            <span className="today-title">{overdue.length ? overdue[0].title : later ? `Next: ${later.title}` : 'Nothing due today'}</span>
+            <span className="today-foot">{overdue.length ? 'Tap to catch up' : later ? dueLabel(later) : 'Add one with the bar above'}</span>
+          </>}
+        </div>
         {nextDate && (
-          <div className="today-card date-card" role="listitem">
-            <button className="today-hit" onClick={() => s.go({ section: 'days' })} aria-label={`${nextDate.i.title}, ${whenLabel(daysBetween(ymd, nextDate.o!))}`} />
+          <div className="today-card">
+            <button className="today-hit" onClick={() => s.go({ section: 'days' })} aria-label={`${nextDate.i.title}, ${whenLabel(nd)}`} />
             <span className="today-label">Dates</span>
-            <span className="today-big">{daysBetween(ymd, nextDate.o!) === 0 ? 'Today' : `${daysBetween(ymd, nextDate.o!)} ${daysBetween(ymd, nextDate.o!) === 1 ? 'day' : 'days'}`}</span>
+            <b className="today-big">{nd === 0 ? 'Today' : `${nd} ${nd === 1 ? 'day' : 'days'}`}</b>
             <span className="today-title">{nextDate.i.title}</span>
-            <span className="today-foot">{milestoneLabel(nextDate.i, nextDate.o!) ?? new Date(nextDate.o!.y, nextDate.o!.m - 1, nextDate.o!.d).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}</span>
+            <span className="today-foot">{new Date(nextDate.o!.y, nextDate.o!.m - 1, nextDate.o!.d).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}{milestoneLabel(nextDate.i, nextDate.o!) ? ` · ${milestoneLabel(nextDate.i, nextDate.o!)}` : ''}</span>
           </div>
         )}
       </div>
     </div>
+  );
+}
+
+type Match = { kind: 'note' | 'reminder' | 'date'; id: string; title: string; detail: string; score: number };
+
+/** Results found by meaning (Gemini embeddings), shown under the plain text matches. */
+function SmartMatches({ q, exclude }: { q: string; exclude: string[] }) {
+  const s = useStore();
+  const [hits, setHits] = useState<Match[] | null>(null);
+  const [err, setErr] = useState<string | null>(null);
+  useEffect(() => {
+    let live = true;
+    setHits(null); setErr(null);
+    const t = setTimeout(() => {
+      api<{ results: Match[] }>('/api/search', { q })
+        .then((r) => live && setHits(r.results))
+        .catch((e) => live && setErr((e as Error).message));
+    }, 450);
+    return () => { live = false; clearTimeout(t); };
+  }, [q]);
+  const shown = (hits ?? []).filter((h) => !(h.kind === 'note' && exclude.includes(h.id)));
+  const icon = { note: 'note', reminder: 'bell', date: 'calendar' } as const;
+  const open = (h: Match) => {
+    if (h.kind === 'note') s.openNote(h.id);
+    else if (h.kind === 'reminder') s.openReminder(h.id);
+    else s.go({ section: 'days' });
+  };
+  return (
+    <section className="smart-matches" aria-live="polite" aria-label="Smart matches">
+      <div className="section-label">Smart matches<span className="footnote muted">{hits === null && !err ? 'Searching by meaning' : ''}</span></div>
+      {err && <p className="footnote muted">{err}</p>}
+      {hits && shown.length === 0 && <p className="footnote muted">Nothing else with a similar meaning.</p>}
+      {shown.length > 0 && (
+        <div className="group match-list">
+          {shown.map((h) => (
+            <button key={h.kind + h.id} className="match-row" onClick={() => open(h)}>
+              <span className="match-ico"><Icon name={icon[h.kind]} size={18} /></span>
+              <span className="match-text"><b>{h.title}</b>{h.detail && <span>{h.detail}</span>}</span>
+              <span className="match-kind">{{ note: 'Note', reminder: 'Reminder', date: 'Date' }[h.kind]}</span>
+            </button>
+          ))}
+        </div>
+      )}
+    </section>
   );
 }

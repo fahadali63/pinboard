@@ -41,7 +41,7 @@ export function seedDemo(params: URLSearchParams) {
   ];
   const R = (o: Partial<Reminder>): Reminder => ({ id: '', user_id: u, list_id: 'l1', note_id: null, parent_id: null, title: '', notes: null, due_at: null, all_day: false, repeat: null, early_minutes: 0, priority: 0, flagged: false, tags: [], url: null, completed_at: null, notified_at: null, early_notified_at: null, source: 'app', sort: 0, created_at: iso(now), updated_at: iso(now), ...o });
   const reminders: Reminder[] = [
-    R({ id: 'r1', list_id: 'l2', title: 'Bring onions', due_at: day(0, 18), source: 'whatsapp' }),
+    R({ id: 'r1', list_id: 'l2', title: 'Bring onions', due_at: day(0, 18), source: 'voice' }),
     R({ id: 'r2', title: 'Pay electricity bill', due_at: day(-1, 10), priority: 2, source: 'voice' }),
     R({ id: 'r3', title: 'Call the bank about the card', due_at: day(0, 15, 30), early_minutes: 15 }),
     R({ id: 'r4', title: 'Gym', due_at: day(0, 19), repeat: { freq: 'weekly', days: [1, 3, 5] } }),
@@ -64,8 +64,8 @@ export function seedDemo(params: URLSearchParams) {
   useStore.setState({
     ready: true,
     session: { user: { id: u, email: 'demo@example.com', user_metadata: {} }, access_token: 'demo' } as never,
-    profile: { id: u, display_name: 'Demo', timezone: Intl.DateTimeFormat().resolvedOptions().timeZone, whatsapp_number: null, wa_last_inbound: null,
-      settings: { theme: theme === 'light' ? 'light' : 'dark', amoled: theme === 'amoled', keepsake: { herName: 'Sara', myName: 'Fahad' } } },
+    profile: { id: u, display_name: 'Demo', timezone: Intl.DateTimeFormat().resolvedOptions().timeZone, 
+      settings: { theme: theme === 'light' ? 'light' : 'dark', amoled: theme === 'amoled', dates: { partner: 'partner', partnerName: 'Sara', myName: 'Fahad' } } },
     folders: [{ id: 'f1', user_id: u, name: 'Notes', parent_id: null, sort: 0, created_at: iso(now) }],
     notes, reminders, dates,
     contents: { n1: groceries },

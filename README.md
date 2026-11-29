@@ -9,7 +9,7 @@
 
 <p align="center">
   Notes, scans, handwriting, attachments and every kind of reminder in one installable app.<br>
-  Add things by typing, talking, or sending a WhatsApp message in plain language.
+  Add things by typing or talking in plain language, and find them by meaning.
 </p>
 
 <p align="center">
@@ -32,9 +32,10 @@
 | **Scanning** | Multi-page document scanning with auto-detected edges, corner adjustment and four filters. Saved as a PDF with searchable text. |
 | **Attachments** | Photos, PDFs and files by drag, drop or paste. Voice recordings with transcripts. |
 | **Reminders** | Today, Scheduled, Flagged, Done and your own lists. Times, repeats (daily to yearly, weekdays, chosen days, every N), early alerts, priority, subtasks, links and attached notes. Notifications with Done and Snooze. |
-| **Dates** | Birthdays, anniversaries and special days with countdowns, ages and years together, gift ideas and message templates. Brings over everything from Keepsake. |
+| **Dates** | Birthdays, anniversaries and special days for anyone you celebrate, with countdowns, ages, gift ideas and message templates. |
 | **Capture** | Type or say "remind me to bring onions tomorrow". Pinboard shows what it understood as a card you can edit, and saves only when you tap Save. |
-| **Pinboard on WhatsApp** | The same requests by text or voice note. Photos and PDFs become scanned notes. Reminders can arrive on WhatsApp too. |
+| **Smart search** | Search by meaning across notes, reminders and dates: "dentist" finds "teeth cleaning on Friday". Capture also shows similar items you already have. |
+| **No account needed** | Skip sign-in and Pinboard keeps everything in your browser. Sign in later and it is backed up automatically. |
 | **Themes** | Light, dark, and pure black (AMOLED) for OLED screens. Follows your device or set it yourself. |
 | **Private by design** | Every row belongs to its owner, locked notes are encrypted on your device, and server keys never reach the browser. See [SECURITY.md](SECURITY.md). |
 
@@ -48,27 +49,24 @@ flowchart LR
   subgraph Netlify
     F1[/api/assist/]
     F2[/api/vision/]
-    F3[/api/whatsapp/]
+    F3[/api/search/]
     F4[dispatch<br/>every minute]
   end
   S[(Supabase<br/>Postgres · Auth · Storage · Realtime)]
   G[Gemini]
-  W[WhatsApp Cloud API]
   A <-->|RLS, realtime| S
-  A --> F1 & F2
+  A --> F1 & F2 & F3
   F1 & F2 & F3 --> G
-  W <--> F3
   F1 & F3 & F4 --> S
   F4 -->|Web Push| A
-  F4 --> W
 ```
 
 | Folder | |
 | --- | --- |
 | `src/` | The app: Board, editor, scanner, drawing pad, reminders, Dates, Capture, settings |
 | `shared/` | Code used by both the app and the server: repeats, time zones, documents, Dates |
-| `netlify/` | Server functions: plain-language assistant, vision, WhatsApp webhook, reminder sender |
-| `supabase/schema.sql` | Tables, row level security, storage bucket, realtime, quotas |
+| `netlify/` | Server functions: plain-language assistant, vision, smart search, reminder sender |
+| `supabase/schema.sql` | Tables, row level security, storage bucket, realtime, quotas, search vectors |
 | `public/brand/` | Logo files from the Pinboard brand kit |
 | `tests/` | `npm test` |
 | `mockup/iphone.html` | Dev-only iPhone mockup of the live app (`npm run dev`, then open `/mockup/iphone.html`) |
@@ -83,7 +81,7 @@ npm run dev                 # app only on http://localhost:5173
 npm test && npm run typecheck
 ```
 
-Connecting Supabase, Google sign-in, Gemini, push notifications and WhatsApp takes about 20 minutes, step by step in **[SETUP.md](SETUP.md)**.
+Connecting Supabase, Google sign-in, Gemini and push notifications takes about 15 minutes, step by step in **[SETUP.md](SETUP.md)**.
 
 ## Brand
 

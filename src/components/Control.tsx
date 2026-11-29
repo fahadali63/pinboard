@@ -6,11 +6,11 @@ import { api } from '../lib/supabase';
 type Data = {
   health: { name: string; ok: boolean; detail: string; ms: number }[];
   counts: Record<string, number>;
-  whatsapp: { log: { id: string; body: string; reply: string | null; created_at: string }[]; unlinked: { from_number: string; created_at: string }[]; webhook: string };
+  usage: { limit: number; today: { kind: string; count: number }[] };
   deliveries: { reminders: { title: string; due_at: string; notified_at: string; source: string }[]; specialDays: { key: string; sent_at: string }[] };
 };
 
-/** Owner-only view of the moving parts: connections, the WhatsApp agent's log, deliveries. */
+/** Owner-only view of the moving parts: connections, today's AI usage, deliveries. */
 export function ControlView() {
   const s = useStore();
   const [data, setData] = useState<Data | null>(null);
@@ -31,14 +31,14 @@ export function ControlView() {
     <section className="column" aria-label="Control center">
       <div className="column-head wide">
         <div className="column-title">
-          <button className="icon-btn back" aria-label="Back" onClick={() => s.setPane('nav')}><Icon name="left" /></button>
+          <button className="icon-btn back" aria-label="Back to Settings" onClick={() => s.go({ section: 'settings' })}><Icon name="left" /></button>
           <h1>Control center</h1>
           <button className="btn sm" onClick={load} disabled={loading}>{loading ? 'Checking' : 'Check again'}</button>
         </div>
       </div>
       <div className="column-scroll">
         <div className="panel-page wide">
-          {err && <div className="banner">{err === 'Owner only.' ? 'Only the owner email set in ADMIN_EMAIL can open this page.' : err}</div>}
+          {err && <div className="banner">{err === 'Owner only.' ? 'Only the owner (OWNER_EMAIL on Netlify) can open this page.' : err}</div>}
           {data && <>
             <div>
               <h2>Connections</h2>
@@ -50,8 +50,6 @@ export function ControlView() {
                     <span className="small faint">{h.ms} ms</span>
                   </div>
                 ))}
-                <div className="group-row"><span className="grow small">WhatsApp webhook URL<br /><code className="k">{data.whatsapp.webhook}</code></span>
-                  <button className="btn sm" onClick={() => { navigator.clipboard.writeText(data.whatsapp.webhook); s.toast('Copied the webhook URL'); }}>Copy</button></div>
               </div>
             </div>
             <div>
@@ -61,18 +59,12 @@ export function ControlView() {
               </div>
             </div>
             <div>
-              <h2>Pinboard on WhatsApp · last 50 messages</h2>
-              <div className="group log">
-                {data.whatsapp.log.length === 0 && <div className="muted">No messages yet. Link your number in Settings, then send one.</div>}
-                {data.whatsapp.log.map((m) => (
-                  <div key={m.id}>
-                    <span className="small faint">{new Date(m.created_at).toLocaleString()}</span>
-                    <span className="in">{m.body}</span>
-                    <span className="out">{m.reply ?? '(no reply sent)'}</span>
-                  </div>
+              <h2>AI requests today</h2>
+              <div className="group stat-row">
+                {(['assist', 'vision', 'search'] as const).map((k) => (
+                  <div key={k}><b>{data.usage.today.find((u) => u.kind === k)?.count ?? 0}</b><span>{{ assist: 'Capture', vision: 'Reading', search: 'Smart search' }[k]} of {data.usage.limit}</span></div>
                 ))}
               </div>
-              {data.whatsapp.unlinked.length > 0 && <p className="small muted">Messages from unlinked numbers were refused: {data.whatsapp.unlinked.map((u) => `+${u.from_number}`).join(', ')}</p>}
             </div>
             <div>
               <h2>Recent deliveries</h2>

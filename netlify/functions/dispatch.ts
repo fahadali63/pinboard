@@ -1,9 +1,9 @@
-// Runs every minute: sends due reminders and special-day alerts by push + WhatsApp.
+// Runs every minute: sends due reminders and Dates alerts as push notifications.
 import type { Config } from '@netlify/functions';
 import { db } from '../lib/env.ts';
 import { notifyUser } from '../lib/notify.ts';
 import { localParts, zonedToUtc, ymdOf } from '../../shared/time.ts';
-import { allDayItems, nextOccurrence, resolveKeepsake, daysBetween, milestoneLabel, whenLabel } from '../../shared/keepsake.ts';
+import { allDayItems, nextOccurrence, resolveDates, daysBetween, milestoneLabel, whenLabel } from '../../shared/dates.ts';
 import type { Profile, Reminder, KeepDate } from '../../shared/types.ts';
 
 const STALE_MS = 24 * 3600e3;      // reminders older than this are marked sent silently
@@ -56,15 +56,15 @@ export default async () => {
   const { data: dates } = await sb.from('dates').select('*');
   const byUser = new Map<string, KeepDate[]>();
   for (const d of (dates ?? []) as KeepDate[]) byUser.set(d.user_id, [...(byUser.get(d.user_id) ?? []), d]);
-  // Users who only use preset special days still get alerts once they've opened the Days tab.
-  const { data: dayUsers } = await sb.from('profiles').select('*').not('settings->keepsake', 'is', null);
+  // Users who only follow preset special days still get alerts once they've set up Dates.
+  const { data: dayUsers } = await sb.from('profiles').select('*').or('settings->dates.not.is.null,settings->keepsake.not.is.null');
   for (const p of (dayUsers ?? []) as Profile[]) { profiles.set(p.id, p); if (!byUser.has(p.id)) byUser.set(p.id, []); }
 
   for (const [userId, list] of byUser) {
     const p = await profileOf(userId);
     if (!p) continue;
     const tz = p.timezone || 'UTC';
-    const st = resolveKeepsake(p.settings?.keepsake);
+    const st = resolveDates(p.settings);
     const today = localParts(now, tz);
     const candidates: { key: string; title: string; body: string; tag: string }[] = [];
     for (const item of allDayItems(list, st)) {

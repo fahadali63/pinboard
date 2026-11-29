@@ -1,4 +1,4 @@
-import type { Alert } from './keepsake-data.ts';
+import type { Alert, Partner } from './dates-data.ts';
 
 export type Repeat = {
   freq: 'hourly' | 'daily' | 'weekdays' | 'weekly' | 'monthly' | 'yearly';
@@ -65,7 +65,7 @@ export type Reminder = {
   completed_at: string | null;
   notified_at: string | null;
   early_notified_at: string | null;
-  source: 'app' | 'voice' | 'whatsapp';
+  source: 'app' | 'voice' | 'whatsapp'; // whatsapp: older rows only
   sort: number;
   created_at: string;
   updated_at: string;
@@ -85,9 +85,9 @@ export type KeepDate = {
   created_at: string;
 };
 
-export type KeepsakeSettings = {
-  relationship: 'gf' | 'wife' | 'both';
-  herName: string;
+export type DatesSettings = {
+  partner: Partner;
+  partnerName: string;
   myName: string;
   specialAlerts: Alert[];
   dateAlerts: Alert[];
@@ -100,22 +100,16 @@ export type ProfileSettings = {
   /** Pure black dark theme for OLED screens. */
   amoled?: boolean;
   notesView?: 'list' | 'grid';
-  waReminders?: boolean;
   pushReminders?: boolean;
-  keepsake?: Partial<KeepsakeSettings>;
+  dates?: Partial<DatesSettings>;
   /** AES-GCM verifier for the notes password */
   lockCheck?: { salt: string; iv: string; data: string } | null;
-  legacyImported?: boolean;
-  /** One-time WhatsApp link code (sent from the phone as "link 123456"). */
-  waLink?: { code: string; exp: number } | null;
 };
 
 export type Profile = {
   id: string;
   display_name: string | null;
   timezone: string;
-  whatsapp_number: string | null;
-  wa_last_inbound: string | null;
   settings: ProfileSettings;
 };
 

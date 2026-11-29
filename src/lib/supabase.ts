@@ -16,10 +16,14 @@ export async function authHeader(): Promise<Record<string, string>> {
 }
 
 /** POST to a Netlify Function with the user's session. Throws with a readable message. */
+export const SIGN_IN_NEEDED = 'Sign in to use this. It runs on the Pinboard server, which needs your account.';
+
 export async function api<T>(path: string, body?: unknown, method = 'POST'): Promise<T> {
+  const auth = await authHeader();
+  if (!auth.authorization) throw new Error(SIGN_IN_NEEDED);
   const res = await fetch(path, {
     method,
-    headers: { 'content-type': 'application/json', ...(await authHeader()) },
+    headers: { 'content-type': 'application/json', ...auth },
     body: body === undefined ? undefined : JSON.stringify(body),
   });
   const data = await res.json().catch(() => ({}));
@@ -39,6 +43,7 @@ export async function fileUrl(path: string) {
 }
 
 export async function uploadFile(userId: string, blob: Blob, name: string, folder = 'files') {
+  if (!(await authHeader()).authorization) throw new Error('Sign in to add files. Files are kept in your account, not in this browser.');
   const clean = name.replace(/[^\w.\- ]+/g, '_').slice(-80) || 'file';
   const path = `${userId}/${folder}/${crypto.randomUUID()}-${clean}`;
   const { error } = await supabase.storage.from('attachments').upload(path, blob, { contentType: blob.type || 'application/octet-stream' });

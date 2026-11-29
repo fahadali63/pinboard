@@ -10,8 +10,6 @@ create table if not exists public.profiles (
   id uuid primary key references auth.users on delete cascade,
   display_name text,
   timezone text not null default 'UTC',
-  whatsapp_number text unique,          -- digits only, with country code, e.g. 919876543210
-  wa_last_inbound timestamptz,          -- WhatsApp only allows free-form replies within 24h of this
   settings jsonb not null default '{}'::jsonb,
   created_at timestamptz not null default now()
 );
@@ -103,14 +101,14 @@ create table if not exists public.reminders (
   completed_at timestamptz,
   notified_at timestamptz,
   early_notified_at timestamptz,
-  source text not null default 'app',   -- app | voice | whatsapp
+  source text not null default 'app',   -- app | voice
   sort int not null default 0,
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now()
 );
 create index if not exists reminders_due on public.reminders (due_at) where completed_at is null;
 
--- ── Dates (formerly Keepsake) ──────────────────────────────────────────
+-- ── Dates ──────────────────────────────────────────────────────────────
 create table if not exists public.dates (
   id uuid primary key default gen_random_uuid(),
   user_id uuid not null default auth.uid() references auth.users on delete cascade,
@@ -142,15 +140,6 @@ create table if not exists public.push_subscriptions (
   created_at timestamptz not null default now()
 );
 
-create table if not exists public.wa_messages (
-  id text primary key,                  -- WhatsApp message id (dedupes Meta retries)
-  user_id uuid references auth.users on delete cascade,
-  from_number text,
-  body text,
-  reply text,
-  created_at timestamptz not null default now()
-);
-
 -- Create the trigger now that every table it touches exists
 drop trigger if exists on_auth_user_created on auth.users;
 create trigger on_auth_user_created after insert on auth.users
@@ -168,7 +157,7 @@ create trigger reminders_touch before update on public.reminders for each row ex
 do $$
 declare t text;
 begin
-  foreach t in array array['folders','notes','attachments','reminder_lists','reminders','dates','alerts_sent','push_subscriptions','wa_messages'] loop
+  foreach t in array array['folders','notes','attachments','reminder_lists','reminders','dates','alerts_sent','push_subscriptions'] loop
     execute format('alter table public.%I enable row level security', t);
     execute format('drop policy if exists own_rows on public.%I', t);
     execute format('create policy own_rows on public.%I for all using (user_id = auth.uid()) with check (user_id = auth.uid())', t);
@@ -211,23 +200,6 @@ create policy "attachments own folder" on storage.objects for all
 -- ── Columns added after the first release (safe on existing databases) ─
 alter table public.notes add column if not exists preview jsonb;
 
--- ── WhatsApp numbers can only be linked by the server ───────────────
--- The app shows a one-time code; sending "link <code>" from the phone proves you own the number.
--- Signed-in users may unlink (set null) but never set a number or the inbound timestamp themselves.
-create or replace function public.protect_profile() returns trigger
-language plpgsql as $$
-declare jwt_role text := coalesce(nullif(current_setting('request.jwt.claims', true), '')::json->>'role', '');
-begin
-  if jwt_role in ('authenticated', 'anon') then
-    if new.whatsapp_number is distinct from old.whatsapp_number and new.whatsapp_number is not null then
-      raise exception 'Link WhatsApp by sending the code shown in Settings from your phone';
-    end if;
-    new.wa_last_inbound := old.wa_last_inbound;
-  end if;
-  return new;
-end $$;
-drop trigger if exists profiles_protect on public.profiles;
-create trigger profiles_protect before update on public.profiles for each row execute function public.protect_profile();
 
 -- ── Daily AI quota (assistant + vision calls) ───────────────────────
 create table if not exists public.api_usage (
@@ -241,19 +213,75 @@ alter table public.api_usage enable row level security;
 drop policy if exists own_rows on public.api_usage;
 create policy own_rows on public.api_usage for select using (user_id = auth.uid());
 
--- Called by the server with the service key. Returns false once today's total reaches p_limit.
-create or replace function public.bump_usage(p_user uuid, p_kind text, p_limit int) returns boolean
+-- Called by the server as the signed-in user. Counts per kind; false once today's count reaches p_limit.
+create or replace function public.take_quota(p_kind text, p_limit int) returns boolean
 language plpgsql security definer set search_path = public as $$
-declare total int;
+declare uid uuid := auth.uid(); total int;
 begin
+  if uid is null then return false; end if;
   select coalesce(sum(count), 0) into total from public.api_usage
-   where user_id = p_user and day = (now() at time zone 'utc')::date;
+   where user_id = uid and kind = p_kind and day = (now() at time zone 'utc')::date;
   if total >= p_limit then return false; end if;
-  insert into public.api_usage (user_id, kind, count) values (p_user, p_kind, 1)
+  insert into public.api_usage (user_id, kind, count) values (uid, left(p_kind, 20), 1)
   on conflict (user_id, day, kind) do update set count = public.api_usage.count + 1;
   return true;
 end $$;
-revoke all on function public.bump_usage(uuid, text, int) from public, anon, authenticated;
+revoke all on function public.take_quota(text, int) from public, anon;
+grant execute on function public.take_quota(text, int) to authenticated;
+drop function if exists public.bump_usage(uuid, text, int);
+
+-- ── Smart search: one embedding per note, reminder and date ─────────
+create extension if not exists vector with schema extensions;
+create table if not exists public.embeddings (
+  user_id uuid not null default auth.uid() references auth.users on delete cascade,
+  kind text not null check (kind in ('note', 'reminder', 'date')),
+  item_id uuid not null,
+  hash text not null,
+  embedding extensions.vector(768) not null,
+  updated_at timestamptz not null default now(),
+  primary key (user_id, kind, item_id)
+);
+alter table public.embeddings enable row level security;
+drop policy if exists own_rows on public.embeddings;
+create policy own_rows on public.embeddings for all using (user_id = auth.uid()) with check (user_id = auth.uid());
+
+-- Runs as the caller, so row level security keeps results to their own items.
+create or replace function public.match_items(query_embedding extensions.vector(768), match_count int, min_similarity float)
+returns table (kind text, item_id uuid, similarity float)
+language sql stable security invoker set search_path = public, extensions as $$
+  select e.kind, e.item_id, 1 - (e.embedding <=> query_embedding) as similarity
+  from public.embeddings e
+  where e.user_id = auth.uid() and 1 - (e.embedding <=> query_embedding) >= min_similarity
+  order by e.embedding <=> query_embedding
+  limit least(match_count, 50);
+$$;
+revoke all on function public.match_items(extensions.vector, int, float) from public, anon;
+grant execute on function public.match_items(extensions.vector, int, float) to authenticated;
+
+-- ── Who may create an account ───────────────────────────────────────
+-- Add emails with: insert into public.app_allowlist values ('you@example.com');
+-- While the table is empty anyone can sign up. Nobody can read it through the API.
+create table if not exists public.app_allowlist (email text primary key);
+alter table public.app_allowlist enable row level security;
+create or replace function public.enforce_allowlist() returns trigger
+language plpgsql security definer set search_path = public as $$
+begin
+  if exists (select 1 from public.app_allowlist)
+     and not exists (select 1 from public.app_allowlist where lower(email) = lower(new.email)) then
+    raise exception 'This Pinboard is private. Ask the owner to add your email.';
+  end if;
+  return new;
+end $$;
+drop trigger if exists on_auth_user_allowlist on auth.users;
+create trigger on_auth_user_allowlist before insert on auth.users
+  for each row execute function public.enforce_allowlist();
+
+-- ── Removed features (safe on databases that never had them) ────────
+drop trigger if exists profiles_protect on public.profiles;
+drop function if exists public.protect_profile();
+drop table if exists public.wa_messages;
+alter table public.profiles drop column if exists whatsapp_number;
+alter table public.profiles drop column if exists wa_last_inbound;
 
 -- ── Table access for the API (newer projects no longer grant this automatically) ─
 -- Signed-in users get table access; row level security above limits them to their own rows.
@@ -261,7 +289,6 @@ revoke all on function public.bump_usage(uuid, text, int) from public, anon, aut
 grant usage on schema public to authenticated, service_role;
 grant select, insert, update, delete on all tables in schema public to authenticated;
 grant all on all tables in schema public to service_role;
-grant execute on function public.bump_usage(uuid, text, int) to service_role;
 alter default privileges in schema public grant select, insert, update, delete on tables to authenticated;
 alter default privileges in schema public grant all on tables to service_role;
 revoke all on all tables in schema public from anon;
