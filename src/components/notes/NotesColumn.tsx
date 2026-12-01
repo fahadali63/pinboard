@@ -85,7 +85,7 @@ export function NotesColumn() {
     );
 
   return (
-    <section className="column" aria-label={title}>
+    <main className="column" aria-label={title}>
       <div className="column-head">
         {home && <div className="eyebrow-date">{new Date().toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long' })}</div>}
         <div className="column-title">
@@ -170,7 +170,7 @@ export function NotesColumn() {
       </div>
       {menu && <Menu anchor={menu.el} onClose={() => setMenu(null)} items={cardMenu(menu.n)} />}
       {confirm.node}
-    </section>
+    </main>
   );
 
   function cardMenu(n: Note): MenuItem[] {
