@@ -55,7 +55,7 @@ export function DaysView() {
   }
 
   return (
-    <section className="column" aria-label="Dates">
+    <main className="column" aria-label="Dates">
       <div className="column-head wide">
         <div className="column-title">
           <h1>Dates</h1>
@@ -114,7 +114,7 @@ export function DaysView() {
       </div>
       {edit && <DateSheet init={edit} st={st} onClose={() => setEdit(null)} />}
       {open && <DayDetail item={open} onClose={() => setOpen(null)} onEdit={() => { setEdit(open.src as KeepDate); setOpen(null); }} />}
-    </section>
+    </main>
   );
 }
 

@@ -58,7 +58,7 @@ export function SettingsView() {
   };
 
   return (
-    <section className="column" aria-label="Settings">
+    <main className="column" aria-label="Settings">
       <div className="column-head wide">
         <div className="column-title">
           <h1>Settings</h1>
@@ -136,6 +136,6 @@ export function SettingsView() {
         </div>
       </div>
       {prompt.node}
-    </section>
+    </main>
   );
 }

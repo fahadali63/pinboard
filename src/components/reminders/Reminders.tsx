@@ -85,7 +85,7 @@ export function RemindersColumn() {
   const canAdd = filter.type !== 'completed' && filter.type !== 'scheduled';
 
   return (
-    <section className="column" aria-label={title}>
+    <main className="column" aria-label={title}>
       <div className="column-head wide">
         {filter.type === 'today' && <div className="eyebrow-date">{(() => { const od = s.reminders.filter((r) => !r.completed_at && !r.parent_id && isOverdue(r)).length; return [`${counts.today} left`, od ? `${od} overdue` : ''].filter(Boolean).join(' · '); })()}</div>}
         <div className="column-title">
@@ -142,7 +142,7 @@ export function RemindersColumn() {
         })}
       </div></div>
       {prompt.node}{confirm.node}
-    </section>
+    </main>
   );
 }
 

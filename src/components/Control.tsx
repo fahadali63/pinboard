@@ -28,7 +28,7 @@ export function ControlView() {
   const label: Record<string, string> = { notes: 'Notes', reminders: 'Reminders', openReminders: 'Open', dates: 'Dates', attachments: 'Files', folders: 'Folders', reminder_lists: 'Lists' };
 
   return (
-    <section className="column" aria-label="Control center">
+    <main className="column" aria-label="Control center">
       <div className="column-head wide">
         <div className="column-title">
           <button className="icon-btn back" aria-label="Back to Settings" onClick={() => s.go({ section: 'settings' })}><Icon name="left" /></button>
@@ -81,6 +81,6 @@ export function ControlView() {
           </>}
         </div>
       </div>
-    </section>
+    </main>
   );
 }
