@@ -1,12 +1,31 @@
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { Icon } from './Icon';
 import { useStore } from '../lib/store';
 
+/** Keep in step with --duration-exit in styles.css. */
+const EXIT_MS = 140;
+
+/** Plays the exit animation, then calls onClose. Repeat calls while closing are ignored. */
+function useExit(onClose: () => void) {
+  const [closing, setClosing] = useState(false);
+  const latest = useRef(onClose);
+  latest.current = onClose;
+  const timer = useRef<number>(0);
+  useEffect(() => () => window.clearTimeout(timer.current), []);
+  const close = useCallback(() => {
+    if (timer.current) return;
+    setClosing(true);
+    timer.current = window.setTimeout(() => latest.current(), EXIT_MS);
+  }, []);
+  return [closing, close] as const;
+}
+
 /** Modal sheet: centered on desktop, bottom sheet on phones. Escape and scrim click close it. */
-export function Sheet({ title, onClose, children, footer, full, className = '', left }: {
+export function Sheet({ title, onClose: onClosed, children, footer, full, className = '', left }: {
   title?: ReactNode; onClose: () => void; children: ReactNode; footer?: ReactNode; full?: boolean; className?: string; left?: ReactNode;
 }) {
+  const [closing, onClose] = useExit(onClosed);
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const prev = document.activeElement as HTMLElement | null;
@@ -17,7 +36,7 @@ export function Sheet({ title, onClose, children, footer, full, className = '', 
     return () => { window.removeEventListener('keydown', onKey); prev?.focus?.(); };
   }, [onClose]);
   return createPortal(
-    <div className="scrim" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
+    <div className="scrim" data-closing={closing || undefined} onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
       <div ref={ref} role="dialog" aria-modal="true" aria-label={typeof title === 'string' ? title : undefined} className={`sheet ${full ? 'full' : ''} ${className}`}>
         {title !== undefined && (
           <div className="sheet-head">
@@ -42,7 +61,8 @@ export type MenuItem =
   | { custom: ReactNode };
 
 /** Anchored popover menu with keyboard support. */
-export function Menu({ anchor, items, onClose }: { anchor: HTMLElement; items: MenuItem[]; onClose: () => void }) {
+export function Menu({ anchor, items, onClose: onClosed }: { anchor: HTMLElement; items: MenuItem[]; onClose: () => void }) {
+  const [closing, onClose] = useExit(onClosed);
   const ref = useRef<HTMLDivElement>(null);
   const [pos, setPos] = useState({ top: 0, left: 0 });
   useLayoutEffect(() => {
@@ -71,7 +91,7 @@ export function Menu({ anchor, items, onClose }: { anchor: HTMLElement; items: M
     return () => { document.removeEventListener('mousedown', close); window.removeEventListener('keydown', key); };
   }, [anchor, onClose]);
   return createPortal(
-    <div ref={ref} className="menu" role="menu" style={pos}>
+    <div ref={ref} className="menu" role="menu" style={pos} data-closing={closing || undefined}>
       {items.map((it, i) =>
         'sep' in it ? <hr key={i} /> : 'custom' in it ? <div key={i}>{it.custom}</div> : (
           <button key={i} role="menuitem" className={it.danger ? 'danger' : ''} onClick={() => { onClose(); it.run(); }}>
@@ -105,10 +125,27 @@ export function MenuButton({ items, label, icon = 'more', className = 'icon-btn'
 export function Toasts() {
   const toasts = useStore((s) => s.toasts);
   const dismiss = useStore((s) => s.dismissToast);
+  type Shown = (typeof toasts)[number] & { leaving?: boolean };
+  const [shown, setShown] = useState<Shown[]>(toasts);
+  // A toast removed from the store stays on screen while it plays its exit, then drops out.
+  useEffect(() => {
+    setShown((prev) => {
+      const live = new Map(toasts.map((t) => [t.id, t]));
+      const kept: Shown[] = prev.map((p) => (live.has(p.id) ? live.get(p.id)! : { ...p, leaving: true }));
+      const known = new Set(prev.map((p) => p.id));
+      return [...kept, ...toasts.filter((t) => !known.has(t.id))];
+    });
+  }, [toasts]);
+  const anyLeaving = shown.some((t) => t.leaving);
+  useEffect(() => {
+    if (!anyLeaving) return;
+    const id = window.setTimeout(() => setShown((prev) => prev.filter((t) => !t.leaving)), EXIT_MS);
+    return () => window.clearTimeout(id);
+  }, [anyLeaving, shown]);
   return (
     <div className="toasts" role="status" aria-live="polite">
-      {toasts.map((t) => (
-        <div className="toast" key={t.id}>
+      {shown.map((t) => (
+        <div className="toast" key={t.id} data-leaving={t.leaving || undefined}>
           <span>{t.text.split(/(\*[^*\n]+\*)/g).map((p, i) => (/^\*[^*]+\*$/.test(p) ? <b key={i}>{p.slice(1, -1)}</b> : p))}</span>
           {t.action && <button onClick={() => { t.action!.run(); dismiss(t.id); }}>{t.action.label}</button>}
         </div>
