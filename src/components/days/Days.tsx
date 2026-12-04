@@ -1,5 +1,7 @@
 import { useMemo, useState } from 'react';
-import { useStore } from '../../lib/store';
+import { useStore, type DaysTab } from '../../lib/store';
+import { MenuToggle } from '../MenuToggle';
+import { DotRing } from '../DotRing';
 import { Icon } from '../Icon';
 import { Empty, Sheet, Switch } from '../ui';
 import {
@@ -15,12 +17,13 @@ const todayYmd = () => { const d = new Date(); return { y: d.getFullYear(), m: d
 const fmtTime = (t: string) => { const [h, m] = t.split(':').map(Number); return new Date(2000, 0, 1, h, m).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' }); };
 const alertText = (a: Alert) => `${a.days === 0 ? 'On the day' : a.days === 1 ? '1 day before' : `${a.days} days before`}, ${fmtTime(a.time)}`;
 
-type Tab = 'upcoming' | 'ideas' | 'messages' | 'setup';
+type Tab = DaysTab;
 
 export function DaysView() {
   const s = useStore();
   const st = resolveDates(s.profile?.settings);
-  const [tab, setTab] = useState<Tab>('upcoming');
+  const tab = s.daysTab;
+  const setTab = s.setDaysTab;
   const [filter, setFilter] = useState<'all' | 'mine' | 'special'>('all');
   const [edit, setEdit] = useState<Partial<KeepDate> | null>(null);
   const [open, setOpen] = useState<DayItem | null>(null);
@@ -58,6 +61,7 @@ export function DaysView() {
     <main className="column" aria-label="Dates">
       <div className="column-head wide">
         <div className="column-title">
+          <MenuToggle />
           <h1>Dates</h1>
           <button className="icon-btn" aria-label="Search" title="Search" onClick={() => s.focusSearch()}><Icon name="search" /></button>
           <button className="icon-btn on" aria-label="Add a date" title="Add a date" onClick={() => setEdit({ type: 'birthday', yearly: true, know_year: true })}><Icon name="plus" /></button>
@@ -78,7 +82,10 @@ export function DaysView() {
             )}
             {next && (
               <button className="next-up" onClick={() => setOpen(next.i)}>
-                <div className="big">{daysBetween(t, next.o!)}<small>{daysBetween(t, next.o!) === 1 ? 'day' : 'days'}</small></div>
+                <div className="big">
+                  <DotRing days={daysBetween(t, next.o!)} dots={24} size={76} dot={3} />
+                  <span>{daysBetween(t, next.o!)}<small>{daysBetween(t, next.o!) === 1 ? 'day' : 'days'}</small></span>
+                </div>
                 <span className="when">Next up</span>
                 <h2>{next.i.title}</h2>
                 <p className="muted">{new Date(next.o!.y, next.o!.m - 1, next.o!.d).toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' })}{milestoneLabel(next.i, next.o!) ? ` · ${milestoneLabel(next.i, next.o!)}` : ''}</p>

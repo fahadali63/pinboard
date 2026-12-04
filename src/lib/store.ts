@@ -11,6 +11,8 @@ const CACHE_KEY = 'pinboard.cache.v1';
 
 export type NotesFilter = { type: 'all' | 'folder' | 'tag' | 'archive' | 'trash'; id?: string };
 export type RemFilter = { type: 'today' | 'scheduled' | 'all' | 'flagged' | 'completed' | 'list'; id?: string };
+export type DaysTab = 'upcoming' | 'ideas' | 'messages' | 'setup';
+
 export type View =
   | { section: 'notes'; filter: NotesFilter }
   | { section: 'reminders'; filter: RemFilter }
@@ -47,6 +49,7 @@ type State = {
   reminderId: string | null;
   /** mobile navigation depth */
   pane: 'nav' | 'list' | 'detail';
+  daysTab: DaysTab;
   captureOpen: boolean;
   /** Text typed into the Board's Capture bar, or a request to start listening, handed to the Capture sheet. */
   captureSeed: { text?: string; voice?: boolean } | null;
@@ -69,6 +72,7 @@ type Actions = {
   openNote(id: string | null): void;
   openReminder(id: string | null): void;
   setPane(p: State['pane']): void;
+  setDaysTab(t: DaysTab): void;
   setCapture(open: boolean, seed?: { text?: string; voice?: boolean }): void;
   startNoteWith(tool: 'scan' | 'draw' | 'record'): Promise<void>;
   clearPendingTool(): void;
@@ -163,6 +167,7 @@ export const useStore = create<State & Actions>((set, get) => {
     noteId: null,
     reminderId: new URLSearchParams(location.search).get('reminder'),
     pane: 'list',
+    daysTab: 'upcoming',
     captureOpen: false,
     captureSeed: null,
     toasts: [],
@@ -252,10 +257,15 @@ export const useStore = create<State & Actions>((set, get) => {
       }
     },
 
-    go(view) { set({ view, pane: 'list', noteId: view.section === 'notes' ? get().noteId : null }); },
+    go(view) {
+      // Coming into Dates from another section starts on Upcoming.
+      const daysTab = view.section === 'days' && get().view.section === 'days' ? get().daysTab : 'upcoming';
+      set({ view, daysTab, pane: 'list', noteId: view.section === 'notes' ? get().noteId : null });
+    },
     openNote(id) { set({ noteId: id, pane: id ? 'detail' : 'list' }); },
     openReminder(id) { set({ reminderId: id }); },
     setPane(pane) { set({ pane }); },
+    setDaysTab(daysTab) { set({ daysTab }); },
     setCapture(captureOpen, seed) { set({ captureOpen, captureSeed: captureOpen ? seed ?? null : null }); },
     async startNoteWith(tool) {
       set({ captureOpen: false, view: { section: 'notes', filter: { type: 'all' } } });

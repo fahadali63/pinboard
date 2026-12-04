@@ -8,7 +8,10 @@ import { allDayItems, nextOccurrence, daysBetween, resolveDates, whenLabel, mile
 import { evaluateLines } from '../../lib/math';
 import { fileUrl } from '../../lib/supabase';
 import { drawStroke, isDark, type Stroke } from './ink';
-import type { Note } from '../../../shared/types';
+import type { Note, Reminder } from '../../../shared/types';
+import { MenuToggle } from '../MenuToggle';
+import { DotRing } from '../DotRing';
+import { SnoozeSheet } from '../reminders/Reminders';
 import { NoteEditor } from './NoteEditor';
 import { ProfileButton } from '../Account';
 import { api } from '../../lib/supabase';
@@ -89,10 +92,9 @@ export function NotesColumn() {
       <div className="column-head">
         {home && <div className="eyebrow-date">{new Date().toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long' })}</div>}
         <div className="column-title">
-          {!home && <button className="icon-btn back" aria-label="Back to folders" onClick={() => s.setPane('nav')}><Icon name="left" /></button>}
+          <MenuToggle />
           <h1>{title}</h1>
           {home && <CaptureBar className="head-capture" />}
-          {home && <button className="icon-btn back" aria-label="Folders and tags" title="Folders" onClick={() => s.setPane('nav')}><Icon name="folder" /></button>}
           {home && <button className="icon-btn" aria-label="Search notes" title="Search" aria-pressed={searching} onClick={() => { setSearching(!searching); if (searching) setQ(''); else setTimeout(() => searchRef.current?.focus(), 0); }}><Icon name="search" /></button>}
           <button className="icon-btn view-toggle" aria-label={mode === 'grid' ? 'Show as list' : 'Show as board'} title={mode === 'grid' ? 'List' : 'Board'}
             onClick={() => s.updateSettings({ notesView: mode === 'grid' ? 'list' : 'grid' })}><Icon name={mode === 'grid' ? 'rows' : 'grid'} /></button>
@@ -101,6 +103,7 @@ export function NotesColumn() {
                 if (await confirm.confirm(`Delete ${list.length} note${list.length === 1 ? '' : 's'} now?`, 'Delete all notes', 'They are gone for good, with their scans and recordings.')) s.emptyTrash();
               } }]} />
             : !home && <button className="icon-btn on" aria-label="New note" title="New note" onClick={newNote}><Icon name="compose" /></button>}
+          {home && <button className="icon-btn home-compose" aria-label="New note" title="New note" onClick={newNote}><Icon name="compose" /></button>}
           {home && <ProfileButton />}
         </div>
         {(!home || searching) && (
@@ -365,8 +368,13 @@ function HomeTop() {
           <button className="btn sm primary" onClick={() => s.leaveGuest()}>Sign in</button>
         </div>
       )}
-      <CaptureBar className="home-capture" />
       {!s.online && <div className="banner offline" role="status"><Icon name="alert" /><span>Offline. Changes are saved on this device and sync when you reconnect.</span></div>}
+
+      <HomePhone
+        event={eventFirst ? nextEvent : null} next={next ?? null} overdue={overdue} later={later ?? null}
+        date={nextDate ? { title: nextDate.i.title, days: nd, on: new Date(nextDate.o!.y, nextDate.o!.m - 1, nextDate.o!.d) } : null}
+        openToday={goToday}
+      />
 
       <div className="today-row">
         <div className="today-card wide-card">
@@ -403,6 +411,75 @@ function HomeTop() {
           </div>
         )}
       </div>
+    </div>
+  );
+}
+
+/** How long until a time, in short words: "in 52 min", "in 3 hr 5 min", "Now". */
+function inWords(ms: number) {
+  const min = Math.ceil(ms / 60e3);
+  if (min <= 0) return 'Now';
+  if (min < 60) return `in ${min} min`;
+  const h = Math.floor(min / 60), m = min % 60;
+  return m ? `in ${h} hr ${m} min` : `in ${h} hr`;
+}
+
+/** The progress line covers the last two hours before something is due. */
+const LEAD_MS = 2 * 60 * 60e3;
+
+/** The Board on a phone: one Up next card, then one line each for overdue and the next date. */
+function HomePhone({ event, next, overdue, later, date, openToday }: {
+  event: { title: string; start: string } | null; next: Reminder | null; overdue: Reminder[]; later: Reminder | null;
+  date: { title: string; days: number; on: Date } | null; openToday: () => void;
+}) {
+  const s = useStore();
+  const [, setNow] = useState(0);
+  const [snooze, setSnooze] = useState<Reminder | null>(null);
+  useEffect(() => { const t = setInterval(() => setNow(Date.now()), 20e3); return () => clearInterval(t); }, []);
+
+  const at = event ? new Date(event.start) : next ? new Date(next.due_at!) : null;
+  const allDay = !event && !!next?.all_day;
+  const left = at ? at.getTime() - Date.now() : 0;
+  const progress = at && !allDay && left > 0 && left <= LEAD_MS ? 1 - left / LEAD_MS : null;
+
+  return (
+    <div className="home-phone">
+      {at ? (
+        <section className="upnext" aria-label="Up next">
+          <button className="upnext-hit" onClick={openToday} aria-label={`Open Today. Up next: ${event ? event.title : next!.title}`} />
+          <div className="upnext-head"><b>{event && left <= 0 ? 'Now' : 'Up next'}</b><span>{allDay ? 'All day' : at.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })}</span></div>
+          <div className="upnext-big">{allDay ? 'Today' : inWords(left)}</div>
+          <div className="upnext-title">{event ? event.title : next!.title}</div>
+          {progress !== null && <div className="upnext-bar" aria-hidden="true"><i style={{ transform: `scaleX(${progress})` }} /></div>}
+          {!event && next && (
+            <div className="upnext-actions">
+              <button className="upnext-done" onClick={() => s.toggleReminder(next.id)}><Icon name="check" size={18} strokeWidth={2.4} />Done</button>
+              <button onClick={() => setSnooze(next)}><Icon name="clock" size={18} />Snooze</button>
+            </div>
+          )}
+        </section>
+      ) : !overdue.length && (
+        <button className="home-line" onClick={openToday}>
+          <span className="home-line-text"><b>Nothing due today</b>{later && <span>{`Next: ${later.title}`}</span>}</span>
+          <Icon name="right" size={18} />
+        </button>
+      )}
+      {overdue.length > 0 && (
+        <button className="home-line overdue-line" onClick={openToday}>
+          <Icon name="alert" size={18} />
+          <b>{overdue.length > 1 ? `${overdue.length} overdue` : 'Overdue'}</b>
+          <span className="home-line-title">{overdue[0].title}</span>
+          <Icon name="right" size={18} />
+        </button>
+      )}
+      {date && (
+        <button className="home-line" onClick={() => s.go({ section: 'days' })}>
+          <span className="ring-wrap"><DotRing days={date.days} dots={20} size={36} dot={2} /><b>{date.days}</b></span>
+          <span className="home-line-text"><b>{date.title}</b><span>{whenLabel(date.days)} · {date.on.toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}</span></span>
+          <Icon name="right" size={18} />
+        </button>
+      )}
+      {snooze && <SnoozeSheet r={snooze} onClose={() => setSnooze(null)} />}
     </div>
   );
 }

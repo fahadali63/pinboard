@@ -1,3 +1,4 @@
+import { MenuToggle } from './MenuToggle';
 import { useEffect, useState } from 'react';
 import { useStore } from '../lib/store';
 import { Icon } from './Icon';
@@ -61,6 +62,7 @@ export function SettingsView() {
     <main className="column" aria-label="Settings">
       <div className="column-head wide">
         <div className="column-title">
+          <MenuToggle />
           <h1>Settings</h1>
         </div>
       </div>
@@ -73,8 +75,8 @@ export function SettingsView() {
                 <Avatar size={44} />
                 <span className="grow">{acc.signedIn ? acc.name : 'Not signed in'}<span className="small muted" style={{ display: 'block' }}>{acc.signedIn ? acc.email : 'Everything is saved in this browser only.'}</span></span>
                 {acc.signedIn
-                  ? <button className="btn sm" onClick={() => { forgetKey(); supabase.auth.signOut(); }}>Sign out</button>
-                  : <button className="btn sm primary" onClick={() => s.leaveGuest()}>Sign in</button>}
+                  ? <button className="btn sm account-btn" onClick={() => { forgetKey(); supabase.auth.signOut(); }}>Sign out</button>
+                  : <button className="btn sm primary account-btn" onClick={() => s.leaveGuest()}>Sign in</button>}
               </div>
               <div className="group-row"><Icon name="cloud" /><span className="grow">Automatic backup<span className="small muted" style={{ display: 'block' }}>
                 {acc.signedIn ? 'On. Every change is saved to your account as you make it.' : 'Off. Sign in and everything here is backed up automatically.'}</span></span>
@@ -85,7 +87,7 @@ export function SettingsView() {
                   {(TZS.length ? TZS : [p.timezone]).map((z) => <option key={z} value={z}>{z.replace(/_/g, ' ')}</option>)}
                 </select></div>
               <div className="group-row"><span className="grow">Appearance</span>
-                <div className="seg" role="group" aria-label="Appearance">
+                <div className="seg appearance-seg" role="group" aria-label="Appearance">
                   {(['system', 'light', 'dark'] as const).map((t) => <button key={t} aria-pressed={theme === t} onClick={() => s.updateSettings({ theme: t })}>{t[0].toUpperCase() + t.slice(1)}</button>)}
                 </div></div>
               {theme !== 'light' && (

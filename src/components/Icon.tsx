@@ -1,5 +1,6 @@
 // Pinboard web icon set: 24px, 1.75 stroke, rounded caps and joins, drawn in currentColor.
 const P: Record<string, string> = {
+  menu: 'M4 7h16 M4 12h16 M4 17h16',
   board: 'M6 4h3a2 2 0 0 1 2 2v3a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2z M15 4h3a2 2 0 0 1 2 2v3a2 2 0 0 1-2 2h-3a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2z M6 13h3a2 2 0 0 1 2 2v3a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2v-3a2 2 0 0 1 2-2z M15 13h3a2 2 0 0 1 2 2v3a2 2 0 0 1-2 2h-3a2 2 0 0 1-2-2v-3a2 2 0 0 1 2-2z',
   alert: 'M12 20.5a8.5 8.5 0 1 0 0-17 8.5 8.5 0 0 0 0 17z M12 8v4.5 M12 16h.01',
   note: 'M6 3.5h9l3.5 3.5v13.5H6z M14.5 3.5V7.5h4 M9 12h6 M9 15.5h6',

@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { useStore, type RemFilter } from '../../lib/store';
 import { Icon } from '../Icon';
 import { Empty, MenuButton, Sheet, Switch, usePrompt, useConfirm } from '../ui';
+import { MenuToggle } from '../MenuToggle';
 import { dueLabel, isOverdue, isToday, relDay, LIST_COLORS, listColor, toLocalInput, fromLocalInput, safeUrl } from '../../lib/format';
 import { describeRepeat } from '../../../shared/recur';
 import { ProfileButton } from '../Account';
@@ -87,9 +88,9 @@ export function RemindersColumn() {
   return (
     <main className="column" aria-label={title}>
       <div className="column-head wide">
-        {filter.type === 'today' && <div className="eyebrow-date">{(() => { const od = s.reminders.filter((r) => !r.completed_at && !r.parent_id && isOverdue(r)).length; return [`${counts.today} left`, od ? `${od} overdue` : ''].filter(Boolean).join(' · '); })()}</div>}
+        {filter.type === 'today' && <div className="eyebrow-date menu-indent">{(() => { const od = s.reminders.filter((r) => !r.completed_at && !r.parent_id && isOverdue(r)).length; return [`${counts.today} left`, od ? `${od} overdue` : ''].filter(Boolean).join(' · '); })()}</div>}
         <div className="column-title">
-          <button className="icon-btn back" aria-label="Back to lists" onClick={() => s.setPane('nav')}><Icon name="left" /></button>
+          <MenuToggle />
           {list && <span style={{ width: 14, height: 14, borderRadius: '50%', background: listColor(list.color), flex: 'none' }} />}
           <h1>{title}</h1>
           <button className="icon-btn" aria-label="Search" title="Search" onClick={() => s.focusSearch()}><Icon name="search" /></button>
@@ -366,7 +367,7 @@ export function ReminderSheet({ id }: { id: string }) {
 }
 
 /** Snooze choices with the time each one lands on, as in the design. */
-function SnoozeSheet({ r, onClose }: { r: Reminder; onClose: () => void }) {
+export function SnoozeSheet({ r, onClose }: { r: Reminder; onClose: () => void }) {
   const s = useStore();
   const now = new Date();
   const at = (h: number, m = 0, addDays = 0) => { const d = new Date(); d.setDate(d.getDate() + addDays); d.setHours(h, m, 0, 0); return d; };

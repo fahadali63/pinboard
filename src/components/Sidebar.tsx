@@ -93,6 +93,15 @@ export function Sidebar() {
           </div>
         </>}
 
+        {v.section === 'days' && (
+          <div className="side-group side-dates">
+            <div className="side-label"><span className="side-toggle">In Dates</span></div>
+            {([['upcoming', 'calendar', 'Upcoming'], ['ideas', 'gift', 'Ideas'], ['messages', 'message', 'Messages'], ['setup', 'gear', 'Set up']] as const).map(([k, icon, label]) => (
+              <Row key={k} icon={icon} label={label} active={s.daysTab === k} onClick={() => { go({ section: 'days' }); s.setDaysTab(k); }} />
+            ))}
+          </div>
+        )}
+
         {v.section === 'reminders' && <>
           <div className="side-group">
             <Row icon="calendar" label="Today" count={counts.today} active={rf?.type === 'today'} onClick={() => go({ section: 'reminders', filter: { type: 'today' } })} />

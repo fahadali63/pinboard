@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { useStore } from './lib/store';
 import { configured } from './lib/supabase';
 import { Sidebar } from './components/Sidebar';
+import { useDrawer } from './components/useDrawer';
 import { NotesColumn, NoteDetail } from './components/notes/NotesColumn';
 import { RemindersColumn, ReminderSheet } from './components/reminders/Reminders';
 import { DaysView } from './components/days/Days';
@@ -41,6 +42,8 @@ function useTheme() {
 export function App() {
   const s = useStore();
   useTheme();
+  const closeMenu = () => s.setPane('list');
+  const swipe = useDrawer(s.pane === 'nav', closeMenu);
   const demo = import.meta.env.DEV && !!(window as unknown as { __demo?: boolean }).__demo;
   useEffect(() => { if (configured && !demo) s.init(); }, []);
 
@@ -77,8 +80,9 @@ export function App() {
 
   return (
     <>
-      <div className={`app ${wide ? 'wide-list' : ''}`} data-pane={s.pane}>
+      <div className={`app ${wide ? 'wide-list' : ''}`} data-pane={s.pane} {...swipe}>
         <Sidebar />
+        <button className="drawer-scrim" aria-label="Close menu" tabIndex={s.pane === 'nav' ? 0 : -1} onClick={closeMenu} />
         {v.section === 'notes' && !(boardMode && s.noteId) && <NotesColumn />}
         {v.section === 'reminders' && <RemindersColumn />}
         {v.section === 'days' && <DaysView />}
