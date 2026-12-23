@@ -14,12 +14,13 @@ export type Reach = 'closed' | 'tray' | 'open';
 const OFF = 'pinboard.alerts.off';
 const isOff = () => { try { return localStorage.getItem(OFF) === '1'; } catch { return false; } };
 const setOff = (v: boolean) => { try { if (v) localStorage.setItem(OFF, '1'); else localStorage.removeItem(OFF); } catch { /* ignore */ } };
-const LN = async () => (await import('@capacitor/local-notifications')).LocalNotifications;
+// Resolves to the module, not the plugin: a plugin answers to any name, `then` included, so awaiting one never ends.
+const LN = () => import('@capacitor/local-notifications');
 const registration = async () => ('serviceWorker' in navigator ? await navigator.serviceWorker.getRegistration() : undefined);
 const subscription = async () => (await registration())?.pushManager?.getSubscription() ?? null;
 
 export async function alertState(): Promise<AlertState> {
-  if (isAndroid) { const p = (await (await LN()).checkPermissions()).display; return p === 'denied' ? 'denied' : p === 'granted' && !isOff() ? 'on' : 'off'; }
+  if (isAndroid) { const p = (await (await LN()).LocalNotifications.checkPermissions()).display; return p === 'denied' ? 'denied' : p === 'granted' && !isOff() ? 'on' : 'off'; }
   if (desktop) return isOff() ? 'off' : 'on';
   if (!('Notification' in window)) return isIos && !isStandalone ? 'needs-install' : 'unsupported';
   if (Notification.permission === 'denied') return 'denied';
@@ -49,7 +50,7 @@ export async function linkPush() {
 export async function enableAlerts(): Promise<AlertState> {
   setOff(false);
   if (isAndroid) {
-    const ln = await LN();
+    const { LocalNotifications: ln } = await LN();
     await ln.requestPermissions();
     // Without it Android may deliver a few minutes late, which is still fine.
     await plan();
@@ -66,7 +67,7 @@ export async function enableAlerts(): Promise<AlertState> {
 
 export async function disableAlerts() { setOff(true); await disablePush().catch(() => undefined); await plan(); }
 export async function disablePush() {
-  if (isAndroid) { const ln = await LN(); const p = await ln.getPending(); if (p.notifications.length) await ln.cancel({ notifications: p.notifications.map((n) => ({ id: n.id })) }); return; }
+  if (isAndroid) { const { LocalNotifications: ln } = await LN(); const p = await ln.getPending(); if (p.notifications.length) await ln.cancel({ notifications: p.notifications.map((n) => ({ id: n.id })) }); return; }
   const sub = await subscription();
   if (!sub) return;
   await api('/api/push', { endpoint: sub.endpoint }, 'DELETE').catch(() => undefined);
@@ -115,11 +116,10 @@ function show(a: LocalAlert) {
 let planned = '';
 async function planAndroid(on: boolean) {
   const s = state();
-  const ln = await LN();
+  const { LocalNotifications: ln } = await LN();
   const list = on ? upcomingAlerts(s.reminders, s.dates, s.profile, new Date(), new Date(Date.now() + 60 * 864e5), 60) : [];
   const key = JSON.stringify([list, snoozeLabel()]);
   if (key === planned) return;
-  planned = key;
   const old = (await ln.getPending()).notifications;
   if (old.length) await ln.cancel({ notifications: old.map((n) => ({ id: n.id })) });
   await ln.registerActionTypes({ types: [{ id: 'reminder', actions: [{ id: 'complete', title: 'Done' }, { id: 'snooze', title: snoozeLabel() }] }] });
@@ -127,13 +127,14 @@ async function planAndroid(on: boolean) {
     id: id32(a.tag + a.at.getTime()), title: a.title, body: a.body, channelId: 'reminders', smallIcon: 'ic_stat_pin', iconColor: '#CBEE5B',
     schedule: { at: a.at, allowWhileIdle: true }, extra: { reminderId: a.reminderId, url: a.url }, ...(a.reminderId ? { actionTypeId: 'reminder' } : {}),
   })) });
+  planned = key;
 }
 
 /** Keeps planned alerts in step with the data. Call once. */
 export async function startAlerts() {
   if (desktop) desktop.onAction(handleAction);
   if (isAndroid) {
-    const ln = await LN();
+    const { LocalNotifications: ln } = await LN();
     await ln.createChannel({ id: 'reminders', name: 'Reminders and dates', importance: 5, vibration: true });
     await ln.addListener('localNotificationActionPerformed', (e) => {
       const x = (e.notification.extra ?? {}) as { reminderId?: string; url?: string };

@@ -12,7 +12,7 @@ on:
   push:
     tags: ['v*']
     branches: ['claude/**']
-    paths: ['android/**', 'desktop/**', 'scripts/smoke-*', 'package.json', '.github/workflows/release.yml']
+    paths: ['android/**', 'desktop/**', 'scripts/smoke-*', 'src/**', 'shared/**', 'package.json', '.github/workflows/release.yml']
 
 permissions:
   contents: read
