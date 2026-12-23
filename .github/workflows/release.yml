@@ -1,52 +1,44 @@
-# Push a tag such as v3.0.0 (or v3.0.0-rc.1 to try it first) to build every app into a draft release.
-# Publishing a pre-release with a new tag on GitHub does the same.
-# Android is signed when these repository secrets exist: ANDROID_KEYSTORE_BASE64, ANDROID_KEYSTORE_PASSWORD.
+# Builds every app and tries it out: on Windows, on a Mac, on Linux and on an Android emulator.
+#
+# To publish: Actions, Release, Run workflow. When every app has passed, the version in
+# package.json becomes a GitHub release with all the downloads. Pushing a tag such as v3.0.0 does the same.
+#
+# Android needs two repository secrets to be published: ANDROID_KEYSTORE_BASE64 and ANDROID_KEYSTORE_PASSWORD.
+# On other branches nothing is published. The builds are kept with the run for 14 days.
 name: Release
 
 on:
+  workflow_dispatch:
   push:
     tags: ['v*']
+    branches: ['claude/**']
+    paths: ['android/**', 'desktop/**', 'scripts/smoke-*', 'package.json', '.github/workflows/release.yml']
 
 permissions:
-  contents: write
+  contents: read
 
-concurrency: release-${{ github.ref }}
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
-  draft:
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    steps:
-      - uses: actions/checkout@v4
-      - name: Check the version and open a draft
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          test "v$(node -p "require('./package.json').version")" = "${GITHUB_REF_NAME%%-*}"
-          gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1 || gh release create "$GITHUB_REF_NAME" --draft --verify-tag --title "Pinboard ${GITHUB_REF_NAME#v}" --notes-file docs/release-notes.md
-
   desktop:
-    needs: draft
     strategy:
       fail-fast: false
       matrix:
         include:
           - os: windows-latest
             exe: release/win-unpacked/Pinboard.exe
-            files: release/Pinboard-Windows.exe
           - os: macos-latest
             exe: release/mac-universal/Pinboard.app/Contents/MacOS/Pinboard
-            files: release/Pinboard-Mac.dmg
           - os: ubuntu-latest
             exe: release/linux-unpacked/pinboard
-            files: release/Pinboard-Linux.AppImage release/Pinboard-Linux.deb
     runs-on: ${{ matrix.os }}
     timeout-minutes: 40
     defaults:
       run:
         shell: bash
     env:
-      GH_TOKEN: ${{ github.token }}
       CSC_IDENTITY_AUTO_DISCOVERY: 'false'
     steps:
       - uses: actions/checkout@v4
@@ -60,14 +52,17 @@ jobs:
         run: |
           npm i --no-save playwright-core
           ${{ runner.os == 'Linux' && 'xvfb-run -a' || '' }} node scripts/smoke-desktop.mjs "$PWD/${{ matrix.exe }}" shot.png
-      - run: gh release upload "$GITHUB_REF_NAME" ${{ matrix.files }} --clobber
+      - uses: actions/upload-artifact@v4
+        with:
+          name: apps-${{ runner.os }}
+          path: release/Pinboard-*
+          retention-days: 14
+          compression-level: 0
 
   android:
-    needs: draft
     runs-on: ubuntu-latest
     timeout-minutes: 45
     env:
-      GH_TOKEN: ${{ github.token }}
       ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
     steps:
       - uses: actions/checkout@v4
@@ -88,11 +83,14 @@ jobs:
         run: |
           if [ -n "$KEYSTORE" ]; then echo "$KEYSTORE" | base64 -d > "$RUNNER_TEMP/key.jks"; export ANDROID_KEYSTORE="$RUNNER_TEMP/key.jks"; fi
           cd android && ./gradlew --no-daemon assembleRelease assembleDebug
-      - name: Upload
-        run: |
-          out=android/app/build/outputs/apk/release
-          if [ -f $out/app-release.apk ]; then name=Pinboard-Android.apk; cp $out/app-release.apk $name; else name=Pinboard-Android-unsigned.apk; cp $out/app-release-unsigned.apk $name; fi
-          gh release upload "$GITHUB_REF_NAME" $name --clobber
+          cd app/build/outputs/apk/release
+          if [ -f app-release.apk ]; then mv app-release.apk Pinboard-Android.apk; else mv app-release-unsigned.apk Pinboard-Android-unsigned.apk; fi
+      - uses: actions/upload-artifact@v4
+        with:
+          name: apps-Android
+          path: android/app/build/outputs/apk/release/Pinboard-*.apk
+          retention-days: 14
+          compression-level: 0
       - name: Allow the emulator to use the processor
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
@@ -112,3 +110,32 @@ jobs:
         with:
           name: android-screens
           path: shots
+          if-no-files-found: ignore
+
+  publish:
+    needs: [desktop, android]
+    if: github.event_name == 'workflow_dispatch' || github.ref_type == 'tag'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: apps-*
+          merge-multiple: true
+          path: apps
+      - name: Publish
+        run: |
+          if [ ! -f apps/Pinboard-Android.apk ]; then
+            echo "::error::The Android app is not signed. Add the secrets ANDROID_KEYSTORE_BASE64 and ANDROID_KEYSTORE_PASSWORD, then run this again."
+            exit 1
+          fi
+          version=$(node -p "require('./package.json').version")
+          cd apps && sha256sum Pinboard-* > SHA256SUMS.txt && cd ..
+          files=(apps/Pinboard-Android.apk apps/Pinboard-Windows.exe apps/Pinboard-Mac.dmg apps/Pinboard-Linux.AppImage apps/Pinboard-Linux.deb apps/SHA256SUMS.txt)
+          if gh release view "v$version" >/dev/null 2>&1; then gh release upload "v$version" "${files[@]}" --clobber
+          else gh release create "v$version" "${files[@]}" --target "$GITHUB_SHA" --title "Pinboard $version" --notes-file docs/release-notes.md --latest; fi

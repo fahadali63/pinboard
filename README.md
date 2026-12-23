@@ -69,7 +69,7 @@ That opens the website at `http://localhost:5173` and the app at `/app/`, with t
 | `npm run android` | An updated Android project. Then `cd android && ./gradlew assembleDebug` |
 | `npm test` | The tests. Set `MONGODB_URI` to include the server |
 
-Pushing a tag such as `v3.0.0` builds every app into a draft release.
+To publish a new version: change `version` in `package.json`, then **Actions, Release, Run workflow**. It builds each app, tries it on a real Windows, Mac, Linux and Android system, and publishes the downloads.
 
 ```mermaid
 flowchart LR
