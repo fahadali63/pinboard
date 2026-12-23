@@ -4,7 +4,7 @@
 
 - **Without an account,** everything stays on your device. Nothing you type is sent anywhere. If you speak instead, your browser or phone may use its maker's service to turn speech into text.
 - **With an account,** every request carries your session, and the server only reads and writes records that belong to it. Files are stored under your account and need your session to open.
-- **Sessions** are random tokens. The server stores only a hash. Signing out ends the session.
+- **Sessions** are signed tokens that last 90 days and renew as you use Pinboard. Signing out removes the token and your data from that device. Signing out of all devices cancels every token at once.
 - **Email codes** expire, work once, and are limited in how often they can be asked for or tried.
 - **Private notes** are encrypted on your device with AES-GCM. The key comes from your notes password through 250,000 rounds of PBKDF2. The server only ever holds encrypted text, and a forgotten password cannot be recovered.
 - **Calendar links** contain a long random address. Anyone with the link can read that feed, and you can replace it at any time.
@@ -21,7 +21,7 @@
 
 - Set `OWNER_EMAIL`, and `ALLOWED_EMAILS` if it is not for everyone.
 - Never commit `.env` or an Android keystore. Git ignores both.
-- Changing `SESSION_SECRET` cancels waiting sign-in codes and alert buttons.
+- Changing `SESSION_SECRET` signs everyone out, and cancels waiting sign-in codes and alert buttons.
 
 ## Reporting a problem
 

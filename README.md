@@ -25,20 +25,9 @@
 
 <p align="center"><img src="docs/readme/dark.webp" alt="The same board in dark mode on a computer and a phone" width="100%"></p>
 
-## What it does
+<p align="center"><img src="docs/readme/features.webp" alt="Capture: type or say it, check it, then save. Notes: checklists, tables, photos, sound and ink. Scan: straightens the page and saves a PDF. Reminders: repeats, early alerts, lists and a schedule. Dates: countdowns, gift ideas and messages. Private notes: encrypted with a password only you know. Calendars: works with Google, Apple and Outlook. Offline: saved on your device first, always." width="100%"></p>
 
-| | |
-| :-- | :-- |
-| **Capture** | Type or say "dentist Friday at 4". You see what Pinboard understood, then save it. |
-| **Notes** | Checklists, tables, photos, files, recordings and handwriting. Folders, tags and seven colours. |
-| **Sums** | Write `rent = 900`, then `rent x 12 =`. The answer appears. |
-| **Scanning** | Finds the edges of a page, straightens it and saves a PDF. |
-| **Reminders** | Repeats, early alerts, flags, lists and a day-by-day schedule. |
-| **Dates** | Birthdays and anniversaries with countdowns, gift ideas and messages. |
-| **Private notes** | Encrypted on your device with a password only you know. |
-| **Calendars** | See Google, Apple or Outlook next to your reminders, or send Pinboard to them. |
-
-Add an account to back up, use several devices, and turn on smarter Capture and search.
+<p align="center"><img src="docs/readme/steps.webp" alt="Calm in three steps. Put it in: type, talk, scan or draw. Check it once: see what Pinboard understood. Forget about it: it comes back at the right time." width="100%"></p>
 
 ## Opening it the first time
 
@@ -59,7 +48,7 @@ npm install
 npm run dev
 ```
 
-That opens the website at `http://localhost:5173` and the app at `/app/`, with the server functions running locally. Accounts need a database: see [SETUP.md](SETUP.md).
+That opens the website at `http://localhost:5173` and the app at `/app/`, with the server functions running locally. Accounts need a database: see [INSTRUCTIONS.md](INSTRUCTIONS.md).
 
 | Command | Makes |
 | :-- | :-- |
@@ -71,14 +60,9 @@ That opens the website at `http://localhost:5173` and the app at `/app/`, with t
 
 To publish a new version: change `version` in `package.json`, then **Actions, Release, Run workflow**. It builds each app, tries it on a real Windows, Mac, Linux and Android system, and publishes the downloads.
 
-```mermaid
-flowchart LR
-  A[Android] & D[Windows, Mac, Linux] & W[Web app] --> L[(On your device)]
-  L <-->|when signed in| F[Netlify Functions]
-  F --> M[(MongoDB)]
-  F --> G[Gemini]
-  F --> P[Alerts and email]
-```
+<p align="center"><img src="docs/readme/server.webp" alt="How it fits together: the Android, desktop and web apps save on your device. If you are signed in, Netlify Functions sync that with MongoDB, and use Gemini, email and push when they are set up." width="100%"></p>
+
+<p align="center"><a href="INSTRUCTIONS.md"><img src="docs/readme/setup.webp" alt="Run your own. Free MongoDB, free Netlify, about 20 minutes. Read the instructions." width="100%"></a></p>
 
 | Folder | Holds |
 | :-- | :-- |
@@ -88,6 +72,6 @@ flowchart LR
 | `netlify` | The server |
 | `desktop`, `android` | The app shells |
 
-<p align="center"><a href="SETUP.md">Set up a server</a> · <a href="SECURITY.md">Security</a> · <a href="https://github.com/fahadali63/pinboard/issues">Report a problem</a></p>
+<p align="center"><a href="INSTRUCTIONS.md">Instructions</a> · <a href="CONTEXT.md">Context</a> · <a href="SECURITY.md">Security</a> · <a href="https://github.com/fahadali63/pinboard/issues">Report a problem</a></p>
 
 <p align="center"><sub>© 2026 Pinboard. All rights reserved. Bricolage Grotesque, Geist and Instrument Serif are used under the SIL Open Font License.</sub></p>
