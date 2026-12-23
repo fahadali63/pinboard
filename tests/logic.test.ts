@@ -31,12 +31,12 @@ test('repeating reminders keep local wall time', () => {
   assert.equal(nextDue(localIsoToUtc('2027-01-31T10:00', tz)!.toISOString(), { freq: 'monthly' }, tz, new Date('2027-01-31T06:00Z'))!.toISOString().slice(0, 10), '2027-02-28');
   const ny = 'America/New_York';
   assert.equal(localParts(nextDue(localIsoToUtc('2027-03-13T09:00', ny)!.toISOString(), { freq: 'daily' }, ny, new Date('2027-03-13T15:00Z'))!, ny).hh, 9);
-  assert.equal(describeRepeat({ freq: 'weekly', days: [1, 4] }), 'Weekly on Mon, Thu');
+  assert.equal(describeRepeat({ freq: 'weekly', days: [1, 4] }), 'Weekly on Mon and Thu');
 });
 
 test('dates', () => {
   assert.deepEqual(ruleDate({ m: 5, nth: 2, wd: 0 }, 2027), { y: 2027, m: 5, d: 9 });
-  const items = allDayItems([{ id: 'x', user_id: 'u', title: 'Birthday', type: 'birthday', date: '1999-03-14', yearly: true, know_year: true, notes: null, alerts: null, legacy_id: null, created_at: '' }], resolveDates({}));
+  const items = allDayItems([{ id: 'x', title: 'Birthday', type: 'birthday', date: '1999-03-14', yearly: true, know_year: true, notes: null, alerts: null, created_at: '' }], resolveDates({}));
   assert.deepEqual(nextOccurrence(items.find((i) => i.id === 'x')!, { y: 2026, m: 11, d: 28 }), { y: 2027, m: 3, d: 14 });
 });
 

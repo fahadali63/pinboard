@@ -1,0 +1,113 @@
+# Push a tag such as v3.0.0 to build every app into a draft release.
+# Android is signed when these repository secrets exist: ANDROID_KEYSTORE_BASE64, ANDROID_KEYSTORE_PASSWORD.
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: write
+
+concurrency: release-${{ github.ref }}
+
+jobs:
+  draft:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check the version and open a draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          test "v$(node -p "require('./package.json').version")" = "$GITHUB_REF_NAME"
+          gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1 || gh release create "$GITHUB_REF_NAME" --draft --verify-tag --title "Pinboard ${GITHUB_REF_NAME#v}" --notes-file docs/release-notes.md
+
+  desktop:
+    needs: draft
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            exe: release/win-unpacked/Pinboard.exe
+            files: release/Pinboard-Windows.exe
+          - os: macos-latest
+            exe: release/mac-universal/Pinboard.app/Contents/MacOS/Pinboard
+            files: release/Pinboard-Mac.dmg
+          - os: ubuntu-latest
+            exe: release/linux-unpacked/pinboard
+            files: release/Pinboard-Linux.AppImage release/Pinboard-Linux.deb
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    defaults:
+      run:
+        shell: bash
+    env:
+      GH_TOKEN: ${{ github.token }}
+      CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
+      - run: npm run desktop:dist
+      - name: Open the built app and use it
+        run: |
+          npm i --no-save playwright-core
+          ${{ runner.os == 'Linux' && 'xvfb-run -a' || '' }} node scripts/smoke-desktop.mjs "$PWD/${{ matrix.exe }}" shot.png
+      - run: gh release upload "$GITHUB_REF_NAME" ${{ matrix.files }} --clobber
+
+  android:
+    needs: draft
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      GH_TOKEN: ${{ github.token }}
+      ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - run: npm ci
+      - run: npm run android
+      - name: Build
+        env:
+          KEYSTORE: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+        run: |
+          if [ -n "$KEYSTORE" ]; then echo "$KEYSTORE" | base64 -d > "$RUNNER_TEMP/key.jks"; export ANDROID_KEYSTORE="$RUNNER_TEMP/key.jks"; fi
+          cd android && ./gradlew --no-daemon assembleRelease assembleDebug
+      - name: Upload
+        run: |
+          out=android/app/build/outputs/apk/release
+          if [ -f $out/app-release.apk ]; then name=Pinboard-Android.apk; cp $out/app-release.apk $name; else name=Pinboard-Android-unsigned.apk; cp $out/app-release-unsigned.apk $name; fi
+          gh release upload "$GITHUB_REF_NAME" $name --clobber
+      - name: Allow the emulator to use the processor
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+          npm i --no-save playwright-core
+      - name: Use it on an emulator
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          arch: x86_64
+          target: google_apis
+          profile: pixel_7
+          disable-animations: true
+          script: node scripts/smoke-android.mjs android/app/build/outputs/apk/debug/app-debug.apk
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: android-screens
+          path: shots

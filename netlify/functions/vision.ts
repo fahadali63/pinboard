@@ -1,13 +1,13 @@
 // POST /api/vision  { mode, data (base64), mime, hint? }
 // modes: ocr (scan/photo text) · handwriting (ink → text) · corners (document edges) · transcribe (audio)
 import type { Config } from '@netlify/functions';
-import { requireUser, json, takeQuota, quotaReply } from '../lib/env.ts';
+import { handler, requireUser, json, takeQuota, quotaReply } from '../lib/env.ts';
 import { gemini, S, visionModel } from '../lib/gemini.ts';
 import { readDocument } from '../lib/assistant.ts';
 
 const ALLOWED = /^(image\/(jpeg|png|webp|heic|heif|gif)|application\/pdf|audio\/(webm|ogg|mp4|mpeg|aac|wav|x-m4a|m4a))$/;
 
-export default async (req: Request) => {
+export default handler(async (req) => {
   if (req.method !== 'POST') return json({ error: 'POST only' }, 405);
   const user = await requireUser(req);
   if (user instanceof Response) return user;
@@ -55,6 +55,6 @@ export default async (req: Request) => {
     console.error('vision failed', e);
     return json({ error: (e as Error).message.includes('GEMINI_API_KEY') ? 'Add the Gemini API key to turn on text recognition.' : "Couldn't read that. Try a clearer photo or recording." }, 500);
   }
-};
+});
 
 export const config: Config = { path: '/api/vision' };

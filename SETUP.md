@@ -1,72 +1,57 @@
-# Pinboard setup
+# Set up the server
 
-Work through these in order. Each step says which values go into `.env` (local) and into
-Netlify → Site configuration → Environment variables (live). Use the same names in both.
+Pinboard works on one device with no server at all. Follow this to turn on accounts, sync between devices and alerts in a closed browser.
 
-## 1. Supabase (database, sign-in, file storage)
+Add every value in Netlify under **Project configuration, Environment variables**, then deploy again. For local work, copy `.env.example` to `.env`.
 
-1. Create a project at [supabase.com](https://supabase.com) (the free tier is enough).
-2. **SQL Editor → New query**: paste all of `supabase/schema.sql` and run it. It creates the tables,
-   row-level security (each person only ever sees their own rows), realtime and the private
-   `attachments` storage bucket. It is safe to run again.
-3. **Project Settings → API**: copy
-   - Project URL → `VITE_SUPABASE_URL`
-   - `anon` public key → `VITE_SUPABASE_ANON_KEY`
-   - `service_role` key → `SUPABASE_SERVICE_ROLE_KEY` (server only, never in a `VITE_` variable). Only the
-     scheduled reminder sender uses it; everything else runs as the signed-in person.
-4. **Authentication → Sign In / Providers → Google**: turn it on.
-   - In [Google Cloud Console](https://console.cloud.google.com/apis/credentials) create an OAuth client
-     (Web application). Authorised redirect URI: `https://<your-project>.supabase.co/auth/v1/callback`.
-   - Paste the client ID and secret into Supabase.
-5. **Authentication → URL Configuration**: Site URL = your live address (`https://pinboardai.netlify.app`);
-   add `http://localhost:8888` and `http://localhost:5173` to Redirect URLs for local testing.
+## 1. MongoDB (needed)
 
-## 2. Gemini (plain-language Capture, scans, handwriting, voice, smart search)
+1. Make a free cluster at [mongodb.com/atlas](https://www.mongodb.com/atlas).
+2. **Database Access:** add a user with a strong password and the role **Read and write to any database**.
+3. **Network Access:** add `0.0.0.0/0`. Netlify has no fixed addresses, so the password is what protects the database.
+4. **Connect, Drivers:** copy the connection string and put your password in it. That is `MONGODB_URI`.
+5. Make `SESSION_SECRET`:
 
-1. [aistudio.google.com](https://aistudio.google.com) → **Get API key** → `GEMINI_API_KEY`.
-2. Defaults: `GEMINI_MODEL=gemini-3.5-flash-lite` (commands), `GEMINI_VISION_MODEL=gemini-3.8-flash`
-   (images, PDFs, handwriting, audio), `GEMINI_EMBED_MODEL=gemini-embedding-2` (smart search).
-   Change them in env if Google renames models. Smart search keeps 768-number vectors in the
-   `embeddings` table (pgvector), which the schema creates.
-
-## 3. Push notifications
-
+```bash
+openssl rand -hex 32
 ```
+
+There are no tables to create. Pinboard sets up what it needs on first use.
+
+## 2. A way to sign in (one is enough)
+
+**Email codes.** With Gmail, turn on 2-step verification, create an [app password](https://myaccount.google.com/apppasswords), and set `SMTP_USER` to your address and `SMTP_PASS` to the app password. For another mail service, also set `SMTP_HOST`, `SMTP_PORT` and `MAIL_FROM`.
+
+**Google.** In [Google Cloud](https://console.cloud.google.com/apis/credentials), create an OAuth client of type **Web application** and add your site's address under **Authorised JavaScript origins**. Set `GOOGLE_CLIENT_ID`. No client secret is needed.
+
+The Android and desktop apps can use either one. For Google, they open your browser to finish.
+
+## 3. Extras
+
+| Variable | Turns on |
+| :-- | :-- |
+| `GEMINI_API_KEY` | Smarter Capture, reading scans and handwriting, search by meaning. From [aistudio.google.com](https://aistudio.google.com). |
+| `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT` | Alerts in a closed browser. Make the keys with the command below. The subject is `mailto:` and your address. |
+| `OWNER_EMAIL` | The Control center for you, under Settings. |
+| `ALLOWED_EMAILS` | Only these people can sign in. Without it, anyone can. |
+| `AI_DAILY_LIMIT` | Smart requests per person per day. Default 50. |
+| `FILE_QUOTA_MB` | File space per person. Default 250. |
+| `SITE_URL` | Your address, if Netlify's own is not the right one. |
+
+```bash
 npx web-push generate-vapid-keys
 ```
-Public key → `VITE_VAPID_PUBLIC_KEY`, private key → `VAPID_PRIVATE_KEY`, and set `VAPID_SUBJECT=mailto:<your email>`.
-On iPhone, push only works after **Share → Add to Home Screen** and opening Pinboard from that icon.
 
-## 4. Access and the Control center
+## 4. Deploy
 
-- `OWNER_EMAIL`: the email you sign in with. It may use Capture, reading and smart search, and sees
-  **Control center** in the account menu and Settings (connection checks, today's usage, recent deliveries).
-- `ALLOWED_EMAILS`: anyone else allowed to use the server features (comma-separated).
-- `AI_DAILY_LIMIT`: requests per person per day, counted separately for Capture, reading and search.
-- To stop strangers creating accounts at all, add your email to the database allowlist in the SQL Editor:
-  `insert into public.app_allowlist values ('you@example.com');` While that table is empty, anyone can sign up.
+Connect the repository to Netlify. `netlify.toml` holds the rest. Reminders are sent by a function that runs every minute.
 
-All server variables must also be added in **Netlify → Project configuration → Environment variables**
-(`.env` is only for your computer and is never committed).
+The Android and desktop apps talk to `https://pinboardai.netlify.app`. To point them at another server, set `VITE_API_BASE` when you build them, and `PINBOARD_SITE` for the desktop app.
 
-## 5. Google sign-in that names Pinboard
+## Signing the Android app
 
-Set `VITE_GOOGLE_CLIENT_ID` to the same OAuth client ID you gave Supabase, and add your live address
-(`https://pinboardai.netlify.app`) to the client's **Authorised JavaScript origins**. Pinboard then shows
-Google's own button, and the Google dialog says it is signing in to Pinboard on your site instead of
-showing the Supabase project address. Without it, sign-in falls back to the redirect flow.
+Android only updates an app signed with the same key, so keep your keystore and its password safe. To let the release workflow sign for you, add two repository secrets: `ANDROID_KEYSTORE_BASE64` (the keystore file in base64) and `ANDROID_KEYSTORE_PASSWORD`.
 
-## 6. Run and deploy
+## Moving from version 2
 
-```
-npm install
-npm run dev:full      # app + functions at http://localhost:8888 (needs: npm i -g netlify-cli)
-npm run dev           # app only at http://localhost:5173 (no Capture, reading or smart search)
-```
-
-Deploy by connecting the GitHub repo to Netlify (build command and publish folder come from
-`netlify.toml`), or `netlify deploy --prod`. The reminder sender (`netlify/functions/dispatch.ts`)
-runs every minute as a Netlify scheduled function once deployed.
-
-**Without an account:** people can tap Skip for now on the first screen and use Pinboard in their
-browser only. Signing in later uploads everything automatically.
+Version 2 kept accounts in Supabase. Version 3 does not read it, so export anything you need before you delete that project.

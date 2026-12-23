@@ -2,7 +2,8 @@
 // whoever they are celebrating. rule: {m,d} fixed date | {m,nth,wd} nth weekday (wd 0 = Sunday, nth -1 = last)
 
 export type Alert = { days: number; time: string };
-export type DayRule = { m: number; d?: number; nth?: number; wd?: number };
+/** `hijri` days follow the Islamic calendar, so they move about eleven days earlier each year. */
+export type DayRule = { m: number; d?: number; nth?: number; wd?: number; hijri?: boolean };
 /** Who the person celebrates. "none" hides the couple days. */
 export type Partner = 'girlfriend' | 'boyfriend' | 'wife' | 'husband' | 'partner' | 'none';
 export type SpecialDay = { id: string; name: string; rule: DayRule; cat: string; for?: Partner[]; key?: boolean; off?: boolean; about: string; idea: string };
@@ -42,6 +43,8 @@ export const SPECIAL_DAYS: SpecialDay[] = [
   { id: 'husband', name: 'Husband Appreciation Day', rule: { m: 4, nth: 3, wd: 6 }, cat: 'Couples', for: ['husband'], key: true, about: '3rd Saturday of April (US).', idea: 'Take every chore off their plate for the day.' },
   { id: 'sweetest', name: 'Sweetest Day', rule: { m: 10, nth: 3, wd: 6 }, cat: 'Couples', for: COUPLE, off: true, about: '3rd Saturday of October.', idea: 'A small sweet surprise.' },
   { id: 'mens', name: "International Men's Day", rule: { m: 11, d: 19 }, cat: 'Awareness', about: "Men's health and wellbeing.", idea: 'Check in on the men in your life.' },
+  { id: 'eid-fitr', name: 'Eid al-Fitr', rule: { m: 10, d: 1, hijri: true }, cat: 'Holiday', key: true, off: true, about: 'Moves each year. The moon can shift it by a day.', idea: 'New clothes, sweets, and a visit to the people you miss.' },
+  { id: 'eid-adha', name: 'Eid al-Adha', rule: { m: 12, d: 10, hijri: true }, cat: 'Holiday', key: true, off: true, about: 'Moves each year. The moon can shift it by a day.', idea: 'Share a meal, and send some to a neighbour.' },
   { id: 'xmaseve', name: 'Christmas Eve', rule: { m: 12, d: 24 }, cat: 'Holiday', off: true, about: 'Turn on if you celebrate.', idea: 'Order gifts two weeks before, shipping gets slow.' },
   { id: 'nye', name: "New Year's Eve", rule: { m: 12, d: 31 }, cat: 'Holiday', about: 'Plan the midnight moment.', idea: 'Make plans early. Call the people you love at midnight.' },
 ];
@@ -50,6 +53,7 @@ export const EVENT_TYPES: Record<string, { label: string }> = {
   birthday: { label: 'Birthday' },
   anniversary: { label: 'Anniversary' },
   milestone: { label: 'Milestone' },
+  remembrance: { label: 'Remembrance' },
   other: { label: 'Other' },
 };
 
@@ -108,6 +112,13 @@ export const TEMPLATES: Record<string, { label: string; bodies: string[] }> = {
     bodies: [
       '{name},\n\n{years} with you and I would choose you again every time. Thank you for every laugh, every hard day you stayed, and every small moment that became a memory.\n\nHappy anniversary.\n{me}',
       'Happy anniversary.\n\nHere is to many more years of us.\n\n{me}',
+    ],
+  },
+  eid: {
+    label: 'Eid',
+    bodies: [
+      'Eid Mubarak, {name}.\n\nMay this Eid bring you peace, good food and everyone you love around one table.\n\n{me}',
+      'Eid Mubarak to you and your family.\n\nI am grateful for you, today and on the ordinary days too.\n\n{me}',
     ],
   },
   valentine: {

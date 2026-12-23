@@ -1,0 +1,12 @@
+{
+  "appId": "app.netlify.pinboardai",
+  "appName": "Pinboard",
+  "webDir": "dist-native",
+  "backgroundColor": "#0c0e0b",
+  "android": { "allowMixedContent": false },
+  "plugins": {
+    "SplashScreen": { "launchAutoHide": false, "backgroundColor": "#0c0e0b", "showSpinner": false },
+    "LocalNotifications": { "smallIcon": "ic_stat_pin", "iconColor": "#8FB327" },
+    "SystemBars": { "insetsHandling": "css" }
+  }
+}

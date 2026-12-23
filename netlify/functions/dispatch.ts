@@ -1,109 +1,82 @@
-// Runs every minute: sends due reminders and Dates alerts as push notifications.
+// Runs every minute: sends due reminders and Dates alerts as push notifications, and empties old trash.
 import type { Config } from '@netlify/functions';
-import { db } from '../lib/env.ts';
+import { db, nextRev, profileOf } from '../lib/db.ts';
 import { notifyUser } from '../lib/notify.ts';
+import { removeFiles } from '../lib/files.ts';
 import { localParts, zonedToUtc, ymdOf } from '../../shared/time.ts';
+import { latestDue } from '../../shared/recur.ts';
+import { inQuiet } from '../../shared/quiet.ts';
 import { allDayItems, nextOccurrence, resolveDates, daysBetween, milestoneLabel, whenLabel } from '../../shared/dates.ts';
-import type { Profile, Reminder, KeepDate } from '../../shared/types.ts';
+import type { Reminder, KeepDate } from '../../shared/types.ts';
 
-const STALE_MS = 24 * 3600e3;      // reminders older than this are marked sent silently
-const DATE_GRACE_MS = 6 * 3600e3;  // special-day alerts may fire up to 6h late (matches v1)
+const STALE_MS = 24 * 3600e3;     // nothing older than a day is announced
+const DATE_GRACE_MS = 6 * 3600e3; // special-day alerts may go out up to 6 hours late
 
-export default async () => {
-  const sb = db();
-  const now = new Date();
-  const profiles = new Map<string, Profile>();
-  const profileOf = async (id: string) => {
-    if (!profiles.has(id)) {
-      const { data } = await sb.from('profiles').select('*').eq('id', id).single();
-      if (data) profiles.set(id, data as Profile);
-    }
-    return profiles.get(id);
-  };
+export async function run(now = new Date()) {
+  const { rows, push, counters } = await db();
+  const profiles = new Map<string, ReturnType<typeof profileOf>>();
+  const prof = (u: string) => { if (!profiles.has(u)) profiles.set(u, profileOf(u)); return profiles.get(u)!; };
+  const live = { t: 'reminders' as const, deleted: { $ne: true }, 'data.completed_at': null };
   let sent = 0;
 
-  // 1) Reminders due now
-  const { data: due } = await sb.from('reminders').select('*')
-    .is('completed_at', null).is('notified_at', null).not('due_at', 'is', null)
-    .lte('due_at', now.toISOString()).limit(200);
-  for (const r of (due ?? []) as Reminder[]) {
-    await sb.from('reminders').update({ notified_at: now.toISOString() }).eq('id', r.id).is('notified_at', null);
-    if (now.getTime() - new Date(r.due_at!).getTime() > STALE_MS) continue;
-    const p = await profileOf(r.user_id);
-    if (!p) continue;
-    await notifyUser(p, { title: r.title, body: r.notes ?? '', tag: `r:${r.id}`, url: `/?reminder=${r.id}`, reminderId: r.id });
-    sent++;
+  // 1) Due now. `sent` remembers the time already announced, so moving a reminder makes it ring again.
+  const due = await rows.find({ ...live, 'data.due_at': { $lte: now.toISOString(), $gt: '' }, $or: [{ 'data.due_at': { $gt: new Date(now.getTime() - STALE_MS).toISOString() } }, { 'data.repeat': { $type: 'object' } }] }).limit(2000).toArray();
+  for (const row of due) {
+    const r = row.data as unknown as Reminder;
+    const p = await prof(row.user);
+    const at = latestDue(r.due_at!, r.repeat, p.timezone, now).toISOString();
+    if (row.sent === at || now.getTime() - Date.parse(at) > STALE_MS || inQuiet(p.settings.quiet, p.timezone, now)) continue;
+    if (!(await rows.updateOne({ _id: row._id, sent: { $ne: at } }, { $set: { sent: at } })).modifiedCount) continue;
+    sent += await notifyUser(row.user, p.settings, { title: r.title, body: r.notes ?? '', tag: `r:${row.id}`, url: `/app/#/reminders?open=${row.id}`, reminderId: row.id });
   }
 
-  // 2) Early alerts ("15 minutes before")
-  const horizon = new Date(now.getTime() + 7 * 864e5).toISOString();
-  const { data: early } = await sb.from('reminders').select('*')
-    .is('completed_at', null).is('early_notified_at', null).gt('early_minutes', 0)
-    .gt('due_at', now.toISOString()).lte('due_at', horizon).limit(500);
-  for (const r of (early ?? []) as Reminder[]) {
-    const at = new Date(r.due_at!).getTime() - r.early_minutes * 60e3;
-    if (at > now.getTime()) continue;
-    await sb.from('reminders').update({ early_notified_at: now.toISOString() }).eq('id', r.id);
-    const p = await profileOf(r.user_id);
-    if (!p) continue;
-    const mins = r.early_minutes;
-    const lead = mins >= 1440 ? `${Math.round(mins / 1440)} day(s)` : mins >= 60 ? `${Math.round(mins / 60)} hour(s)` : `${mins} min`;
-    await notifyUser(p, { title: r.title, body: `Due in ${lead}`, tag: `re:${r.id}`, url: `/?reminder=${r.id}`, reminderId: r.id });
-    sent++;
+  // 2) Early alerts ("15 minutes before").
+  const early = await rows.find({ ...live, 'data.early_minutes': { $gt: 0 }, 'data.due_at': { $gt: now.toISOString(), $lte: new Date(now.getTime() + 14 * 864e5).toISOString() } }).limit(2000).toArray();
+  for (const row of early) {
+    const r = row.data as unknown as Reminder;
+    if (row.early === r.due_at || Date.parse(r.due_at!) - r.early_minutes * 60e3 > now.getTime()) continue;
+    const p = await prof(row.user);
+    if (inQuiet(p.settings.quiet, p.timezone, now)) continue;
+    if (!(await rows.updateOne({ _id: row._id, early: { $ne: r.due_at! } }, { $set: { early: r.due_at! } })).modifiedCount) continue;
+    const left = Math.max(1, Math.round((Date.parse(r.due_at!) - now.getTime()) / 60e3));
+    const lead = left >= 1440 ? `${Math.round(left / 1440)} d` : left >= 60 ? `${Math.round(left / 60)} h` : `${left} min`;
+    sent += await notifyUser(row.user, p.settings, { title: r.title, body: `Due in ${lead}`, tag: `re:${row.id}`, url: `/app/#/reminders?open=${row.id}`, reminderId: row.id });
   }
 
-  // 3) Dates (special days). Each alert = {days before, local time}.
-  const { data: dates } = await sb.from('dates').select('*');
-  const byUser = new Map<string, KeepDate[]>();
-  for (const d of (dates ?? []) as KeepDate[]) byUser.set(d.user_id, [...(byUser.get(d.user_id) ?? []), d]);
-  // Users who only follow preset special days still get alerts once they've set up Dates.
-  const { data: dayUsers } = await sb.from('profiles').select('*').or('settings->dates.not.is.null,settings->keepsake.not.is.null');
-  for (const p of (dayUsers ?? []) as Profile[]) { profiles.set(p.id, p); if (!byUser.has(p.id)) byUser.set(p.id, []); }
-
-  for (const [userId, list] of byUser) {
-    const p = await profileOf(userId);
-    if (!p) continue;
-    const tz = p.timezone || 'UTC';
-    const st = resolveDates(p.settings);
-    const today = localParts(now, tz);
-    const candidates: { key: string; title: string; body: string; tag: string }[] = [];
-    for (const item of allDayItems(list, st)) {
-      const occ = nextOccurrence(item, { y: today.y, m: today.m, d: today.d });
+  // 3) Birthdays, anniversaries and special days, for people with alerts on.
+  if (now.getUTCMinutes() % 5 === 0) for (const user of await push.distinct('user')) {
+    const p = await prof(user);
+    if (inQuiet(p.settings.quiet, p.timezone, now)) continue;
+    const mine = (await rows.find({ user, t: 'dates', deleted: { $ne: true } }).toArray()).map((r) => ({ id: r.id, ...r.data }) as unknown as KeepDate);
+    const day = localParts(now, p.timezone);
+    for (const item of allDayItems(mine, resolveDates(p.settings))) {
+      if (item.kind === 'mine' ? p.settings.dateAlerts === false : p.settings.specialAlerts === false || !p.settings.dates) continue;
+      const occ = nextOccurrence(item, day);
       if (!occ) continue;
       for (const a of item.alerts) {
         const [hh, mm] = a.time.split(':').map(Number);
-        const fireAt = zonedToUtc(occ.y, occ.m, occ.d - a.days, hh, mm, tz);
-        const late = now.getTime() - fireAt.getTime();
+        const late = now.getTime() - zonedToUtc(occ.y, occ.m, occ.d - a.days, hh, mm, p.timezone).getTime();
         if (late < 0 || late > DATE_GRACE_MS) continue;
-        const n = daysBetween(today, occ);
-        const extra = milestoneLabel(item, occ);
-        candidates.push({
-          key: `${item.id}:${ymdOf(occ)}:${a.days}:${a.time}`,
-          title: n === 0 ? `Today: ${item.title}` : `${item.title}: ${whenLabel(n).toLowerCase()}`,
-          body: [extra, item.idea].filter(Boolean).join(' · '),
-          tag: `d:${item.id}`,
-        });
+        const once = await counters.updateOne({ _id: `day:${user}:${item.id}:${ymdOf(occ)}:${a.days}:${a.time}` }, { $setOnInsert: { n: 1, until: new Date(now.getTime() + 2 * 864e5) } }, { upsert: true });
+        if (!once.upsertedCount) continue;
+        const n = daysBetween(day, occ);
+        sent += await notifyUser(user, p.settings, { title: n === 0 ? `Today: ${item.title}` : `${item.title}: ${whenLabel(n).toLowerCase()}`, body: [milestoneLabel(item, occ), item.idea].filter(Boolean).join(' · '), tag: `d:${item.id}`, url: '/app/#/dates' });
       }
-    }
-    for (const c of candidates) {
-      const { error } = await sb.from('alerts_sent').insert({ user_id: userId, key: c.key });
-      if (error) continue; // already sent
-      await notifyUser(p, { title: c.title, body: c.body, tag: c.tag, url: '/?view=days' });
-      sent++;
     }
   }
 
   // 4) Recently Deleted keeps notes for 30 days.
-  const cutoff = new Date(now.getTime() - 30 * 864e5).toISOString();
-  const { data: old } = await sb.from('notes').select('id').lt('trashed_at', cutoff).limit(50);
-  if (old?.length) {
-    const ids = old.map((n) => n.id);
-    const { data: files } = await sb.from('attachments').select('path').in('note_id', ids);
-    if (files?.length) await sb.storage.from('attachments').remove(files.map((f) => f.path));
-    await sb.from('notes').delete().in('id', ids);
+  const old = await rows.find({ t: 'notes', deleted: { $ne: true }, 'data.trashed_at': { $type: 'string', $lt: new Date(now.getTime() - 30 * 864e5).toISOString() } }).limit(50).toArray();
+  for (const n of old) {
+    await removeFiles(n.user, Array.isArray(n.data.files) ? n.data.files as string[] : []);
+    await rows.updateOne({ _id: n._id }, { $set: { deleted: true, data: {}, rev: await nextRev(n.user), at: now } });
   }
+  return { sent, purged: old.length };
+}
 
-  return new Response(JSON.stringify({ sent, purged: old?.length ?? 0 }), { headers: { 'content-type': 'application/json' } });
+export default async () => {
+  if (!process.env.MONGODB_URI) return new Response('no database');
+  return new Response(JSON.stringify(await run()), { headers: { 'content-type': 'application/json' } });
 };
 
 export const config: Config = { schedule: '* * * * *' };

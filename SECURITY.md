@@ -1,28 +1,28 @@
 # Security
 
-Pinboard holds personal notes, scans and reminders, so it is built to keep each person's data to themselves.
+## How your data is kept
 
-## How data is protected
+- **Without an account,** everything stays on your device. Nothing you type is sent anywhere. If you speak instead, your browser or phone may use its maker's service to turn speech into text.
+- **With an account,** every request carries your session, and the server only reads and writes records that belong to it. Files are stored under your account and need your session to open.
+- **Sessions** are random tokens. The server stores only a hash. Signing out ends the session.
+- **Email codes** expire, work once, and are limited in how often they can be asked for or tried.
+- **Private notes** are encrypted on your device with AES-GCM. The key comes from your notes password through 250,000 rounds of PBKDF2. The server only ever holds encrypted text, and a forgotten password cannot be recovered.
+- **Calendar links** contain a long random address. Anyone with the link can read that feed, and you can replace it at any time.
+- **Smart features** send the text, picture or recording you chose to Google Gemini, only when you are signed in. Private notes are never sent. Each person has a daily limit.
+- **Done and Snooze** buttons on web alerts carry a signature that expires.
 
-- **Row level security** on every table: a signed-in person can only read and write rows with their own `user_id`. Files live in a private storage bucket, in a folder named after the owner's id.
-- **Locked notes** are encrypted in the browser with AES-GCM (key from the notes password via PBKDF2, 250,000 rounds). Only ciphertext reaches the server. A forgotten notes password cannot be recovered.
-- **Least privilege on the server.** Capture, reading, smart search and the Control center act as the signed-in person with their own token, so row level security applies to every query. Only the scheduled reminder sender uses the Supabase service key.
-- **Server keys stay on the server.** The Supabase service key and Gemini key exist only in Netlify Functions. Variables starting with `VITE_` are public by design and contain nothing secret.
-- **Smart search** stores one embedding per note, reminder and date, under the same row level security. Locked notes are never embedded, and a note's embedding is deleted as soon as it is locked or deleted.
-- **Guest mode** keeps data in the browser only and sends nothing to the server.
-- **Sign-up allowlist:** once `public.app_allowlist` has rows, the database refuses to create accounts for any other email.
-- **Notification buttons** (Done, Snooze) carry an HMAC signature that expires after 7 days.
-- **AI requests** need a signed-in, allow-listed account and are capped per person per day (`AI_DAILY_LIMIT`). The cap fails closed: if the counter cannot be read, the request is refused. File type and size are checked before anything reaches Gemini.
-- **Prompt injection:** text from notes and scans is treated as data. The assistant can only create, edit or complete the person's own items, and every change is shown for confirmation first.
-- **Headers:** strict Content-Security-Policy (only Supabase and Google's sign-in script are allowed), HSTS, no framing, no sniffing, camera and microphone limited to this site.
-- **Notifications** only ever open pages of this app, whatever the push payload says.
+## The apps
 
-## Recommended settings
+- The website allows scripts only from itself and Google's sign-in, cannot be framed, and always uses HTTPS.
+- The desktop app runs its page sandboxed, with no access to Node. Other sites open in your browser.
+- The Android app asks for the camera and microphone only when you use them, and keeps your data out of cloud backups.
 
-- Set `OWNER_EMAIL` to your own address, and add it to `public.app_allowlist` so nobody else can create an account.
-- Keep `SUPABASE_SERVICE_ROLE_KEY`, `GEMINI_API_KEY`, `VAPID_PRIVATE_KEY` and `CRON_SECRET` out of git. `.env` is ignored.
-- Rotate the Gemini key if a device holding it is lost.
+## For whoever runs the server
+
+- Set `OWNER_EMAIL`, and `ALLOWED_EMAILS` if it is not for everyone.
+- Never commit `.env` or an Android keystore. Git ignores both.
+- Changing `SESSION_SECRET` cancels waiting sign-in codes and alert buttons.
 
 ## Reporting a problem
 
-Open a private security advisory on GitHub (Security → Report a vulnerability) rather than a public issue.
+Please open a private advisory on GitHub (**Security, Report a vulnerability**) instead of a public issue.

@@ -32,7 +32,25 @@ export function resolveDates(settings?: ProfileSettings | null): DatesSettings {
   return { ...defaultDates(), ...fromOld, ...(cur ?? {}) };
 }
 
+const hijriFmt = new Intl.DateTimeFormat('en-u-ca-islamic-umalqura-nu-latn', { month: 'numeric', day: 'numeric', timeZone: 'UTC' });
+const hijriCache = new Map<string, Ymd>();
+/** First day in Gregorian year `y` that falls on Hijri month `m`, day `d`. */
+function hijriDate(m: number, d: number, y: number): Ymd {
+  const key = `${y}-${m}-${d}`;
+  let hit = hijriCache.get(key);
+  if (!hit) {
+    for (let n = dayNum(y, 1, 1); n < dayNum(y + 1, 1, 1); n++) {
+      const p = Object.fromEntries(hijriFmt.formatToParts(new Date(n * 864e5)).map((x) => [x.type, x.value]));
+      if (+p.month === m && +p.day === d) { hit = fromDayNum(n); break; }
+    }
+    hit ??= { y, m: 1, d: 1 };
+    hijriCache.set(key, hit);
+  }
+  return { y: hit.y, m: hit.m, d: hit.d };
+}
+
 export function ruleDate(rule: DayRule, y: number): Ymd {
+  if (rule.hijri) return hijriDate(rule.m, rule.d ?? 1, y);
   if (rule.d) return { y, m: rule.m, d: Math.min(rule.d, daysInMonth(y, rule.m)) };
   const wd = rule.wd ?? 0;
   if ((rule.nth ?? 1) > 0) {

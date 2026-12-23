@@ -21,3 +21,9 @@ Thumbs.db
 .vscode/*
 !.vscode/extensions.json
 .idea/
+
+# built apps
+dist-native/
+release/
+*.keystore
+*.jks

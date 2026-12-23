@@ -1,40 +1,43 @@
-// Pinboard service worker: offline app shell + reminder notifications with Done / Snooze buttons.
-const CACHE = 'pinboard-shell-v2';
+// Pinboard service worker: the app opens offline, and reminders arrive with Done and Snooze.
+const CACHE = 'pinboard-v3';
+const SHELL = ['/app/', '/manifest.webmanifest', '/theme.js', '/icons/tab-ink.svg', '/icons/app-icon-192.png'];
 
 self.addEventListener('install', (e) => {
-  e.waitUntil(caches.open(CACHE).then((c) => c.addAll(['/', '/index.html', '/manifest.webmanifest', '/favicon.svg', '/brand/pinboard-mark.svg'])).then(() => self.skipWaiting()));
+  e.waitUntil((async () => {
+    const c = await caches.open(CACHE);
+    await c.addAll(SHELL);
+    // The page names its scripts and styles; keep those too, so the very first offline start works.
+    const html = await (await c.match('/app/')).text();
+    await c.addAll([...html.matchAll(/(?:src|href)="(\/assets\/[^"]+)"/g)].map((m) => m[1]));
+    // The version before 3.0 cannot show an "update" button, so it is replaced straight away.
+    if ((await caches.keys()).some((k) => k.startsWith('pinboard-shell-'))) await self.skipWaiting();
+  })());
 });
-
-self.addEventListener('activate', (e) => {
-  e.waitUntil(caches.keys().then((keys) => Promise.all(keys.filter((k) => k !== CACHE).map((k) => caches.delete(k)))).then(() => self.clients.claim()));
-});
+self.addEventListener('activate', (e) => e.waitUntil(caches.keys().then((keys) => Promise.all(keys.filter((k) => k !== CACHE).map((k) => caches.delete(k)))).then(() => self.clients.claim())));
+self.addEventListener('message', (e) => { if (e.data === 'activate') self.skipWaiting(); });
 
 self.addEventListener('fetch', (e) => {
   const url = new URL(e.request.url);
-  if (e.request.method !== 'GET' || url.origin !== location.origin || url.pathname.startsWith('/api/')) return;
-  // Pages: network first so updates arrive; fall back to the cached shell offline.
+  if (e.request.method !== 'GET' || url.origin !== location.origin || url.pathname.startsWith('/api/') || url.pathname.startsWith('/cal/')) return;
+  const keep = (key, r) => { if (r.ok) { const copy = r.clone(); caches.open(CACHE).then((c) => c.put(key, copy)); } return r; };
   if (e.request.mode === 'navigate') {
-    e.respondWith(fetch(e.request).then((r) => { caches.open(CACHE).then((c) => c.put('/index.html', r.clone())); return r; }).catch(() => caches.match('/index.html')));
-    return;
-  }
-  // Hashed build assets: cache first.
-  if (url.pathname.startsWith('/assets/')) {
-    e.respondWith(caches.match(e.request).then((hit) => hit || fetch(e.request).then((r) => { const copy = r.clone(); caches.open(CACHE).then((c) => c.put(e.request, copy)); return r; })));
+    // Only the app works offline. The website always comes from the network.
+    if (!url.pathname.startsWith('/app')) return;
+    e.respondWith(fetch(e.request).then((r) => keep('/app/', r)).catch(() => caches.match('/app/')));
+  } else if (/^\/(assets|icons)\//.test(url.pathname)) {
+    e.respondWith(caches.match(e.request).then((hit) => hit || fetch(e.request).then((r) => keep(e.request, r))));
+  } else if (SHELL.includes(url.pathname)) {
+    e.respondWith(fetch(e.request).then((r) => keep(e.request, r)).catch(() => caches.match(e.request)));
   }
 });
 
+const span = (m) => (m >= 60 && m % 60 === 0 ? (m === 60 ? '1 hour' : `${m / 60} hours`) : `${m} min`);
 self.addEventListener('push', (e) => {
   let d = {};
   try { d = e.data ? e.data.json() : {}; } catch { d = { title: 'Pinboard', body: e.data && e.data.text() }; }
-  const actions = d.reminderId ? [{ action: 'complete', title: 'Done' }, { action: 'snooze', title: 'In 1 hour' }] : [];
   e.waitUntil(self.registration.showNotification(d.title || 'Pinboard', {
-    body: d.body || '',
-    tag: d.tag,
-    renotify: true,
-    icon: '/icons/app-icon-192.png',
-    badge: '/icons/favicon-32.png',
-    data: d,
-    actions,
+    body: d.body || '', tag: d.tag, renotify: !!d.tag, icon: '/icons/app-icon-192.png', badge: '/icons/badge.png', data: d,
+    actions: d.reminderId ? [{ action: 'complete', title: 'Done' }, { action: 'snooze', title: `Snooze ${span(d.snooze || 60)}` }] : [],
     requireInteraction: !!d.reminderId,
   }));
 });
@@ -42,18 +45,16 @@ self.addEventListener('push', (e) => {
 self.addEventListener('notificationclick', (e) => {
   const d = e.notification.data || {};
   e.notification.close();
-  if ((e.action === 'complete' || e.action === 'snooze') && d.reminderId && d.sig) {
-    e.waitUntil(fetch('/api/reminder-action', {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ id: d.reminderId, action: e.action, sig: d.sig[e.action], exp: d.exp }),
-    }));
-    return;
-  }
+  const act = e.action === 'complete' || e.action === 'snooze';
   // Only ever open a page of this app, whatever the payload says.
-  const target = typeof d.url === 'string' && d.url.startsWith('/') && !d.url.startsWith('//') ? d.url : '/';
-  e.waitUntil(self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((list) => {
-    for (const c of list) if ('focus' in c) { c.navigate(target); return c.focus(); }
-    return self.clients.openWindow(target);
-  }));
+  const target = typeof d.url === 'string' && d.url.startsWith('/app/') ? d.url : '/app/';
+  e.waitUntil((async () => {
+    const pages = (await self.clients.matchAll({ type: 'window', includeUncontrolled: true })).filter((c) => new URL(c.url).pathname.startsWith('/app'));
+    if (act && d.reminderId && d.sig) {
+      const r = await fetch('/api/reminder-action', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ user: d.user, id: d.reminderId, action: e.action, sig: d.sig[e.action], exp: d.exp }) }).catch(() => null);
+      if (r && r.ok) { pages.forEach((p) => p.postMessage({ type: 'synced' })); return; }
+    } else if (act && d.local && pages[0]) { pages[0].postMessage({ type: 'action', action: e.action, reminderId: d.reminderId, url: target }); return; }
+    if (pages[0]) { pages[0].postMessage({ type: 'action', action: 'open', reminderId: d.reminderId, url: target }); await pages[0].focus(); return; }
+    await self.clients.openWindow(target);
+  })());
 });

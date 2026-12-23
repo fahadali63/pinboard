@@ -1,57 +1,5 @@
-// Push subscription, speech capture and small browser helpers.
-import { supabase } from './supabase';
-
-export const VAPID = import.meta.env.VITE_VAPID_PUBLIC_KEY as string | undefined;
-
-export async function registerSW() {
-  if (!('serviceWorker' in navigator)) return null;
-  try { return await navigator.serviceWorker.register('/sw.js'); } catch (e) { console.warn('SW', e); return null; }
-}
-
-const urlB64 = (s: string) => {
-  const pad = '='.repeat((4 - (s.length % 4)) % 4);
-  const raw = atob((s + pad).replace(/-/g, '+').replace(/_/g, '/'));
-  return Uint8Array.from(raw, (c) => c.charCodeAt(0));
-};
-
-export type PushState = 'unsupported' | 'needs-install' | 'denied' | 'off' | 'on' | 'no-key';
-
-export async function pushState(): Promise<PushState> {
-  if (!VAPID) return 'no-key';
-  if (!('serviceWorker' in navigator) || !('PushManager' in window)) {
-    // iOS only allows web push for apps added to the Home Screen.
-    return /iphone|ipad/i.test(navigator.userAgent) && !(navigator as { standalone?: boolean }).standalone ? 'needs-install' : 'unsupported';
-  }
-  if (Notification.permission === 'denied') return 'denied';
-  const reg = await navigator.serviceWorker.getRegistration();
-  const sub = await reg?.pushManager.getSubscription();
-  return sub ? 'on' : 'off';
-}
-
-export async function enablePush(userId: string) {
-  if (!VAPID) throw new Error('Push keys are not set up yet.');
-  const perm = await Notification.requestPermission();
-  if (perm !== 'granted') throw new Error('Notifications are blocked for this site. Allow them in your browser settings.');
-  const reg = (await navigator.serviceWorker.getRegistration()) ?? (await registerSW());
-  if (!reg) throw new Error('This browser cannot run background notifications.');
-  await navigator.serviceWorker.ready;
-  const sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: urlB64(VAPID) as BufferSource });
-  const j = sub.toJSON();
-  const { error } = await supabase.from('push_subscriptions').upsert(
-    { user_id: userId, endpoint: j.endpoint!, p256dh: j.keys!.p256dh, auth: j.keys!.auth },
-    { onConflict: 'endpoint' },
-  );
-  if (error) throw error;
-}
-
-export async function disablePush() {
-  const reg = await navigator.serviceWorker.getRegistration();
-  const sub = await reg?.pushManager.getSubscription();
-  if (sub) {
-    await supabase.from('push_subscriptions').delete().eq('endpoint', sub.endpoint);
-    await sub.unsubscribe();
-  }
-}
+// Speech, recording, sharing and downloads.
+import { isAndroid } from './platform';
 
 // ── Speech ──────────────────────────────────────────────────────────
 type SR = {
@@ -62,7 +10,8 @@ type SR = {
 const SRClass = (window as unknown as { SpeechRecognition?: new () => SR; webkitSpeechRecognition?: new () => SR }).SpeechRecognition
   ?? (window as unknown as { webkitSpeechRecognition?: new () => SR }).webkitSpeechRecognition;
 
-export const canDictate = Boolean(SRClass);
+/** Android's in-app browser engine has no speech service, so the app records instead. */
+export const canDictate = Boolean(SRClass) && !isAndroid && !window.pinboardDesktop;
 
 /** Live dictation via the browser's speech engine. Returns a stop function. */
 export function dictate(onText: (text: string, final: boolean) => void, onEnd: (err?: string) => void) {
@@ -105,7 +54,8 @@ export async function startRecording() {
   };
 }
 
-export function download(blob: Blob, filename: string) {
+export async function download(blob: Blob, filename: string) {
+  if (isAndroid) { await shareFile(blob, filename); return; }
   const a = document.createElement('a');
   a.href = URL.createObjectURL(blob);
   a.download = filename;
@@ -113,4 +63,20 @@ export function download(blob: Blob, filename: string) {
   setTimeout(() => URL.revokeObjectURL(a.href), 4000);
 }
 
-export const isMac = /mac|iphone|ipad/i.test(navigator.userAgent);
+/** Android has no download folder for apps: the share sheet offers Files, Drive, Mail and the rest. */
+async function shareFile(blob: Blob, filename: string) {
+  const [{ Filesystem, Directory }, { Share }, { blobToBase64 }] = await Promise.all([import('@capacitor/filesystem'), import('@capacitor/share'), import('./api')]);
+  const { uri } = await Filesystem.writeFile({ path: filename.replace(/[/\\:*?"<>|]/g, '-'), data: await blobToBase64(blob), directory: Directory.Cache });
+  await Share.share({ files: [uri] }).catch(() => undefined);
+}
+
+/** Opens the system share sheet, or copies the text where there is none. Returns what happened. */
+export async function shareText(title: string, text: string): Promise<'shared' | 'copied'> {
+  if (isAndroid) { const { Share } = await import('@capacitor/share'); await Share.share({ title, text }).catch(() => undefined); return 'shared'; }
+  if (navigator.share && /android|iphone|ipad|mac/i.test(navigator.userAgent) && !window.pinboardDesktop) {
+    try { await navigator.share({ title, text }); return 'shared'; }
+    catch (e) { if ((e as Error).name === 'AbortError') return 'shared'; }
+  }
+  await navigator.clipboard.writeText(text);
+  return 'copied';
+}

@@ -1,21 +1,25 @@
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
-import { App } from './App';
-import { registerSW } from './lib/device';
-import { useStore } from './lib/store';
-import '@fontsource-variable/figtree';
-import './styles.css';
+import '@fontsource-variable/bricolage-grotesque';
+import '@fontsource-variable/geist';
+import '@fontsource-variable/geist-mono';
+import '@fontsource/instrument-serif/latin-400-italic.css';
+import './tokens.css';
+import './app/app.css';
+import { App, Guard } from './app/App';
+import { boot, setState } from './lib/store';
+import { isNative } from './lib/platform';
 
-async function start() {
-  // Dev only: /?demo=board|reminders|note|capture|dates&theme=light|dark|amoled loads sample data for mockups.
-  if (import.meta.env.DEV && new URLSearchParams(location.search).has('demo')) {
-    (window as unknown as { __demo: boolean }).__demo = true;
-    (await import('./dev/demo')).seedDemo(new URLSearchParams(location.search));
-  }
-  createRoot(document.getElementById('root')!).render(<StrictMode><App /></StrictMode>);
+createRoot(document.getElementById('root')!).render(<StrictMode><Guard><App /></Guard></StrictMode>);
+void boot();
+
+if (!isNative && import.meta.env.PROD && 'serviceWorker' in navigator) {
+  void navigator.serviceWorker.register('/sw.js').then((reg) => {
+    const offer = (w: ServiceWorker | null) => { if (w && navigator.serviceWorker.controller) setState({ update: () => { w.postMessage('activate'); } }); };
+    offer(reg.waiting);
+    reg.addEventListener('updatefound', () => { const w = reg.installing; w?.addEventListener('statechange', () => { if (w.state === 'installed') offer(w); }); });
+    setInterval(() => void reg.update().catch(() => undefined), 3600e3);
+  });
+  let had = !!navigator.serviceWorker.controller;
+  navigator.serviceWorker.addEventListener('controllerchange', () => { if (had) location.reload(); had = true; });
 }
-start();
-
-if (import.meta.env.PROD) registerSW();
-// Dev only: lets the browser console inspect state.
-if (import.meta.env.DEV) (window as unknown as { __store: typeof useStore }).__store = useStore;

@@ -1,541 +1,587 @@
+// The one place app data lives. Every change is saved on the device first and shown at once.
+// With an account it also goes into a queue that syncs; without one it simply stays here.
 import { create } from 'zustand';
-import type { Session, RealtimeChannel } from '@supabase/supabase-js';
-import { supabase } from './supabase';
-import type { Folder, Note, Reminder, ReminderList, KeepDate, Profile, ProfileSettings, Doc } from '../../shared/types';
+import type { Folder, KeepDate, Note, Profile, ProfileSettings, Reminder, ReminderList, SyncRow, Table } from '../../shared/types';
 import { nextDue } from '../../shared/recur';
 import { guessTimezone } from '../../shared/time';
-import { isGuestMode, setGuestMode, local, localInsert, localUpdate, localDelete, localProfile, localContent, readLocal, hasLocalContent, retireLocal, type Table } from './local';
+import { textToDoc } from '../../shared/doc';
+import * as idb from './idb';
+import type { OpRec, RowRec } from './idb';
+import { api, ApiError, getSession, loadConfig, setSession, whenExpired, type ServerConfig, type Session, type User } from './api';
+import { removeFiles, uploadWaiting } from './files';
+import { forgetKey } from './crypto';
+import { fmtWhen, plural } from './format';
 
-const NOTE_COLS = 'id,user_id,folder_id,title,plain,color,labels,pinned,archived,trashed_at,locked,paper,preview,created_at,updated_at';
-const CACHE_KEY = 'pinboard.cache.v1';
+export type Toast = { id: number; text: string; icon?: 'check' | 'info'; action?: { label: string; run: () => void } };
+export type Seed = { text?: string; voice?: boolean } | null;
+export type Tool = 'scan' | 'draw' | 'record';
+export type Route = { path: string[]; query: URLSearchParams };
 
-export type NotesFilter = { type: 'all' | 'folder' | 'tag' | 'archive' | 'trash'; id?: string };
-export type RemFilter = { type: 'today' | 'scheduled' | 'all' | 'flagged' | 'completed' | 'list'; id?: string };
-export type DaysTab = 'upcoming' | 'ideas' | 'messages' | 'setup';
-
-export type View =
-  | { section: 'notes'; filter: NotesFilter }
-  | { section: 'reminders'; filter: RemFilter }
-  | { section: 'days' }
-  | { section: 'settings' }
-  | { section: 'control' };
-
-export type InfoPage = 'about' | 'help' | 'faq' | 'privacy';
-
-type Toast = { id: number; text: string; action?: { label: string; run: () => void } };
-
-type State = {
+type Data = { folders: Folder[]; notes: Note[]; reminders: Reminder[]; lists: ReminderList[]; dates: KeepDate[]; profile: Profile };
+type State = Data & {
   ready: boolean;
+  /** The first-run screens were passed: with an account or without one. */
+  started: boolean;
   session: Session | null;
-  /** Using Pinboard without an account: data stays in this browser only. */
-  guest: boolean;
-  /** Signed-in user is the owner (OWNER_EMAIL on the server): shows the Control center. */
-  owner: boolean;
-  /** Info page shown over the app (About, Help, FAQ, Privacy). */
-  info: InfoPage | null;
-  profile: Profile | null;
-  folders: Folder[];
-  notes: Note[];
-  contents: Record<string, Doc | null>;
-  reminders: Reminder[];
-  lists: ReminderList[];
-  dates: KeepDate[];
+  /** Signed in before, but the session ended. Data on the device is untouched. */
+  expired: boolean;
+  config: ServerConfig | null;
   online: boolean;
-  /** First load from the account is still running (the Board shows placeholders). */
   syncing: boolean;
+  /** The first download for an account that is new on this device. */
+  firstSync: boolean;
   syncError: string | null;
-  view: View;
-  noteId: string | null;
-  reminderId: string | null;
-  /** mobile navigation depth */
-  pane: 'nav' | 'list' | 'detail';
-  daysTab: DaysTab;
-  captureOpen: boolean;
-  /** Text typed into the Board's Capture bar, or a request to start listening, handed to the Capture sheet. */
-  captureSeed: { text?: string; voice?: boolean } | null;
+  lastSync: number | null;
+  waiting: number;
+  route: Route;
+  capture: Seed | false;
+  search: boolean;
+  tool: Tool | null;
   toasts: Toast[];
-  /** Capture can open a new note straight into the scanner or drawing pad. */
-  pendingTool: 'scan' | 'draw' | 'record' | null;
-  /** Bumped by the Search tab to focus the Board search field. */
-  searchFocus: number;
-  /** Reminders just ticked stay visible for 2 seconds so a mis-tap can be undone. */
-  doneHold: Record<string, true>;
+  update: (() => void) | null;
 };
 
-type Actions = {
-  init(): void;
-  loadAll(): Promise<void>;
-  startGuest(): void;
-  leaveGuest(): void;
-  showInfo(page: InfoPage | null): void;
-  go(view: View): void;
-  openNote(id: string | null): void;
-  openReminder(id: string | null): void;
-  setPane(p: State['pane']): void;
-  setDaysTab(t: DaysTab): void;
-  setCapture(open: boolean, seed?: { text?: string; voice?: boolean }): void;
-  startNoteWith(tool: 'scan' | 'draw' | 'record'): Promise<void>;
-  clearPendingTool(): void;
-  focusSearch(): void;
-  toast(text: string, action?: Toast['action']): void;
-  dismissToast(id: number): void;
-
-  updateProfile(patch: Partial<Profile>): Promise<void>;
-  updateSettings(patch: Partial<ProfileSettings>): Promise<void>;
-
-  createNote(init?: Partial<Note> & { content?: Doc }): Promise<Note | null>;
-  loadContent(id: string): Promise<Doc | null>;
-  saveNote(id: string, patch: Partial<Note>): Promise<void>;
-  trashNote(id: string): Promise<void>;
-  restoreNote(id: string): Promise<void>;
-  purgeNote(id: string): Promise<void>;
-  emptyTrash(): Promise<void>;
-
-  createFolder(name: string): Promise<Folder | null>;
-  renameFolder(id: string, name: string): Promise<void>;
-  deleteFolder(id: string): Promise<void>;
-
-  createReminder(init: Partial<Reminder>): Promise<Reminder | null>;
-  saveReminder(id: string, patch: Partial<Reminder>): Promise<void>;
-  toggleReminder(id: string): Promise<void>;
-  deleteReminder(id: string): Promise<void>;
-  createList(name: string, color?: string): Promise<ReminderList | null>;
-  saveList(id: string, patch: Partial<ReminderList>): Promise<void>;
-  deleteList(id: string): Promise<void>;
-
-  createDate(init: Partial<KeepDate>): Promise<KeepDate | null>;
-  saveDate(id: string, patch: Partial<KeepDate>): Promise<void>;
-  deleteDate(id: string): Promise<void>;
+const keyOf = (t: Table, id: string) => `${t}:${id}`;
+const parseRoute = (): Route => {
+  const [p, q] = location.hash.replace(/^#\/?/, '').split('?');
+  return { path: p.split('/').filter(Boolean).map((x) => { try { return decodeURIComponent(x); } catch { return x; } }), query: new URLSearchParams(q ?? '') };
 };
+const emptyProfile = (): Profile => ({ display_name: null, timezone: guessTimezone(), settings: {} });
+const started = () => { try { return localStorage.getItem('pinboard.started') === '1'; } catch { return false; } };
 
-let channel: RealtimeChannel | null = null;
-let toastSeq = 0;
+export const useStore = create<State>(() => ({
+  ready: false, started: started(), session: getSession(), expired: false, config: null,
+  folders: [], notes: [], reminders: [], lists: [], dates: [], profile: emptyProfile(),
+  online: navigator.onLine, syncing: false, firstSync: false, syncError: null, lastSync: null, waiting: 0,
+  route: parseRoute(), capture: false, search: false, tool: null, toasts: [], update: null,
+}));
+const set = useStore.setState;
+export const state = useStore.getState;
 
-function readCache(): Partial<State> {
-  try { return JSON.parse(localStorage.getItem(CACHE_KEY) || '{}'); } catch { return {}; }
+// ── Moving around ──
+
+export function go(to: string, opts: { replace?: boolean } = {}) {
+  const hash = `#/${to.replace(/^(\/app\/)?#?\/?/, '')}`;
+  if (hash === location.hash) return;
+  if (opts.replace) { history.replaceState(history.state, '', hash); set({ route: parseRoute() }); }
+  else { history.pushState({ in: true }, '', hash); set({ route: parseRoute() }); }
 }
-function writeCache(s: State) {
-  try {
-    localStorage.setItem(CACHE_KEY, JSON.stringify({
-      profile: s.profile, folders: s.folders, notes: s.notes, reminders: s.reminders, lists: s.lists, dates: s.dates,
-    }));
-  } catch { /* storage full or blocked: cache is only a convenience */ }
+/** Back to where the person came from, or to `fallback` when they opened this page directly. */
+export function back(fallback = 'board') {
+  if ((history.state as { in?: boolean } | null)?.in) history.back(); else go(fallback, { replace: true });
+}
+export function start() {
+  try { localStorage.setItem('pinboard.started', '1'); } catch { /* ignore */ }
+  set({ started: true });
 }
 
-const upsert = <T extends { id: string }>(arr: T[], row: T) => {
-  const i = arr.findIndex((x) => x.id === row.id);
-  if (i === -1) return [row, ...arr];
-  const next = arr.slice();
-  next[i] = { ...arr[i], ...row };
-  return next;
-};
-const remove = <T extends { id: string }>(arr: T[], id: string) => arr.filter((x) => x.id !== id);
+let toastId = 0;
+export function toast(text: string, action?: Toast['action'], icon: Toast['icon'] = action ? 'check' : undefined) {
+  const id = ++toastId;
+  set({ toasts: [...state().toasts.slice(-1), { id, text, action, icon }] });
+  setTimeout(() => dismissToast(id), action ? 7000 : 4000);
+}
+export const dismissToast = (id: number) => set({ toasts: state().toasts.filter((t) => t.id !== id) });
 
-const INFO = ['about', 'help', 'faq', 'privacy'] as const;
-function infoFromPath(): InfoPage | null {
-  const p = location.pathname.replace(/^\/+|\/+$/g, '');
-  return (INFO as readonly string[]).includes(p) ? p as InfoPage : null;
+// ── Saving on the device ──
+
+const TAB = crypto.randomUUID();
+const revs = new Map<string, number>();
+let pending = new Map<string, OpRec>();
+let inflight = new Map<string, OpRec>();
+/** The account this device's data belongs to; null while it is used without one. */
+let owner: string | null = null;
+let cursor = 0;
+
+const bc = 'BroadcastChannel' in window ? new BroadcastChannel('pinboard') : null;
+type Msg = { t: Table; id: string; data: Record<string, unknown> | null }[] | 'signout';
+bc?.addEventListener('message', (e: MessageEvent<Msg>) => {
+  if (e.data === 'signout') location.reload();
+  else apply(e.data);
+});
+
+/** Puts rows into the screen's state. `data: null` removes one. */
+function apply(rows: { t: Table; id: string; data: Record<string, unknown> | null }[]) {
+  const next: Partial<Record<Table, unknown>> = {};
+  for (const r of rows) {
+    if (r.t === 'profile') { if (r.data) next.profile = { ...emptyProfile(), ...(next.profile as Profile ?? state().profile), ...r.data }; continue; }
+    const cur = (next[r.t] ?? state()[r.t]) as { id: string }[];
+    const i = cur.findIndex((x) => x.id === r.id);
+    if (!r.data) { if (i >= 0) next[r.t] = cur.filter((x) => x.id !== r.id); continue; }
+    const row = { ...r.data, id: r.id };
+    if (i < 0) next[r.t] = [...cur, row]; else { const copy = cur.slice(); copy[i] = row; next[r.t] = copy; }
+  }
+  set(next as Partial<State>);
 }
 
-const initialView = (): View => {
-  const q = new URLSearchParams(location.search);
-  if (q.get('view') === 'days') return { section: 'days' };
-  if (q.get('reminder') || q.get('view') === 'reminders') return { section: 'reminders', filter: { type: 'today' } };
-  return { section: 'notes', filter: { type: 'all' } };
+const rowOf = (t: Table, id: string): Record<string, unknown> | null => {
+  if (t === 'profile') return { ...state().profile };
+  const r = (state()[t] as { id: string }[]).find((x) => x.id === id);
+  if (!r) return null;
+  const { id: _id, ...data } = r;
+  return data;
+};
+const count = () => set({ waiting: new Set([...pending.keys(), ...inflight.keys()]).size });
+
+function merge(a: OpRec | undefined, b: OpRec): OpRec {
+  return a && a.op === 'set' && b.op === 'set' ? { ...b, patch: { ...a.patch, ...b.patch } } : b;
+}
+
+const failed = (e: unknown) => {
+  console.error('storage', e);
+  toast(/quota/i.test(String((e as Error)?.name)) ? 'This device is out of space for Pinboard. Delete some scans or recordings.' : "Couldn't save on this device. Check that your browser allows storage for Pinboard.");
 };
 
-export const useStore = create<State & Actions>((set, get) => {
-  const uid = () => get().session?.user.id ?? '';
-  const fail = (e: unknown, what: string) => {
-    console.error(what, e);
-    const msg = (e as { message?: string })?.message ?? String(e);
-    get().toast(navigator.onLine ? `Couldn't finish ${what.toLowerCase()}: ${msg}` : `You're offline. ${what} needs a connection, try again when you're back online.`);
-  };
+type Change = { t: Table; id: string; patch: Record<string, unknown> | null; whole?: boolean };
+/** Every edit in the app ends up here. `patch: null` deletes. */
+export function write(changes: Change[]) {
+  const shown = changes.map((c) => ({ t: c.t, id: c.id, data: c.patch ? { ...(c.whole ? {} : rowOf(c.t, c.id)), ...c.patch } : null }));
+  apply(shown);
+  bc?.postMessage(shown);
+  const queue = !!owner || !!getSession();
+  const ops = queue ? changes.map((c): OpRec => ({ k: keyOf(c.t, c.id), tab: TAB, t: c.t, id: c.id, ...(c.patch ? { op: 'set', patch: c.patch } : { op: 'del' }) })) : [];
+  for (const o of ops) pending.set(o.k, merge(pending.get(o.k), o));
+  if (queue) { count(); scheduleSync(); }
+  void idb.tx(['rows', 'ops'], 'readwrite', (o) => {
+    for (const r of shown) {
+      const k = keyOf(r.t, r.id);
+      if (r.data) o('rows').put({ k, t: r.t, id: r.id, rev: revs.get(k) ?? 0, data: r.data } satisfies RowRec); else o('rows').delete(k);
+    }
+    for (const x of ops) o('ops').put(merge(inflight.get(x.k), pending.get(x.k)!));
+  }).catch(failed);
+}
+const now = () => new Date().toISOString();
 
-  return {
-    ready: false,
-    session: null,
-    guest: false,
-    owner: false,
-    info: infoFromPath(),
-    profile: null,
-    folders: [], notes: [], contents: {}, reminders: [], lists: [], dates: [],
-    online: navigator.onLine,
-    syncing: false,
-    syncError: null,
-    view: initialView(),
-    noteId: null,
-    reminderId: new URLSearchParams(location.search).get('reminder'),
-    pane: 'list',
-    daysTab: 'upcoming',
-    captureOpen: false,
-    captureSeed: null,
-    toasts: [],
-    pendingTool: null,
-    searchFocus: 0,
-    doneHold: {},
+// ── Syncing with the account ──
 
-    init() {
-      window.addEventListener('online', () => { set({ online: true }); if (!get().guest) get().loadAll(); });
-      window.addEventListener('offline', () => set({ online: false }));
-      window.addEventListener('popstate', () => set({ info: infoFromPath() }));
-      supabase.auth.getSession().then(({ data }) => {
-        set({ session: data.session, ...(data.session ? readCache() : {}) });
-        if (data.session) get().loadAll();
-        else if (isGuestMode()) get().startGuest();
-        else set({ ready: true });
-      });
-      supabase.auth.onAuthStateChange((evt, session) => {
-        const prev = get().session?.user.id;
-        set({ session });
-        if (evt === 'SIGNED_OUT') {
-          channel?.unsubscribe(); channel = null;
-          try { localStorage.removeItem(CACHE_KEY); } catch { /* ignore */ }
-          set({ profile: null, folders: [], notes: [], contents: {}, reminders: [], lists: [], dates: [], owner: false, guest: false, ready: true });
-        } else if (session && session.user.id !== prev) {
-          set({ guest: false });
-          get().loadAll();
-        }
-      });
-    },
+let timer: ReturnType<typeof setTimeout> | undefined;
+let running: Promise<void> | null = null;
+let again = false;
+let retry = 0;
+const scheduleSync = (ms = 700) => { clearTimeout(timer); timer = setTimeout(() => void sync(), ms); };
 
-    startGuest() {
-      setGuestMode(true);
-      const d = local();
-      const contents: Record<string, Doc | null> = {};
-      const notes = d.notes.map(({ content, ...meta }) => { contents[meta.id] = content; return { ...meta, content: null } as Note; });
-      set({ guest: true, ready: true, profile: d.profile, folders: d.folders, notes, contents, reminders: d.reminders, lists: d.lists, dates: d.dates, syncError: null });
-    },
-    leaveGuest() {
-      setGuestMode(false);
-      set({ guest: false, profile: null, folders: [], notes: [], contents: {}, reminders: [], lists: [], dates: [] });
-    },
-    showInfo(page) {
-      const path = page ? `/${page}` : '/';
-      if (location.pathname !== path) history.pushState(null, '', path);
-      set({ info: page });
-      document.querySelector('.info-scroll, .column-scroll')?.scrollTo(0, 0);
-    },
-
-    async loadAll() {
-      const id = uid();
-      if (!id) return;
-      set({ syncing: true });
-      try {
-        const [p, f, n, r, l, d] = await Promise.all([
-          supabase.from('profiles').select('*').eq('id', id).maybeSingle(),
-          supabase.from('folders').select('*').order('sort'),
-          supabase.from('notes').select(NOTE_COLS).order('updated_at', { ascending: false }),
-          supabase.from('reminders').select('*').order('sort').order('created_at'),
-          supabase.from('reminder_lists').select('*').order('sort'),
-          supabase.from('dates').select('*').order('date'),
-        ]);
-        const err = [p, f, n, r, l, d].find((x) => x.error)?.error;
-        if (err) throw err;
-        let profile = p.data as Profile | null;
-        const tz = guessTimezone();
-        if (!profile) {
-          const ins = await supabase.from('profiles').upsert({ id, timezone: tz, display_name: get().session?.user.user_metadata?.full_name ?? null }).select('*').single();
-          profile = ins.data as Profile;
-        } else if (profile.timezone === 'UTC' && tz !== 'UTC') {
-          // First load on a real device: adopt its timezone so "tomorrow 9am" means local 9am.
-          await supabase.from('profiles').update({ timezone: tz }).eq('id', id);
-          profile = { ...profile, timezone: tz };
-        }
-        set({
-          profile: { ...profile, settings: profile?.settings ?? {} } as Profile,
-          folders: f.data ?? [], notes: (n.data ?? []) as Note[], reminders: r.data ?? [], lists: l.data ?? [], dates: d.data ?? [],
-          ready: true, syncError: null, syncing: false,
-        });
-        writeCache(get());
-        subscribe(id);
-        checkOwner();
-        if (hasLocalContent()) await backupGuestData();
-      } catch (e) {
-        console.error('load', e);
-        set({ ready: true, syncing: false, syncError: (e as Error).message ?? 'Could not reach the server.' });
-      }
-    },
-
-    go(view) {
-      // Coming into Dates from another section starts on Upcoming.
-      const daysTab = view.section === 'days' && get().view.section === 'days' ? get().daysTab : 'upcoming';
-      set({ view, daysTab, pane: 'list', noteId: view.section === 'notes' ? get().noteId : null });
-    },
-    openNote(id) { set({ noteId: id, pane: id ? 'detail' : 'list' }); },
-    openReminder(id) { set({ reminderId: id }); },
-    setPane(pane) { set({ pane }); },
-    setDaysTab(daysTab) { set({ daysTab }); },
-    setCapture(captureOpen, seed) { set({ captureOpen, captureSeed: captureOpen ? seed ?? null : null }); },
-    async startNoteWith(tool) {
-      set({ captureOpen: false, view: { section: 'notes', filter: { type: 'all' } } });
-      const n = await get().createNote({ folder_id: get().folders[0]?.id ?? null });
-      if (n) set({ pendingTool: tool, noteId: n.id, pane: 'detail' });
-    },
-    clearPendingTool() { set({ pendingTool: null }); },
-    focusSearch() { set({ view: { section: 'notes', filter: { type: 'all' } }, noteId: null, pane: 'list', searchFocus: get().searchFocus + 1 }); },
-    toast(text, action) {
-      const id = ++toastSeq;
-      set({ toasts: [...get().toasts, { id, text, action }] });
-      setTimeout(() => get().dismissToast(id), action ? 6000 : 3500);
-    },
-    dismissToast(id) { set({ toasts: get().toasts.filter((t) => t.id !== id) }); },
-
-    async updateProfile(patch) {
-      const p = get().profile;
-      if (!p) return;
-      set({ profile: { ...p, ...patch } });
-      try {
-        if (get().guest) localProfile(patch);
-        else { const { error } = await supabase.from('profiles').update(patch).eq('id', p.id); if (error) throw error; }
-      } catch (error) { set({ profile: p }); fail(error, 'Saving settings'); throw error; }
-      writeCache(get());
-    },
-    async updateSettings(patch) {
-      const p = get().profile;
-      if (!p) return;
-      await get().updateProfile({ settings: { ...p.settings, ...patch } });
-    },
-
-    // ── Notes ─────────────────────────────────────────────────────────
-    async createNote(init = {}) {
-      const { view, folders } = get();
-      const folder_id = init.folder_id !== undefined ? init.folder_id
-        : view.section === 'notes' && view.filter.type === 'folder' ? view.filter.id! : folders[0]?.id ?? null;
-      const labels = view.section === 'notes' && view.filter.type === 'tag' ? [view.filter.id!] : [];
-      const row = { user_id: uid(), folder_id, title: '', plain: '', labels, ...init, content: init.content ?? null };
-      try {
-        const data = await ins<Note>('notes', row);
-        const { content, ...meta } = data;
-        set({ notes: upsert(get().notes, { ...meta, content: null } as Note), contents: { ...get().contents, [data.id]: content } });
-        return data;
-      } catch (error) { fail(error, 'Creating the note'); return null; }
-    },
-    async loadContent(id) {
-      if (id in get().contents) return get().contents[id];
-      if (get().guest) { const c = localContent(id); set({ contents: { ...get().contents, [id]: c } }); return c; }
-      const { data, error } = await supabase.from('notes').select('content,cipher').eq('id', id).single();
-      if (error) { fail(error, 'Opening the note'); return null; }
-      set({ contents: { ...get().contents, [id]: data.content } });
-      return data.content as Doc | null;
-    },
-    async saveNote(id, patch) {
-      const { content, ...meta } = patch;
-      set({
-        notes: upsert(get().notes, { id, ...meta, updated_at: new Date().toISOString() } as Note),
-        ...(content !== undefined ? { contents: { ...get().contents, [id]: content } } : {}),
-      });
-      try { await upd('notes', id, patch); writeCache(get()); } catch (error) { fail(error, 'Saving the note'); }
-      // A locked or deleted note must not stay findable by meaning: drop its search vector now.
-      if (!get().guest && (patch.locked === true || patch.trashed_at)) void supabase.from('embeddings').delete().eq('kind', 'note').eq('item_id', id);
-    },
-    async trashNote(id) {
-      await get().saveNote(id, { trashed_at: new Date().toISOString(), pinned: false });
-      if (get().noteId === id) get().openNote(null);
-      get().toast('Moved to Recently Deleted. You can restore it for 30 days.', { label: 'Undo', run: () => get().restoreNote(id) });
-    },
-    async restoreNote(id) { await get().saveNote(id, { trashed_at: null }); },
-    async purgeNote(id) {
-      set({ notes: remove(get().notes, id) });
-      if (get().noteId === id) get().openNote(null);
-      try {
-        if (!get().guest) {
-          const { data: files } = await supabase.from('attachments').select('path').eq('note_id', id);
-          if (files?.length) await supabase.storage.from('attachments').remove(files.map((f) => f.path));
-        }
-        await del('notes', id);
-        if (!get().guest) await supabase.from('embeddings').delete().eq('kind', 'note').eq('item_id', id);
-      } catch (error) { fail(error, 'Deleting the note'); }
-    },
-    async emptyTrash() {
-      for (const n of get().notes.filter((x) => x.trashed_at)) await get().purgeNote(n.id);
-    },
-
-    async createFolder(name) {
-      try { const data = await ins<Folder>('folders', { user_id: uid(), name, sort: get().folders.length }); set({ folders: [...get().folders, data] }); return data; }
-      catch (error) { fail(error, 'Creating the folder'); return null; }
-    },
-    async renameFolder(id, name) {
-      set({ folders: get().folders.map((f) => (f.id === id ? { ...f, name } : f)) });
-      try { await upd('folders', id, { name }); } catch (error) { fail(error, 'Renaming the folder'); }
-    },
-    async deleteFolder(id) {
-      // Notes keep living on the Board (folder_id set null).
-      set({ folders: remove(get().folders, id), notes: get().notes.map((n) => (n.folder_id === id ? { ...n, folder_id: null } : n)) });
-      try {
-        if (get().guest) for (const n of local().notes.filter((x) => x.folder_id === id)) localUpdate('notes', n.id, { folder_id: null });
-        await del('folders', id);
-      } catch (error) { fail(error, 'Deleting the folder'); }
-      get().go({ section: 'notes', filter: { type: 'all' } });
-    },
-
-    // ── Reminders ─────────────────────────────────────────────────────
-    async createReminder(init) {
-      const { view, lists } = get();
-      const list_id = init.list_id !== undefined ? init.list_id
-        : view.section === 'reminders' && view.filter.type === 'list' ? view.filter.id! : lists[0]?.id ?? null;
-      const flagged = init.flagged ?? (view.section === 'reminders' && view.filter.type === 'flagged');
-      try {
-        const data = await ins<Reminder>('reminders', { user_id: uid(), list_id, flagged, ...init });
-        set({ reminders: [...remove(get().reminders, data.id), data] });
-        writeCache(get());
-        return data;
-      } catch (error) { fail(error, 'Adding the reminder'); return null; }
-    },
-    async saveReminder(id, patch) {
-      const before = get().reminders.find((r) => r.id === id);
-      // Changing the time re-arms the notification.
-      if (patch.due_at !== undefined && before && patch.due_at !== before.due_at) { patch.notified_at = null; patch.early_notified_at = null; }
-      set({ reminders: get().reminders.map((r) => (r.id === id ? { ...r, ...patch } : r)) });
-      try { await upd('reminders', id, patch); writeCache(get()); }
-      catch (error) { if (before) set({ reminders: upsert(get().reminders, before) }); fail(error, 'Saving the reminder'); }
-    },
-    async toggleReminder(id) {
-      const r = get().reminders.find((x) => x.id === id);
-      if (!r) return;
-      if (r.completed_at) return get().saveReminder(id, { completed_at: null });
-      if (r.repeat && r.due_at) {
-        const next = nextDue(r.due_at, r.repeat, get().profile?.timezone ?? guessTimezone());
-        if (next) {
-          await get().saveReminder(id, { due_at: next.toISOString() });
-          get().toast(`Done. Next one ${next.toLocaleString(undefined, { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}`);
-          return;
-        }
-      }
-      set({ doneHold: { ...get().doneHold, [id]: true } });
-      setTimeout(() => { const { [id]: _gone, ...rest } = get().doneHold; set({ doneHold: rest }); }, 2000);
-      await get().saveReminder(id, { completed_at: new Date().toISOString() });
-      get().toast(`Done. ${r.title}`, { label: 'Undo', run: () => get().saveReminder(id, { completed_at: null }) });
-    },
-    async deleteReminder(id) {
-      const before = get().reminders;
-      set({ reminders: before.filter((r) => r.id !== id && r.parent_id !== id), reminderId: get().reminderId === id ? null : get().reminderId });
-      try {
-        if (get().guest) localDelete('reminders', (x) => x.parent_id === id);
-        await del('reminders', id);
-      } catch (error) { set({ reminders: before }); fail(error, 'Deleting the reminder'); }
-    },
-    async createList(name, color = 'blue') {
-      try { const data = await ins<ReminderList>('reminder_lists', { user_id: uid(), name, color, sort: get().lists.length }); set({ lists: [...get().lists, data] }); return data; }
-      catch (error) { fail(error, 'Creating the list'); return null; }
-    },
-    async saveList(id, patch) {
-      set({ lists: get().lists.map((l) => (l.id === id ? { ...l, ...patch } : l)) });
-      try { await upd('reminder_lists', id, patch); } catch (error) { fail(error, 'Saving the list'); }
-    },
-    async deleteList(id) {
-      set({ lists: remove(get().lists, id), reminders: get().reminders.filter((r) => r.list_id !== id) });
-      try {
-        if (get().guest) localDelete('reminders', (x) => x.list_id === id);
-        else await supabase.from('reminders').delete().eq('list_id', id);
-        await del('reminder_lists', id);
-      } catch (error) { fail(error, 'Deleting the list'); }
-      get().go({ section: 'reminders', filter: { type: 'today' } });
-    },
-
-    // ── Dates ─────────────────────────────────────────────────────────
-    async createDate(init) {
-      try { const data = await ins<KeepDate>('dates', { user_id: uid(), ...init }); set({ dates: [...get().dates, data] }); return data; }
-      catch (error) { fail(error, 'Adding the date'); return null; }
-    },
-    async saveDate(id, patch) {
-      set({ dates: get().dates.map((d) => (d.id === id ? { ...d, ...patch } : d)) });
-      try { await upd('dates', id, patch); } catch (error) { fail(error, 'Saving the date'); }
-    },
-    async deleteDate(id) {
-      set({ dates: remove(get().dates, id) });
-      try { await del('dates', id); } catch (error) { fail(error, 'Deleting the date'); }
-    },
-  };
-
-  // ── Storage: the account (Supabase) or, in guest mode, this browser ──
-  async function ins<T>(table: Table, row: Record<string, unknown>): Promise<T> {
-    if (get().guest) return localInsert<T>(table, row);
-    const { data, error } = await supabase.from(table).insert(row).select('*').single();
-    if (error) throw error;
-    return data as T;
-  }
-  async function upd(table: Table, id: string, patch: Record<string, unknown>) {
-    if (get().guest) return localUpdate(table, id, patch);
-    const { error } = await supabase.from(table).update(patch).eq('id', id);
-    if (error) throw error;
-  }
-  async function del(table: Table, id: string) {
-    if (get().guest) return localDelete(table, (x) => x.id === id);
-    const { error } = await supabase.from(table).delete().eq('id', id);
-    if (error) throw error;
-  }
-
-  /** Asks the server whether this account is the owner, for the Control center. */
-  async function checkOwner() {
+export function sync(): Promise<void> {
+  if (running) { again = true; return running; }
+  if (!getSession() || state().expired) return Promise.resolve();
+  running = (async () => {
+    set({ syncing: true });
     try {
-      const { data } = await supabase.auth.getSession();
-      const res = await fetch('/api/me', { headers: { authorization: `Bearer ${data.session?.access_token ?? ''}` } });
-      if (res.ok) set({ owner: !!(await res.json()).owner });
-    } catch { /* offline or functions not running: no owner tools */ }
-  }
-
-  /**
-   * Automatic backup: everything made without an account is uploaded the first time the
-   * person signs in. Row ids are kept, so links between notes, lists and reminders survive.
-   */
-  async function backupGuestData() {
-    const d = readLocal();
-    if (!d || !hasLocalContent(d)) return;
-    const user = uid();
-    const own = <T extends object>(rows: T[]) => rows.map((r) => ({ ...r, user_id: user }));
-    try {
-      const lists = get().lists;
-      const listMap = new Map<string, string>();
-      for (const l of d.lists) {
-        const same = lists.find((x) => x.name.toLowerCase() === l.name.toLowerCase());
-        if (same) listMap.set(l.id, same.id);
-      }
-      const newLists = d.lists.filter((l) => !listMap.has(l.id));
-      const folders = get().folders;
-      const folderMap = new Map<string, string>();
-      for (const f of d.folders) { const same = folders.find((x) => x.name.toLowerCase() === f.name.toLowerCase()); if (same) folderMap.set(f.id, same.id); }
-      const newFolders = d.folders.filter((f) => !folderMap.has(f.id));
-      const step = async (table: string, rows: object[]) => { if (rows.length) { const { error } = await supabase.from(table).upsert(rows); if (error) throw error; } };
-      await step('reminder_lists', own(newLists));
-      await step('folders', own(newFolders));
-      await step('notes', own(d.notes.map((n) => ({ ...n, folder_id: n.folder_id ? folderMap.get(n.folder_id) ?? n.folder_id : null }))));
-      const rems = own(d.reminders.map((r) => ({ ...r, list_id: r.list_id ? listMap.get(r.list_id) ?? r.list_id : null })));
-      await step('reminders', rems.filter((r) => !r.parent_id));
-      await step('reminders', rems.filter((r) => r.parent_id));
-      await step('dates', own(d.dates));
-      const settings = d.profile.settings ?? {};
-      if (Object.keys(settings).length) await get().updateSettings({ ...settings, ...(get().profile?.settings ?? {}) });
-      retireLocal();
-      setGuestMode(false);
-      const n = d.notes.length + d.reminders.length + d.dates.length;
-      get().toast(`Backed up ${n} ${n === 1 ? 'item' : 'items'} from this browser to your account.`);
-      await get().loadAll();
+      await round();
+      retry = 0;
+      set({ syncError: null, lastSync: Date.now(), firstSync: false });
+      void uploadWaiting().catch((e: ApiError) => { if (e.code === 'full') toast(e.message); });
     } catch (e) {
-      console.error('guest backup', e);
-      get().toast(`Couldn't back up the notes made before you signed in. They are still in this browser. ${(e as Error).message ?? ''}`);
+      for (const [k, o] of inflight) pending.set(k, pending.has(k) ? merge(o, pending.get(k)!) : o);
+      inflight = new Map(); count();
+      const err = e as ApiError;
+      set({ syncError: err.message, firstSync: false });
+      if (err.code !== 'signin' && err.code !== 'setup') scheduleSync(Math.min(60e3, 3000 * 2 ** retry++));
+    } finally {
+      set({ syncing: false });
+      running = null;
+      if (again) { again = false; if (!state().syncError) scheduleSync(100); }
+    }
+  })();
+  return running;
+}
+
+async function round() {
+  const user = getSession()!.user.id;
+  const adopting = owner !== user;
+  if (adopting) { await pull([]); await adopt(user); }
+  for (let first = true; first || pending.size; first = false) {
+    // Send a few megabytes at a time.
+    const batch: OpRec[] = [];
+    let bytes = 0;
+    for (const o of pending.values()) {
+      bytes += JSON.stringify(o.patch ?? '').length;
+      if (batch.length && (bytes > 3_000_000 || batch.length >= 300)) break;
+      batch.push(o);
+    }
+    for (const o of batch) { pending.delete(o.k); inflight.set(o.k, o); }
+    await pull(batch);
+    inflight = new Map();
+    await idb.tx(['ops'], 'readwrite', (s) => { for (const o of batch) { const p = pending.get(o.k); if (p) s('ops').put(p); else s('ops').delete([TAB, o.k]); } });
+    count();
+  }
+}
+
+async function pull(batch: OpRec[]) {
+  let changes = batch.map(({ t, id, op, patch }) => ({ t, id, op, ...(patch ? { patch } : {}) }));
+  for (let more = true; more;) {
+    const out = await api<{ rows: SyncRow[]; cursor: number; more: boolean }>('/api/sync', { since: cursor, changes });
+    changes = [];
+    receive(out.rows);
+    cursor = out.cursor; more = out.more;
+  }
+}
+
+function receive(rows: SyncRow[]) {
+  const shown: { t: Table; id: string; data: Record<string, unknown> | null }[] = [];
+  const disk: { k: string; rev: number; rec: RowRec | null }[] = [];
+  let top = cursor;
+  for (const r of rows) {
+    top = Math.max(top, r.rev);
+    const k = keyOf(r.t, r.id);
+    if (r.rev <= (revs.get(k) ?? 0)) continue;
+    revs.set(k, r.rev);
+    const mine = pending.get(k);
+    if (mine?.op === 'del' || (r.deleted && mine?.patch?.created_at)) continue; // a newer local change wins
+    if (r.deleted) { pending.delete(k); shown.push({ t: r.t, id: r.id, data: null }); disk.push({ k, rev: r.rev, rec: null }); continue; }
+    const data = { ...r.data, ...mine?.patch };
+    shown.push({ t: r.t, id: r.id, data });
+    disk.push({ k, rev: r.rev, rec: { k, t: r.t, id: r.id, rev: r.rev, data } });
+  }
+  if (shown.length) apply(shown);
+  void idb.putServerRows(disk, top).catch(failed);
+}
+
+/** First sign-in on this device: what was made here without an account joins the account. */
+async function adopt(user: string) {
+  const s = state();
+  const fresh = (t: Table, id: string) => !revs.get(keyOf(t, id));
+  const same = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
+  const moved = new Map<string, string>();
+  const drop: Change[] = [];
+  const put: Change[] = [];
+  for (const t of ['lists', 'folders'] as const) {
+    const rows = s[t] as { id: string; name: string }[];
+    const theirs = rows.filter((x) => !fresh(t, x.id));
+    for (const x of rows.filter((y) => fresh(t, y.id))) {
+      const twin = theirs.find((y) => same(y.name, x.name));
+      const used = t === 'lists' ? s.reminders.some((r) => r.list_id === x.id) : s.notes.some((n) => n.folder_id === x.id);
+      if (twin) moved.set(x.id, twin.id);
+      if (twin || (!used && theirs.length)) drop.push({ t, id: x.id, patch: null });
+      else put.push({ t, id: x.id, patch: rowOf(t, x.id), whole: true });
     }
   }
-
-  function subscribe(userId: string) {
-    if (channel) return;
-    const filter = `user_id=eq.${userId}`;
-    const on = <T extends { id: string }>(table: string, key: 'folders' | 'reminders' | 'lists' | 'dates') =>
-      (p: { eventType: string; new: T; old: Partial<T> }) => {
-        const arr = get()[key] as unknown as T[];
-        set({ [key]: p.eventType === 'DELETE' ? remove(arr, p.old.id!) : upsert(arr, p.new) } as Partial<State>);
-        void table;
-      };
-    channel = supabase.channel(`user-${userId}`)
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'notes', filter }, (p) => {
-        if (p.eventType === 'DELETE') { set({ notes: remove(get().notes, (p.old as Note).id) }); return; }
-        const { content, cipher: _c, ...meta } = p.new as Note;
-        set({ notes: upsert(get().notes, meta as Note), ...(content !== undefined ? { contents: { ...get().contents, [meta.id]: content } } : {}) });
-      })
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'reminders', filter }, on<Reminder>('reminders', 'reminders') as never)
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'reminder_lists', filter }, on<ReminderList>('reminder_lists', 'lists') as never)
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'folders', filter }, on<Folder>('folders', 'folders') as never)
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'dates', filter }, on<KeepDate>('dates', 'dates') as never)
-      .subscribe();
+  let n = 0;
+  for (const t of ['notes', 'reminders', 'dates'] as const) for (const x of s[t]) if (fresh(t, x.id)) {
+    const patch = rowOf(t, x.id)!;
+    if (t === 'notes' && moved.has(patch.folder_id as string)) patch.folder_id = moved.get(patch.folder_id as string);
+    if (t === 'reminders' && moved.has(patch.list_id as string)) patch.list_id = moved.get(patch.list_id as string);
+    put.push({ t, id: x.id, patch, whole: true }); n++;
   }
-});
+  const cloud = !fresh('profile', 'me');
+  if (!cloud) put.push({ t: 'profile', id: 'me', patch: { display_name: s.profile.display_name ?? getSession()!.user.name, timezone: s.profile.timezone, settings: s.profile.settings }, whole: true });
+  owner = user;
+  await idb.setMeta('owner', user);
+  write(put);
+  // Leftover starter lists never reached the account, so they only go from this device.
+  apply(drop.map((d) => ({ t: d.t, id: d.id, data: null })));
+  await idb.tx(['rows'], 'readwrite', (o) => { for (const d of drop) o('rows').delete(keyOf(d.t, d.id)); });
+  if (n) toast(`${plural(n, 'item')} from this device ${n === 1 ? 'is' : 'are'} now in your account.`);
+}
+
+// ── Starting up ──
+
+export async function boot() {
+  addEventListener('hashchange', () => set({ route: parseRoute() }));
+  addEventListener('popstate', () => set({ route: parseRoute() }));
+  addEventListener('online', () => { set({ online: true }); void sync(); refreshConfig(); });
+  addEventListener('offline', () => set({ online: false }));
+  addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') void sync(); });
+  setInterval(() => { if (document.visibilityState === 'visible' && navigator.onLine) void sync(); }, 30e3);
+  whenExpired(() => set({ expired: true }));
+  try {
+    const [rows, ops, own, cur] = await Promise.all([idb.all<RowRec>('rows'), idb.all<OpRec>('ops'), idb.get<string>('meta', 'owner'), idb.get<number>('meta', 'cursor')]);
+    owner = own ?? null; cursor = cur ?? 0;
+    for (const r of rows) if (r.rev) revs.set(r.k, r.rev);
+    load(rows);
+    await adoptOps(ops);
+    if (!rows.length) seed();
+  } catch (e) { failed(e); seed(); }
+  void navigator.storage?.persist?.();
+  if (getSession()) start();
+  set({ ready: true, firstSync: !!getSession() && !cursor });
+  // Without an account nobody else empties Recently Deleted.
+  const old = state().notes.filter((n) => n.trashed_at && Date.now() - Date.parse(n.trashed_at) > 30 * 864e5);
+  if (!owner) for (const n of old) purgeNote(n.id);
+  refreshConfig();
+  void sync();
+  if (getSession()) void me();
+}
+const refreshConfig = () => void loadConfig().then((config) => set({ config })).catch(() => undefined);
+
+function load(rows: RowRec[]) {
+  const d: Data = { folders: [], notes: [], reminders: [], lists: [], dates: [], profile: emptyProfile() };
+  for (const r of rows) {
+    if (r.t === 'profile') d.profile = { ...d.profile, ...r.data };
+    else (d[r.t] as unknown[]).push({ ...r.data, id: r.id });
+  }
+  set(d);
+}
+
+/** Unsent changes of tabs that have since closed are taken over; a tab that is still open sends its own. */
+async function adoptOps(ops: OpRec[]) {
+  let alive = new Set<string>();
+  if (navigator.locks) {
+    void navigator.locks.request(`tab:${TAB}`, () => new Promise(() => undefined));
+    alive = new Set((await navigator.locks.query()).held?.map((l) => l.name!.replace(/^tab:/, '')));
+  }
+  const mine = ops.filter((o) => !alive.has(o.tab));
+  if (!mine.length) return;
+  for (const o of mine) pending.set(o.k, merge(pending.get(o.k), { ...o, tab: TAB }));
+  await idb.tx(['ops'], 'readwrite', (s) => { for (const o of mine) s('ops').delete([o.tab, o.k]); for (const o of pending.values()) s('ops').put(o); });
+  count();
+}
+
+/** A new device starts with two lists, or with what an older Pinboard kept in this browser. */
+function seed() {
+  const at = now();
+  const old = readOld();
+  if (old) {
+    write(old);
+    try {
+      for (const k of ['pinboard.local.v1', 'pinboard.cache.v1']) { const v = localStorage.getItem(k); if (v) { localStorage.removeItem(k); localStorage.setItem(`${k}.moved`, v); } }
+      localStorage.removeItem('pinboard.mode');
+    } catch { /* the copy is optional */ }
+    start();
+    return;
+  }
+  write([
+    { t: 'lists', id: crypto.randomUUID(), whole: true, patch: { name: 'Reminders', color: 'blue', sort: 0, created_at: at } },
+    { t: 'lists', id: crypto.randomUUID(), whole: true, patch: { name: 'Groceries', color: 'green', sort: 1, created_at: at } },
+  ]);
+}
+
+function readOld(): Change[] | null {
+  try {
+    const raw = localStorage.getItem('pinboard.local.v1') ?? localStorage.getItem('pinboard.cache.v1');
+    if (!raw) return null;
+    const d = JSON.parse(raw) as Record<string, Record<string, unknown>[]> & { profile?: Record<string, unknown> };
+    const out: Change[] = [];
+    for (const t of ['folders', 'notes', 'reminders', 'lists', 'dates'] as const) for (const r of d[t] ?? []) {
+      const { id, user_id: _u, notified_at: _n, early_notified_at: _e, legacy_id: _l, ...patch } = r;
+      if (t === 'notes') {
+        if (patch.locked && !patch.cipher) continue; // only its title was kept here
+        if (!patch.content && !patch.locked) patch.content = textToDoc(String(patch.plain ?? patch.title ?? ''));
+        patch.created_at ??= patch.updated_at ?? now();
+      }
+      out.push({ t, id: String(id), whole: true, patch: { created_at: now(), ...patch } });
+    }
+    if (!out.length) return null;
+    const p = d.profile;
+    if (p) out.push({ t: 'profile', id: 'me', whole: true, patch: { display_name: p.display_name ?? null, timezone: p.timezone ?? guessTimezone(), settings: p.settings ?? {} } });
+    return out;
+  } catch { return null; }
+}
+
+// ── Account ──
+
+/** Unsent changes on this device belong to a different account than the one signing in. */
+export const clashes = (u: User) => !!owner && owner !== u.id && pending.size > 0;
+
+export async function signIn(s: Session) {
+  if (owner && owner !== s.user.id) await clearDevice();
+  setSession(s);
+  set({ session: s, expired: false, syncError: null, firstSync: !cursor });
+  start();
+  await sync();
+}
+
+async function clearDevice() {
+  clearTimeout(timer);
+  await idb.wipe();
+  owner = null; cursor = 0; revs.clear(); pending = new Map(); inflight = new Map(); again = false;
+  forgetKey();
+  set({ folders: [], notes: [], reminders: [], lists: [], dates: [], profile: emptyProfile(), lastSync: null, syncError: null, waiting: 0 });
+  seed();
+}
+
+export async function signOut() {
+  const { disablePush } = await import('./notify');
+  await disablePush().catch(() => undefined);
+  setSession(null);
+  if (running) await running;
+  await clearDevice();
+  try { localStorage.removeItem('pinboard.started'); } catch { /* ignore */ }
+  set({ session: null, expired: false, started: false });
+  bc?.postMessage('signout');
+  go('welcome', { replace: true });
+}
+
+/** Keeps this device's copy but stops belonging to an account. */
+export async function continueWithoutAccount() {
+  setSession(null);
+  owner = null; cursor = 0; pending = new Map(); revs.clear();
+  await idb.tx(['ops', 'meta', 'rows'], 'readwrite', (o) => {
+    o('ops').clear(); o('meta').clear();
+    const c = o('rows').openCursor();
+    c.onsuccess = () => { if (c.result) { c.result.update({ ...c.result.value, rev: 0 }); c.result.continue(); } };
+  });
+  count();
+  set({ session: null, expired: false, syncError: null });
+  start();
+}
+
+export type Me = { user: User; storage: { used: Partial<Record<'scan' | 'image' | 'audio' | 'file', number>>; limit: number }; token?: string };
+export async function me() {
+  try {
+    const m = await api<Me>('/api/me');
+    const s = getSession();
+    if (s) { const next = { token: m.token ?? s.token, user: m.user }; setSession(next); set({ session: next }); }
+    return m;
+  } catch { return null; }
+}
+
+// ── Profile ──
+
+export const saveProfile = (patch: Partial<Profile>) => write([{ t: 'profile', id: 'me', patch }]);
+export const saveSettings = (patch: Partial<ProfileSettings>) => saveProfile({ settings: { ...state().profile.settings, ...patch } });
+export const tzNow = () => state().profile.timezone || guessTimezone();
+
+// ── Notes ──
+
+export function createNote(init: Partial<Note> = {}): Note {
+  const { route } = state();
+  const at = now();
+  const inFolder = route.path[0] === 'board' && route.path[1] === 'folder' ? route.path[2] : null;
+  const row: Note = {
+    folder_id: inFolder, title: '', content: null, plain: '', color: null, labels: [], pinned: false, archived: false,
+    trashed_at: null, locked: false, cipher: null, files: [], paper: 'plain', preview: null, created_at: at, updated_at: at, ...init, id: init.id ?? crypto.randomUUID(),
+  };
+  const { id, ...patch } = row;
+  write([{ t: 'notes', id, patch, whole: true }]);
+  return row;
+}
+/** `quiet` keeps the "edited" time, for pinning, colours and moving. */
+export const saveNote = (id: string, patch: Partial<Note>, quiet = false) => write([{ t: 'notes', id, patch: quiet ? patch : { ...patch, updated_at: now() } }]);
+
+export function trashNotes(ids: string[]) {
+  const before = state().notes.filter((n) => ids.includes(n.id));
+  if (!before.length) return;
+  write(before.map((n) => ({ t: 'notes', id: n.id, patch: { trashed_at: now(), pinned: false } })));
+  toast(ids.length === 1 ? 'Moved to Recently Deleted.' : `${plural(ids.length, 'note')} moved to Recently Deleted.`, { label: 'Undo', run: () => write(before.map((n) => ({ t: 'notes', id: n.id, patch: { trashed_at: null, pinned: n.pinned } }))) });
+}
+export const restoreNotes = (ids: string[]) => write(ids.map((id) => ({ t: 'notes', id, patch: { trashed_at: null } })));
+export function purgeNote(id: string) {
+  const n = state().notes.find((x) => x.id === id);
+  if (!n) return;
+  write([{ t: 'notes', id, patch: null }]);
+  void removeFiles(n.files ?? []);
+}
+
+export function createFolder(name: string): Folder {
+  const id = crypto.randomUUID();
+  const patch = { name: name.trim().slice(0, 60), parent_id: null, sort: state().folders.length, created_at: now() };
+  write([{ t: 'folders', id, patch, whole: true }]);
+  return { id, ...patch };
+}
+export const renameFolder = (id: string, name: string) => write([{ t: 'folders', id, patch: { name } }]);
+/** Its notes stay on the Board. */
+export function deleteFolder(id: string) {
+  write([...state().notes.filter((n) => n.folder_id === id).map((n): Change => ({ t: 'notes', id: n.id, patch: { folder_id: null } })), { t: 'folders', id, patch: null }]);
+}
+
+// ── Reminders ──
+
+export function createReminder(init: Partial<Reminder>): Reminder {
+  const { route, lists } = state();
+  const at = now();
+  const here = route.path[0] === 'reminders' && route.path[1] === 'list' ? route.path[2] : null;
+  const row: Reminder = {
+    list_id: here ?? sorted(lists)[0]?.id ?? null, note_id: null, parent_id: null, title: '', notes: null, due_at: null, all_day: false, repeat: null,
+    early_minutes: 0, priority: 0, flagged: false, tags: [], url: null, completed_at: null, source: 'app', sort: 0, created_at: at, updated_at: at, ...init, id: init.id ?? crypto.randomUUID(),
+  };
+  const { id, ...patch } = row;
+  write([{ t: 'reminders', id, patch, whole: true }]);
+  return row;
+}
+export const saveReminder = (id: string, patch: Partial<Reminder>) => write([{ t: 'reminders', id, patch: { ...patch, updated_at: now() } }]);
+
+export function toggleReminder(id: string, quiet = false) {
+  const r = state().reminders.find((x) => x.id === id);
+  if (!r) return;
+  const at = now();
+  if (r.completed_at) { saveReminder(id, { completed_at: null }); return; }
+  const next = r.repeat && r.due_at ? nextDue(r.due_at, r.repeat, tzNow()) : null;
+  if (!next) {
+    saveReminder(id, { completed_at: at });
+    if (!quiet) toast(r.parent_id ? 'Done.' : `Done. ${r.title}`, { label: 'Undo', run: () => saveReminder(id, { completed_at: null }) });
+    return;
+  }
+  // A repeating reminder moves on; a ticked copy stays in Done, so today's progress counts it.
+  const copy = crypto.randomUUID();
+  const { id: _id, ...rest } = r;
+  const kids = state().reminders.filter((x) => x.parent_id === id && x.completed_at);
+  write([
+    { t: 'reminders', id, patch: { due_at: next.toISOString(), updated_at: at } },
+    ...kids.map((k): Change => ({ t: 'reminders', id: k.id, patch: { completed_at: null } })),
+    ...(r.repeat!.freq === 'hourly' ? [] : [{ t: 'reminders' as const, id: copy, whole: true, patch: { ...rest, repeat: null, early_minutes: 0, completed_at: at, created_at: at, updated_at: at } }]),
+  ]);
+  if (!quiet) toast(`Done. Next one ${fmtWhen(next, r.all_day)}.`, { label: 'Undo', run: () => write([
+    { t: 'reminders', id, patch: { due_at: r.due_at, updated_at: now() } },
+    ...kids.map((k): Change => ({ t: 'reminders', id: k.id, patch: { completed_at: k.completed_at } })),
+    ...(r.repeat!.freq === 'hourly' ? [] : [{ t: 'reminders' as const, id: copy, patch: null }]),
+  ]) });
+}
+export function deleteReminder(id: string) {
+  const gone = state().reminders.filter((r) => r.id === id || r.parent_id === id);
+  if (!gone.length) return;
+  write(gone.map((r) => ({ t: 'reminders', id: r.id, patch: null })));
+  toast('Reminder deleted.', { label: 'Undo', run: () => write(gone.map(({ id: gid, ...patch }) => ({ t: 'reminders', id: gid, patch, whole: true }))) });
+}
+export const snooze = (id: string, minutes = state().profile.settings.snoozeMinutes ?? 60) => saveReminder(id, { due_at: new Date(Date.now() + minutes * 60e3).toISOString(), all_day: false });
+
+export function createList(name: string, color = 'blue'): ReminderList {
+  const id = crypto.randomUUID();
+  const patch = { name: name.trim().slice(0, 60), color, sort: state().lists.length, created_at: now() };
+  write([{ t: 'lists', id, patch, whole: true }]);
+  return { id, ...patch };
+}
+export const saveList = (id: string, patch: Partial<ReminderList>) => write([{ t: 'lists', id, patch }]);
+export function deleteList(id: string) {
+  const list = state().lists.find((l) => l.id === id);
+  const rems = state().reminders.filter((r) => r.list_id === id);
+  if (!list) return;
+  write([...rems.map((r): Change => ({ t: 'reminders', id: r.id, patch: null })), { t: 'lists', id, patch: null }]);
+  const { id: _id, ...l } = list;
+  toast(`${list.name} deleted.`, { label: 'Undo', run: () => write([{ t: 'lists', id, patch: l, whole: true }, ...rems.map(({ id: rid, ...patch }): Change => ({ t: 'reminders', id: rid, patch, whole: true }))]) });
+}
+
+// ── Dates ──
+
+export function createDate(init: Partial<KeepDate>): KeepDate {
+  const row: KeepDate = { title: '', type: 'other', date: '2000-01-01', yearly: true, know_year: false, notes: null, alerts: null, created_at: now(), ...init, id: init.id ?? crypto.randomUUID() };
+  const { id, ...patch } = row;
+  write([{ t: 'dates', id, patch, whole: true }]);
+  return row;
+}
+export const saveDate = (id: string, patch: Partial<KeepDate>) => write([{ t: 'dates', id, patch }]);
+export function deleteDate(id: string) {
+  const d = state().dates.find((x) => x.id === id);
+  if (!d) return;
+  const { id: _id, ...patch } = d;
+  write([{ t: 'dates', id, patch: null }]);
+  toast(`${d.title} deleted.`, { label: 'Undo', run: () => write([{ t: 'dates', id, patch, whole: true }]) });
+}
+
+// ── Reading ──
+
+export const sorted = <T extends { sort: number; created_at: string }>(rows: T[]) => [...rows].sort((a, b) => a.sort - b.sort || a.created_at.localeCompare(b.created_at));
+export const liveNotes = (notes: Note[]) => notes.filter((n) => !n.trashed_at && !n.archived).sort((a, b) => Number(b.pinned) - Number(a.pinned) || b.updated_at.localeCompare(a.updated_at));
+
+/** Names of what still waits to be sent, for the "Couldn't sync" screen. */
+export function waitingNames(): string[] {
+  const s = state();
+  return [...pending.values()].map((o) => {
+    const what = o.op === 'del' ? 'deleted' : o.patch?.created_at ? 'new' : 'edited';
+    if (o.t === 'profile') return 'Settings · edited';
+    const row = (s[o.t] as { id: string; title?: string; name?: string }[]).find((x) => x.id === o.id);
+    return `${row?.title || row?.name || (o.op === 'del' ? 'An item' : 'Untitled')} · ${what}`;
+  });
+}
+export const openCapture = (seed: Seed = null) => set({ capture: seed, search: false });
+export const openSearch = () => set({ search: true, capture: false });
+export function startNoteWith(tool: Tool) {
+  const n = createNote();
+  set({ capture: false, tool });
+  go(`note/${n.id}`);
+}
+export function newNote() {
+  const n = createNote();
+  set({ capture: false });
+  go(`note/${n.id}`);
+}
+export { set as setState };

@@ -5,7 +5,8 @@ import type { Config } from '@netlify/functions';
 import { lookup } from 'node:dns/promises';
 import { isIP } from 'node:net';
 import ICAL from 'ical.js';
-import { requireUser, json } from '../lib/env.ts';
+import { handler, requireUser, json } from '../lib/env.ts';
+import { profileOf } from '../lib/db.ts';
 
 type Cal = { id: string; name: string; url: string; color?: string };
 export type CalEvent = { calendar: string; color?: string; title: string; start: string; end: string; allDay: boolean; location?: string };
@@ -74,14 +75,13 @@ export function eventsBetween(ics: string, from: Date, to: Date, cal: { name: st
   return out;
 }
 
-export default async (req: Request) => {
+export default handler(async (req) => {
   if (req.method !== 'POST') return json({ error: 'POST only' }, 405);
   const user = await requireUser(req);
   if (user instanceof Response) return user;
   const body = await req.json().catch(() => ({}));
   const days = Number.isInteger(body.days) ? Math.min(Math.max(body.days, 1), 31) : 14;
-  const { data: p } = await user.sb.from('profiles').select('settings').eq('id', user.id).single();
-  const cals = ((p?.settings as { calendars?: Cal[] } | null)?.calendars ?? []).slice(0, 10);
+  const cals: Cal[] = ((await profileOf(user.id)).settings.calendars ?? []).slice(0, 10);
   // A single address can also be checked before it is saved.
   if (typeof body.test === 'string') cals.splice(0, cals.length, { id: 'test', name: 'Test', url: body.test });
 
@@ -95,6 +95,6 @@ export default async (req: Request) => {
   }));
   events.sort((a, b) => a.start.localeCompare(b.start));
   return json({ events: events.slice(0, 300), errors });
-};
+});
 
 export const config: Config = { path: '/api/calendar/events' };

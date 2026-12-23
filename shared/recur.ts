@@ -45,6 +45,18 @@ export function nextDue(dueIso: string, r: Repeat, tz: string, now = new Date())
   return t;
 }
 
+/** The most recent time a repeating reminder came due, at or before `now`. */
+export function latestDue(dueIso: string, r: Repeat | null, tz: string, now = new Date()): Date {
+  let t = new Date(dueIso);
+  if (!r || t > now) return t;
+  for (let i = 0; i < 5000; i++) {
+    const n = step(t, r, tz);
+    if (n > now || (r.until && ymdOf(localParts(n, tz)) > r.until)) break;
+    t = n;
+  }
+  return t;
+}
+
 export function describeRepeat(r: Repeat | null | undefined): string {
   if (!r) return 'Never';
   const n = r.interval ?? 1;
@@ -55,7 +67,9 @@ export function describeRepeat(r: Repeat | null | undefined): string {
     case 'weekdays': return 'Weekdays';
     case 'weekly': {
       const base = n === 1 ? 'Weekly' : every('week');
-      return r.days?.length ? `${base} on ${r.days.map((d) => WD_SHORT[d]).join(', ')}` : base;
+      if (!r.days?.length) return base;
+      const names = [...r.days].sort().map((d) => WD_SHORT[d]);
+      return `${base} on ${names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}` : names[0]}`;
     }
     case 'monthly': return n === 1 ? 'Monthly' : every('month');
     case 'yearly': return n === 1 ? 'Yearly' : every('year');

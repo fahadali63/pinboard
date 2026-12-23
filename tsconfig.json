@@ -14,5 +14,5 @@
     "noUnusedLocals": true,
     "types": ["node", "vite/client"]
   },
-  "include": ["src", "shared", "netlify"]
+  "include": ["src", "shared", "netlify", "tests"]
 }

@@ -1,5 +1,5 @@
 // Locked notes: AES-GCM with a key derived from your notes password (PBKDF2, 250k rounds).
-// The password never leaves the device; Supabase only stores ciphertext.
+// The password never leaves the device; the account only stores ciphertext.
 const enc = new TextEncoder();
 const dec = new TextDecoder();
 const b64 = (u: Uint8Array) => btoa(String.fromCharCode(...u));

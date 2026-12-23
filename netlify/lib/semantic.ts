@@ -1,7 +1,8 @@
-// Semantic search: Gemini embeddings stored in Supabase (pgvector), matched by meaning
-// rather than exact words. "dentist" finds "teeth cleaning on Friday".
-// Everything runs through the user's own Supabase client, so row level security applies.
-import type { SupabaseClient } from '@supabase/supabase-js';
+// Smart search: Gemini embeddings kept in MongoDB and compared by meaning rather than exact words.
+// "dentist" finds "teeth cleaning on Friday". A few thousand items per person compare in milliseconds
+// right here, so no vector index is needed.
+import { Binary } from 'mongodb';
+import { db } from './db.ts';
 import { env, optEnv } from './env.ts';
 
 export const DIMS = 768;
@@ -13,6 +14,7 @@ export async function embed(texts: string[], task: Task): Promise<number[][]> {
   const m = model();
   const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${m}:batchEmbedContents`, {
     method: 'POST',
+    signal: AbortSignal.timeout(12000),
     headers: { 'content-type': 'application/json', 'x-goog-api-key': env('GEMINI_API_KEY') },
     body: JSON.stringify({
       requests: texts.map((text) => ({ model: `models/${m}`, content: { parts: [{ text }] }, taskType: task, outputDimensionality: DIMS })),
@@ -29,68 +31,63 @@ async function hash(text: string) {
 }
 
 export type Kind = 'note' | 'reminder' | 'date';
-type Doc = { kind: Kind; id: string; text: string };
+type Item = { kind: Kind; id: string; text: string };
+const TABLE = { notes: 'note', reminders: 'reminder', dates: 'date' } as const;
 
-/** What gets embedded for each item. Locked and deleted notes are never sent anywhere. */
-async function documents(sb: SupabaseClient): Promise<Doc[]> {
-  const [n, r, d] = await Promise.all([
-    sb.from('notes').select('id,title,plain').is('trashed_at', null).eq('locked', false).order('updated_at', { ascending: false }).limit(2000),
-    sb.from('reminders').select('id,title,notes').order('updated_at', { ascending: false }).limit(2000),
-    sb.from('dates').select('id,title,type,notes').limit(500),
-  ]);
+/** What gets embedded. Locked and deleted notes are never sent anywhere. */
+async function documents(user: string): Promise<Item[]> {
+  const { rows } = await db();
+  const found = await rows.find(
+    { user, t: { $in: ['notes', 'reminders', 'dates'] }, deleted: { $ne: true }, 'data.trashed_at': null, 'data.locked': { $ne: true } },
+    { projection: { t: 1, id: 1, 'data.title': 1, 'data.plain': 1, 'data.notes': 1, 'data.type': 1 } },
+  ).sort({ rev: -1 }).limit(4000).toArray();
   const clip = (s: string) => s.replace(/\s+/g, ' ').trim().slice(0, 6000);
-  return [
-    ...(n.data ?? []).map((x) => ({ kind: 'note' as const, id: x.id, text: clip(`${x.title}\n${x.plain}`) })),
-    ...(r.data ?? []).map((x) => ({ kind: 'reminder' as const, id: x.id, text: clip(`Reminder: ${x.title}${x.notes ? `\n${x.notes}` : ''}`) })),
-    ...(d.data ?? []).map((x) => ({ kind: 'date' as const, id: x.id, text: clip(`${x.type}: ${x.title}${x.notes ? `\n${x.notes}` : ''}`) })),
-  ].filter((x) => x.text.length > 1);
+  return found.map((r) => {
+    const x = r.data as Record<string, string | null>;
+    const text = r.t === 'notes' ? `${x.title ?? ''}\n${x.plain ?? ''}` : r.t === 'reminders' ? `Reminder: ${x.title}\n${x.notes ?? ''}` : `${x.type}: ${x.title}\n${x.notes ?? ''}`;
+    return { kind: TABLE[r.t as keyof typeof TABLE], id: r.id, text: clip(text) };
+  }).filter((x) => x.text.length > 1);
 }
 
-/** Embeds new or changed items (up to `budget` per call) and drops vectors for deleted ones. */
-export async function syncIndex(sb: SupabaseClient, budget = 200) {
-  const [docs, existing] = await Promise.all([
-    documents(sb),
-    sb.from('embeddings').select('kind,item_id,hash').limit(10000),
-  ]);
-  if (existing.error) throw existing.error;
-  const have = new Map((existing.data ?? []).map((e) => [`${e.kind}:${e.item_id}`, e.hash as string]));
-  const live = new Set(docs.map((d) => `${d.kind}:${d.id}`));
+const pack = (v: number[]) => { const f = new Float32Array(v); return new Binary(new Uint8Array(f.buffer)); };
+const unpack = (b: Binary) => { const u = new Uint8Array(b.buffer.length); u.set(b.buffer); return new Float32Array(u.buffer); };
 
-  const stale: (Doc & { h: string })[] = [];
-  for (const d of docs) {
-    const h = await hash(d.text);
-    if (have.get(`${d.kind}:${d.id}`) !== h) stale.push({ ...d, h });
-  }
+/** Embeds new or changed items (up to `budget` per call) and drops the ones that are gone. */
+export async function syncIndex(user: string, budget = 100) {
+  const { vectors } = await db();
+  const [docs, have] = await Promise.all([documents(user), vectors.find({ user }, { projection: { hash: 1 } }).toArray()]);
+  const known = new Map(have.map((h) => [h._id, h.hash]));
+  const key = (d: Item) => `${user}:${d.kind}:${d.id}`;
+  const stale: (Item & { h: string })[] = [];
+  for (const d of docs) { const h = await hash(d.text); if (known.get(key(d)) !== h) stale.push({ ...d, h }); }
+  const live = new Set(docs.map(key));
+  const gone = [...known.keys()].filter((k) => !live.has(k));
+  if (gone.length) await vectors.deleteMany({ _id: { $in: gone } });
   const todo = stale.slice(0, budget);
-  for (let i = 0; i < todo.length; i += 100) {
-    const chunk = todo.slice(i, i + 100);
-    const vecs = await embed(chunk.map((c) => c.text), 'RETRIEVAL_DOCUMENT');
-    const { error } = await sb.from('embeddings').upsert(chunk.map((c, j) => ({
-      kind: c.kind, item_id: c.id, hash: c.h, embedding: JSON.stringify(vecs[j]), updated_at: new Date().toISOString(),
-    })), { onConflict: 'user_id,kind,item_id' });
-    if (error) throw error;
+  if (todo.length) {
+    const vecs = await embed(todo.map((c) => c.text), 'RETRIEVAL_DOCUMENT');
+    await vectors.bulkWrite(todo.map((c, i) => ({ updateOne: { filter: { _id: key(c) }, update: { $set: { user, kind: c.kind, id: c.id, hash: c.h, v: pack(vecs[i]) } }, upsert: true } })));
   }
-  const gone = [...have.keys()].filter((k) => !live.has(k));
-  for (const k of gone.slice(0, 200)) {
-    const [kind, id] = k.split(':');
-    await sb.from('embeddings').delete().eq('kind', kind).eq('item_id', id);
-  }
-  return { embedded: todo.length, remaining: stale.length - todo.length, removed: Math.min(gone.length, 200) };
+  return { total: docs.length, embedded: todo.length, remaining: stale.length - todo.length };
 }
 
 export type Hit = { kind: Kind; id: string; score: number };
 
+export function cosine(a: ArrayLike<number>, b: ArrayLike<number>) {
+  let d = 0, x = 0, y = 0;
+  for (let i = 0; i < a.length; i++) { d += a[i] * b[i]; x += a[i] * a[i]; y += b[i] * b[i]; }
+  return x && y ? d / Math.sqrt(x * y) : 0;
+}
+
 /** Items closest in meaning to the query, best first. */
-export async function semanticSearch(sb: SupabaseClient, q: string, opts: { count?: number; minScore?: number; kinds?: Kind[] } = {}): Promise<Hit[]> {
-  await syncIndex(sb).catch((e) => console.error('index sync', (e as Error).message));
+export async function semanticSearch(user: string, q: string, opts: { count?: number; minScore?: number } = {}): Promise<Hit[]> {
+  await syncIndex(user).catch((e) => console.error('index', (e as Error).message));
   const [vec] = await embed([q.slice(0, 2000)], 'RETRIEVAL_QUERY');
-  const { data, error } = await sb.rpc('match_items', {
-    query_embedding: JSON.stringify(vec),
-    match_count: Math.min(opts.count ?? 12, 50),
-    min_similarity: opts.minScore ?? 0.45,
-  });
-  if (error) throw error;
-  return ((data ?? []) as { kind: Kind; item_id: string; similarity: number }[])
-    .filter((x) => !opts.kinds || opts.kinds.includes(x.kind))
-    .map((x) => ({ kind: x.kind, id: x.item_id, score: Math.round(x.similarity * 1000) / 1000 }));
+  const { vectors } = await db();
+  const hits: Hit[] = [];
+  for await (const r of vectors.find({ user })) {
+    const score = cosine(vec, unpack(r.v));
+    if (score >= (opts.minScore ?? 0.45)) hits.push({ kind: r.kind, id: r.id, score: Math.round(score * 1000) / 1000 });
+  }
+  return hits.sort((a, b) => b.score - a.score).slice(0, opts.count ?? 12);
 }

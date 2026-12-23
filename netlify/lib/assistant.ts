@@ -1,39 +1,9 @@
-// Plain-language assistant behind the Capture bar.
-// Gemini turns a request into structured actions; this file runs them against Supabase
-// as the signed-in user, so row level security limits every query to their own rows.
-import type { SupabaseClient } from '@supabase/supabase-js';
-import { semanticSearch, type Hit } from './semantic.ts';
+// Plain-language assistant behind Capture. Gemini turns a request into structured actions.
+// Nothing is saved here: the app shows the actions, and saves them itself once the person agrees.
+import { db } from './db.ts';
 import { gemini, S, textModel, visionModel, type Part } from './gemini.ts';
-import { localIsoNow, localIsoToUtc, localParts, ymdOf, zonedToUtc } from '../../shared/time.ts';
-import { nextDue, describeRepeat } from '../../shared/recur.ts';
-import { textToNodes, appendNodes, appendChecklistItems, docToPlain, titleFrom, textToDoc, hashtags, notePreview } from '../../shared/doc.ts';
-import { allDayItems, nextOccurrence, daysBetween, resolveDates, whenLabel } from '../../shared/dates.ts';
-import type { Repeat, Doc, Profile, KeepDate } from '../../shared/types.ts';
-
-export type Action = {
-  type:
-    | 'create_reminder' | 'complete_reminder' | 'delete_reminder' | 'reschedule_reminder' | 'query_reminders'
-    | 'create_note' | 'append_note' | 'search_notes'
-    | 'add_date' | 'upcoming_dates' | 'none';
-  title?: string | null;
-  body?: string | null;
-  checklist_items?: string[] | null;
-  due_local?: string | null;
-  all_day?: boolean | null;
-  repeat_freq?: Repeat['freq'] | null;
-  repeat_interval?: number | null;
-  repeat_days?: number[] | null;
-  early_minutes?: number | null;
-  priority?: number | null;
-  flagged?: boolean | null;
-  list_name?: string | null;
-  folder_name?: string | null;
-  target?: string | null;
-  range?: 'today' | 'tomorrow' | 'week' | 'overdue' | 'upcoming' | 'all' | null;
-  date?: string | null;
-  date_type?: 'birthday' | 'anniversary' | 'milestone' | 'other' | null;
-  know_year?: boolean | null;
-};
+import { localIsoNow } from '../../shared/time.ts';
+import type { Action } from '../../shared/actions.ts';
 
 type Plan = { reply: string; actions: Action[] };
 
@@ -67,26 +37,20 @@ export const PLAN_SCHEMA = S.obj({
   actions: S.arr(ACTION_SCHEMA),
 }, ['thinking', 'reply', 'actions']);
 
-type Ctx = {
-  sb: SupabaseClient;
-  tz: string;
-  profile: Profile;
-  lists: { id: string; name: string }[];
-  folders: { id: string; name: string }[];
-  notes: { id: string; title: string }[];
-  reminders: { id: string; title: string; due_at: string | null }[];
-};
+type Ctx = { tz: string; defaultTime: string; lists: string[]; folders: string[]; notes: string[]; reminders: string[] };
 
-export async function loadContext(sb: SupabaseClient, userId: string, tzOverride?: string): Promise<Ctx> {
-  const [p, l, f, n, r] = await Promise.all([
-    sb.from('profiles').select('*').eq('id', userId).single(),
-    sb.from('reminder_lists').select('id,name').order('sort'),
-    sb.from('folders').select('id,name').order('sort'),
-    sb.from('notes').select('id,title').is('trashed_at', null).eq('locked', false).order('updated_at', { ascending: false }).limit(40),
-    sb.from('reminders').select('id,title,due_at').is('completed_at', null).order('due_at', { ascending: true, nullsFirst: false }).limit(60),
+export async function loadContext(user: string, tz: string, defaultTime: string): Promise<Ctx> {
+  const { rows } = await db();
+  const names = async (t: 'lists' | 'folders' | 'notes' | 'reminders', field: 'name' | 'title', where: object, sort: string, n: number) =>
+    (await rows.find({ user, t, deleted: { $ne: true }, ...where }, { projection: { [`data.${field}`]: 1 } }).sort({ [sort]: t === 'notes' ? -1 : 1 }).limit(n).toArray())
+      .map((r) => String(r.data[field] ?? '')).filter(Boolean);
+  const [lists, folders, notes, reminders] = await Promise.all([
+    names('lists', 'name', {}, 'data.sort', 60),
+    names('folders', 'name', {}, 'data.sort', 60),
+    names('notes', 'title', { 'data.trashed_at': null, 'data.locked': { $ne: true } }, 'data.updated_at', 40),
+    names('reminders', 'title', { 'data.completed_at': null }, 'data.due_at', 60),
   ]);
-  const profile = p.data as Profile;
-  return { sb, tz: tzOverride || profile?.timezone || 'UTC', profile, lists: l.data ?? [], folders: f.data ?? [], notes: n.data ?? [], reminders: r.data ?? [] };
+  return { tz, defaultTime, lists, folders, notes, reminders };
 }
 
 function systemPrompt(ctx: Ctx) {
@@ -95,13 +59,13 @@ function systemPrompt(ctx: Ctx) {
   return `You are Pinboard, a personal notes and reminders assistant. Convert the user's message into actions.
 
 Now: ${now} (${wd}), timezone ${ctx.tz}.
-Reminder lists: ${ctx.lists.map((l) => l.name).join(', ') || 'none'}
-Note folders: ${ctx.folders.map((f) => f.name).join(', ') || 'none'}
-Recent notes: ${ctx.notes.map((n) => JSON.stringify(n.title || 'Untitled')).join(', ') || 'none'}
-Open reminders: ${ctx.reminders.map((r) => JSON.stringify(r.title)).join(', ') || 'none'}
+Reminder lists: ${ctx.lists.join(', ') || 'none'}
+Note folders: ${ctx.folders.join(', ') || 'none'}
+Recent notes: ${ctx.notes.map((n) => JSON.stringify(n)).join(', ') || 'none'}
+Open reminders: ${ctx.reminders.map((r) => JSON.stringify(r)).join(', ') || 'none'}
 
 Rules:
-- "remind me / don't forget / remember to" → create_reminder. "tomorrow" with no time → all_day true, due_local that date at 09:00. "tonight" → 20:00. "morning" 09:00, "afternoon" 14:00, "evening" 18:00. "in 2 hours" → now + 2h.
+- "remind me / don't forget / remember to" → create_reminder. "tomorrow" with no time → all_day true, due_local that date at ${ctx.defaultTime}. "tonight" → 20:00. "morning" 09:00, "afternoon" 14:00, "evening" 18:00. "in 2 hours" → now + 2h.
 - "add X to notes", "note that…", "write down…" → create_note with the text as body. If they name an existing note ("add milk to my shopping list" and a note "Shopping" exists) → append_note with target = that exact note title and checklist_items for list-like items.
 - Groceries or to-dos without a time ("add onions and tomatoes to shopping") → if a reminder list with that name exists and no note does, create one create_reminder per item with list_name; otherwise append_note/create_note with checklist_items.
 - "done with / completed / mark … done" → complete_reminder with target. "cancel/delete reminder" → delete_reminder. "move/push … to Friday" → reschedule_reminder.
@@ -148,209 +112,14 @@ export function looksSane(p: Plan, typed?: string) {
   });
 }
 
-// ── Execution ────────────────────────────────────────────────────────
-
-const norm = (s: string) => s.toLowerCase().replace(/[^\p{L}\p{N} ]/gu, '').trim();
-function best<T extends { title?: string; name?: string }>(items: T[], q?: string | null): T | undefined {
-  if (!q) return undefined;
-  const n = norm(q);
-  const label = (i: T) => norm(i.title ?? i.name ?? '');
-  return items.find((i) => label(i) === n)
-    ?? items.find((i) => label(i).startsWith(n) || n.startsWith(label(i)) && label(i).length > 2)
-    ?? items.find((i) => label(i).includes(n) || n.includes(label(i)) && label(i).length > 2);
-}
-
-function fmtWhen(iso: string | null, allDay: boolean, tz: string) {
-  if (!iso) return '';
-  const d = new Date(iso);
-  const today = localParts(new Date(), tz);
-  const l = localParts(d, tz);
-  const diff = Math.round((Date.UTC(l.y, l.m - 1, l.d) - Date.UTC(today.y, today.m - 1, today.d)) / 864e5);
-  const day = diff === 0 ? 'today' : diff === 1 ? 'tomorrow' : diff === -1 ? 'yesterday'
-    : d.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric', timeZone: tz });
-  if (allDay) return day;
-  return `${day} at ${d.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', timeZone: tz })}`;
-}
-
-async function ensureList(userId: string, ctx: Ctx, name?: string | null) {
-  if (!name) return ctx.lists[0]?.id ?? null;
-  const hit = best(ctx.lists, name);
-  if (hit) return hit.id;
-  const { data } = await ctx.sb.from('reminder_lists').insert({ user_id: userId, name: name.slice(0, 60), sort: ctx.lists.length }).select('id,name').single();
-  if (data) ctx.lists.push(data);
-  return data?.id ?? null;
-}
-
-async function ensureFolder(userId: string, ctx: Ctx, name?: string | null) {
-  if (!name) return ctx.folders[0]?.id ?? null;
-  const hit = best(ctx.folders, name);
-  if (hit) return hit.id;
-  const { data } = await ctx.sb.from('folders').insert({ user_id: userId, name: name.slice(0, 60), sort: ctx.folders.length }).select('id,name').single();
-  if (data) ctx.folders.push(data);
-  return data?.id ?? null;
-}
-
-async function findReminder(userId: string, ctx: Ctx, q?: string | null) {
-  const hit = best(ctx.reminders, q);
-  if (hit) return hit;
-  if (!q) return undefined;
-  const { data } = await ctx.sb.from('reminders').select('id,title,due_at').eq('user_id', userId).is('completed_at', null).ilike('title', likeOf(q)).limit(1);
-  return data?.[0];
-}
-
-export async function execute(userId: string, ctx: Ctx, actions: Action[], source: 'app' | 'voice') {
-  const sb = ctx.sb;
-  const lines: string[] = [];
-  const created: { kind: 'note' | 'reminder' | 'date'; id: string }[] = [];
-
-  for (const a of actions) {
-    switch (a.type) {
-      case 'create_reminder': {
-        if (!a.title) break;
-        const due = a.due_local ? localIsoToUtc(a.due_local, ctx.tz) : null;
-        const repeat: Repeat | null = a.repeat_freq ? { freq: a.repeat_freq, interval: a.repeat_interval ?? 1, ...(a.repeat_days?.length ? { days: a.repeat_days } : {}) } : null;
-        const { data, error } = await sb.from('reminders').insert({
-          user_id: userId, title: a.title.slice(0, 300), notes: a.body ?? null,
-          due_at: due?.toISOString() ?? null, all_day: !!a.all_day && !!due, repeat,
-          early_minutes: a.early_minutes ?? 0, priority: a.priority ?? 0, flagged: !!a.flagged,
-          list_id: await ensureList(userId, ctx, a.list_name), source,
-        }).select('id,title,due_at').single();
-        if (error) throw error;
-        ctx.reminders.push(data);
-        created.push({ kind: 'reminder', id: data.id });
-        lines.push(`Done. *${a.title}*${due ? `, ${fmtWhen(due.toISOString(), !!a.all_day, ctx.tz)}` : ''}${repeat ? `, ${describeRepeat(repeat).toLowerCase()}` : ''}.`);
-        break;
-      }
-      case 'complete_reminder': {
-        const r = await findReminder(userId, ctx, a.target ?? a.title);
-        if (!r) { lines.push(`Couldn't find a reminder called "${a.target ?? a.title}". Which one did you mean?`); break; }
-        const { data: full } = await sb.from('reminders').select('*').eq('id', r.id).single();
-        if (full?.repeat && full.due_at) {
-          const next = nextDue(full.due_at, full.repeat, ctx.tz);
-          if (next) {
-            await sb.from('reminders').update({ due_at: next.toISOString(), notified_at: null, early_notified_at: null }).eq('id', r.id);
-            lines.push(`Done. Ticked off *${r.title}*. Next one ${fmtWhen(next.toISOString(), full.all_day, ctx.tz)}.`);
-            break;
-          }
-        }
-        await sb.from('reminders').update({ completed_at: new Date().toISOString() }).eq('id', r.id);
-        lines.push(`Done. Ticked off *${r.title}*.`);
-        break;
-      }
-      case 'delete_reminder': {
-        const r = await findReminder(userId, ctx, a.target ?? a.title);
-        if (!r) { lines.push(`Couldn't find a reminder called "${a.target ?? a.title}".`); break; }
-        await sb.from('reminders').delete().eq('id', r.id).eq('user_id', userId);
-        lines.push(`Deleted *${r.title}*.`);
-        break;
-      }
-      case 'reschedule_reminder': {
-        const r = await findReminder(userId, ctx, a.target ?? a.title);
-        const due = a.due_local ? localIsoToUtc(a.due_local, ctx.tz) : null;
-        if (!r || !due) { lines.push(r ? `When should I move *${r.title}* to?` : `Couldn't find a reminder called "${a.target ?? a.title}".`); break; }
-        await sb.from('reminders').update({ due_at: due.toISOString(), all_day: !!a.all_day, notified_at: null, early_notified_at: null }).eq('id', r.id);
-        lines.push(`Done. *${r.title}* moved to ${fmtWhen(due.toISOString(), !!a.all_day, ctx.tz)}.`);
-        break;
-      }
-      case 'query_reminders': lines.push(await listReminders(userId, ctx, a.range ?? 'today', a.list_name)); break;
-      case 'create_note': {
-        const nodes = textToNodes(a.body ?? '');
-        let doc: Doc = { type: 'doc', content: [] };
-        if (a.title) doc.content!.push({ type: 'heading', attrs: { level: 1 }, content: [{ type: 'text', text: a.title }] });
-        doc = appendNodes(doc, nodes);
-        if (a.checklist_items?.length) doc = appendChecklistItems(doc, a.checklist_items);
-        const plain = docToPlain(doc);
-        const { data, error } = await sb.from('notes').insert({
-          user_id: userId, title: a.title || titleFrom(plain) || 'Note', content: doc, plain,
-          labels: hashtags(plain), preview: notePreview(doc), folder_id: await ensureFolder(userId, ctx, a.folder_name),
-        }).select('id,title').single();
-        if (error) throw error;
-        ctx.notes.unshift(data);
-        created.push({ kind: 'note', id: data.id });
-        lines.push(`Saved to *Board* as "${data.title}".`);
-        break;
-      }
-      case 'append_note': {
-        const hit = best(ctx.notes, a.target);
-        if (!hit) {
-          // No match: start the note the user meant.
-          actions.push({ ...a, type: 'create_note', title: a.target ?? a.title });
-          continue;
-        }
-        const { data: note } = await sb.from('notes').select('content,locked').eq('id', hit.id).single();
-        if (note?.locked) { lines.push(`"${hit.title}" is locked. Unlock it in Pinboard to add to it.`); break; }
-        let doc = note?.content as Doc | null;
-        if (a.checklist_items?.length) doc = appendChecklistItems(doc, a.checklist_items);
-        if (a.body) doc = appendNodes(doc, textToNodes(a.body));
-        const plain = docToPlain(doc);
-        await sb.from('notes').update({ content: doc, plain, labels: hashtags(plain), preview: notePreview(doc) }).eq('id', hit.id);
-        created.push({ kind: 'note', id: hit.id });
-        const what = a.checklist_items?.length ? a.checklist_items.join(', ') : 'that';
-        lines.push(`Added *${what}* to "${hit.title}".`);
-        break;
-      }
-      case 'search_notes': {
-        const q = (a.target ?? a.title ?? '').trim();
-        if (!q) { lines.push('What should I look for?'); break; }
-        lines.push(await findAnything(ctx, q));
-        break;
-      }
-      case 'add_date': {
-        if (!a.title || !a.date) { lines.push("Couldn't read the date. Which day is it?"); break; }
-        const { data, error } = await sb.from('dates').insert({
-          user_id: userId, title: a.title, type: a.date_type ?? 'other', date: a.date,
-          know_year: a.know_year ?? !a.date.startsWith('2000-'), yearly: true, notes: a.body ?? null,
-        }).select('id').single();
-        if (error) throw error;
-        created.push({ kind: 'date', id: data.id });
-        lines.push(`Saved *${a.title}* to Dates, every year.`);
-        break;
-      }
-      case 'upcoming_dates': lines.push(await upcomingDates(userId, ctx)); break;
-      case 'none': break;
-    }
-  }
-  return { lines, created };
-}
-
-async function listReminders(userId: string, ctx: Ctx, range: NonNullable<Action['range']>, listName?: string | null) {
-  const now = new Date();
-  const t = localParts(now, ctx.tz);
-  const dayStart = (offset: number) => zonedToUtc(t.y, t.m, t.d + offset, 0, 0, ctx.tz);
-  let q = ctx.sb.from('reminders').select('title,due_at,all_day').eq('user_id', userId).is('completed_at', null).is('parent_id', null);
-  const label: Record<string, string> = { today: 'Today', tomorrow: 'Tomorrow', week: 'Next 7 days', overdue: 'Overdue', upcoming: 'Coming up', all: 'All open reminders' };
-  if (range === 'today') q = q.lt('due_at', dayStart(1).toISOString());
-  if (range === 'tomorrow') q = q.gte('due_at', dayStart(1).toISOString()).lt('due_at', dayStart(2).toISOString());
-  if (range === 'week') q = q.lt('due_at', dayStart(7).toISOString());
-  if (range === 'overdue') q = q.lt('due_at', now.toISOString());
-  if (range === 'upcoming') q = q.gte('due_at', now.toISOString());
-  if (listName) { const l = best(ctx.lists, listName); if (l) q = q.eq('list_id', l.id); }
-  const { data } = await q.order('due_at', { ascending: true, nullsFirst: false }).limit(25);
-  if (!data?.length) return `${label[range]}: nothing. You're clear.`;
-  return `${label[range]}:\n${data.map((r) => `• ${r.title}${r.due_at ? ` (${fmtWhen(r.due_at, r.all_day, ctx.tz)})` : ''}`).join('\n')}`;
-}
-
-async function upcomingDates(userId: string, ctx: Ctx) {
-  const { data } = await ctx.sb.from('dates').select('*').eq('user_id', userId);
-  const st = resolveDates(ctx.profile?.settings);
-  const today = localParts(new Date(), ctx.tz);
-  const items = allDayItems((data ?? []) as KeepDate[], st)
-    .map((i) => ({ i, o: nextOccurrence(i, today) }))
-    .filter((x) => x.o)
-    .sort((a, b) => daysBetween(today, a.o!) - daysBetween(today, b.o!))
-    .slice(0, 6);
-  if (!items.length) return 'No special days coming up.';
-  return `Coming up:\n${items.map(({ i, o }) => `• ${i.title}: ${whenLabel(daysBetween(today, o!))} (${ymdOf(o!)})`).join('\n')}`;
-}
-
 const READ_ONLY = new Set<Action['type']>(['query_reminders', 'search_notes', 'upcoming_dates']);
 const MUTATING = new Set<Action['type']>(['create_reminder', 'complete_reminder', 'delete_reminder', 'reschedule_reminder', 'create_note', 'append_note', 'add_date']);
 
 /** Keeps only known fields with sane sizes; actions sent back by the app are user input. */
-export function cleanActions(input: unknown): Action[] {
+export function cleanActions(input: unknown, reads = false): Action[] {
   if (!Array.isArray(input)) return [];
   const str = (v: unknown, n: number) => (typeof v === 'string' ? v.slice(0, n) : null);
-  return input.slice(0, 10).filter((a) => a && MUTATING.has(a.type)).map((a) => ({
+  return input.slice(0, 10).filter((a) => a && (MUTATING.has(a.type) || reads && READ_ONLY.has(a.type))).map((a) => ({
     type: a.type,
     title: str(a.title, 300), body: str(a.body, 10000), target: str(a.target, 300),
     checklist_items: Array.isArray(a.checklist_items) ? a.checklist_items.slice(0, 50).map((x: unknown) => String(x).slice(0, 300)) : null,
@@ -363,75 +132,11 @@ export function cleanActions(input: unknown): Action[] {
     priority: [0, 1, 2, 3].includes(a.priority) ? a.priority : null,
     flagged: typeof a.flagged === 'boolean' ? a.flagged : null,
     list_name: str(a.list_name, 60), folder_name: str(a.folder_name, 60),
+    range: ['today', 'tomorrow', 'week', 'overdue', 'upcoming', 'all'].includes(a.range) ? a.range : null,
     date: typeof a.date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(a.date) ? a.date : null,
     date_type: ['birthday', 'anniversary', 'milestone', 'other'].includes(a.date_type) ? a.date_type : null,
     know_year: typeof a.know_year === 'boolean' ? a.know_year : null,
   }));
-}
-
-const likeOf = (q: string) => `%${q.replace(/[\\%_,()"]/g, (c) => `\\${c}`)}%`;
-
-/** Search by meaning across notes, reminders and dates; falls back to plain text match. */
-export async function findAnything(ctx: Ctx, q: string) {
-  let hits: Hit[] = [];
-  try { hits = await semanticSearch(ctx.sb, q, { count: 6 }); } catch (e) { console.error('semantic search', (e as Error).message); }
-  const rows = await describeHits(ctx.sb, hits);
-  if (!rows.length) {
-    const { data } = await ctx.sb.from('notes').select('id,title,plain').is('trashed_at', null).eq('locked', false).ilike('plain', likeOf(q)).limit(5);
-    for (const n of data ?? []) rows.push({ kind: 'note', id: n.id, title: n.title || 'Untitled', detail: n.plain.replace(/\s+/g, ' ').slice(0, 90), score: 0 });
-  }
-  if (!rows.length) return `Nothing found for "${q}".`;
-  const label = { note: 'Note', reminder: 'Reminder', date: 'Date' } as const;
-  return `Found for "${q}":\n${rows.map((r) => `• ${label[r.kind]}: *${r.title}*${r.detail ? ` · ${r.detail}` : ''}`).join('\n')}`;
-}
-
-export type Row = { kind: Hit['kind']; id: string; title: string; detail: string; score: number };
-
-/** Turns search hits into titles and short details, in hit order. */
-export async function describeHits(sb: SupabaseClient, hits: Hit[]): Promise<Row[]> {
-  const ids = (k: Hit['kind']) => hits.filter((h) => h.kind === k).map((h) => h.id);
-  const none = <T,>() => Promise.resolve({ data: [] as T[] });
-  const [n, r, d] = await Promise.all([
-    ids('note').length ? sb.from('notes').select('id,title,plain').in('id', ids('note')) : none<{ id: string; title: string; plain: string }>(),
-    ids('reminder').length ? sb.from('reminders').select('id,title,due_at,completed_at').in('id', ids('reminder')) : none<{ id: string; title: string; due_at: string | null; completed_at: string | null }>(),
-    ids('date').length ? sb.from('dates').select('id,title,date').in('id', ids('date')) : none<{ id: string; title: string; date: string }>(),
-  ]);
-  const out: Row[] = [];
-  for (const h of hits) {
-    if (h.kind === 'note') { const x = n.data?.find((y) => y.id === h.id); if (x) out.push({ kind: 'note', id: x.id, title: x.title || 'Untitled', detail: x.plain.replace(/\s+/g, ' ').replace(x.title, '').trim().slice(0, 90), score: h.score }); }
-    if (h.kind === 'reminder') { const x = r.data?.find((y) => y.id === h.id); if (x) out.push({ kind: 'reminder', id: x.id, title: x.title, detail: x.completed_at ? 'Done' : x.due_at ? new Date(x.due_at).toLocaleDateString('en-US', { month: 'short', day: 'numeric' }) : '', score: h.score }); }
-    if (h.kind === 'date') { const x = d.data?.find((y) => y.id === h.id); if (x) out.push({ kind: 'date', id: x.id, title: x.title, detail: x.date.slice(5), score: h.score }); }
-  }
-  return out;
-}
-
-/** In-app Capture: understand, answer questions now, but return changes for the person to confirm. */
-export async function preview(sb: SupabaseClient, userId: string, input: { text?: string; audio?: { mime: string; data: string } }, tz?: string) {
-  const ctx = await loadContext(sb, userId, tz);
-  const p = await plan(ctx, input);
-  const actions = (p.actions ?? []).filter((a) => a && a.type && a.type !== 'none');
-  const reads = actions.filter((a) => READ_ONLY.has(a.type));
-  const writes = actions.filter((a) => MUTATING.has(a.type));
-  const answered = reads.length ? (await execute(userId, ctx, reads, 'app')).lines.join('\n') : '';
-  // Things already saved that mean the same, so the person can spot a duplicate before saving.
-  let related: Row[] = [];
-  const firstNew = writes.find((a) => a.type === 'create_reminder' || a.type === 'create_note');
-  if (firstNew?.title) {
-    try { related = (await describeHits(sb, await semanticSearch(sb, firstNew.title, { count: 3, minScore: 0.72 }))).slice(0, 3); } catch { /* optional */ }
-  }
-  return {
-    reply: answered || (!writes.length ? p.reply || 'What should I add?' : ''),
-    actions: writes,
-    related,
-    lists: ctx.lists.map((l) => l.name),
-    folders: ctx.folders.map((f) => f.name),
-  };
-}
-
-/** Saves the actions the person confirmed in the preview card. */
-export async function confirm(sb: SupabaseClient, userId: string, actions: Action[], source: 'app' | 'voice', tz?: string) {
-  const ctx = await loadContext(sb, userId, tz);
-  return execute(userId, ctx, actions, source);
 }
 
 /** Extracts readable text from an image or PDF (receipts, documents, whiteboards, handwriting). */
@@ -443,5 +148,3 @@ export async function readDocument(media: { mime: string; data: string }, hint?:
     schema: S.obj({ title: S.str(), text: S.str() }, ['title', 'text']),
   });
 }
-
-export { textToDoc };
