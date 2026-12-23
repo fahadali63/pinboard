@@ -51,6 +51,8 @@ MongoDB holds everything for signed-in people. Collections and indexes are made 
 - `files`: details of photos, scans and recordings. The bytes are in Netlify Blobs, or in `chunks` when Blobs is not there.
 - `push`, `alerts`, `feeds`, `vectors`, `usage`, `counters`: browser alerts, what was sent, calendar links, search, and limits.
 
+The live database is a free Atlas cluster in Mumbai (AWS `ap-south-1`). The functions run in Ohio (`us-east-2`), so each query crosses the world. If sync ever feels slow, move one next to the other.
+
 ## Sign-in
 
 An email code or link, or Google. The Android and desktop apps can also finish in the browser: both sides show the same 4 digits, so people can tell the request is theirs. Without a database, sign-in is off and the app still works.

@@ -51,7 +51,7 @@ mongodb+srv://pinboard-app:<db_password>@pinboard.abcde.mongodb.net/?retryWrites
 ```
 
 3. Replace `<db_password>`, including the `<` and `>`, with the user's password. If you chose your own password and it has characters such as `@`, `/`, `:` or `#`, they must be [percent-encoded](https://www.mongodb.com/docs/atlas/troubleshoot-connection/#special-characters-in-connection-string-password).
-4. Save the result in Netlify as `MONGODB_URI`. Mark it as secret.
+4. Save the result in Netlify as `MONGODB_URI`. Tick **Contains secret values**. If Netlify refuses, choose the scopes **Builds**, **Functions** and **Runtime**, because a secret cannot be used for post processing.
 
 ### Make the session secret
 
