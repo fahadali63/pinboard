@@ -74,6 +74,7 @@ jobs:
         with:
           distribution: temurin
           java-version: '21'
+          cache: gradle
       - run: npm ci
       - run: npm run android
       - name: Build
@@ -88,7 +89,13 @@ jobs:
             name=Pinboard-Android-test.apk ANDROID_KEYSTORE_PASSWORD=$(openssl rand -hex 16)
             keytool -genkeypair -keystore "$ANDROID_KEYSTORE" -storetype PKCS12 -alias pinboard -keyalg RSA -keysize 2048 -validity 30 -dname CN=Test -storepass "$ANDROID_KEYSTORE_PASSWORD"
           fi
-          cd android && ./gradlew --no-daemon assembleRelease assembleDebug
+          cd android
+          # Download servers sometimes answer "too many requests", so try again before giving up.
+          for try in 1 2 3; do
+            ./gradlew --no-daemon assembleRelease assembleDebug && break
+            [ $try = 3 ] && exit 1
+            sleep $((try * 60))
+          done
           cd app/build/outputs/apk/release && mv app-release.apk "$name"
           "$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)/apksigner" verify --print-certs "$name"
       - uses: actions/upload-artifact@v4
