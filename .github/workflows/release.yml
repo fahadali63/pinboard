@@ -1,4 +1,5 @@
-# Push a tag such as v3.0.0 to build every app into a draft release.
+# Push a tag such as v3.0.0 (or v3.0.0-rc.1 to try it first) to build every app into a draft release.
+# Publishing a pre-release with a new tag on GitHub does the same.
 # Android is signed when these repository secrets exist: ANDROID_KEYSTORE_BASE64, ANDROID_KEYSTORE_PASSWORD.
 name: Release
 
@@ -21,7 +22,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          test "v$(node -p "require('./package.json').version")" = "$GITHUB_REF_NAME"
+          test "v$(node -p "require('./package.json').version")" = "${GITHUB_REF_NAME%%-*}"
           gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1 || gh release create "$GITHUB_REF_NAME" --draft --verify-tag --title "Pinboard ${GITHUB_REF_NAME#v}" --notes-file docs/release-notes.md
 
   desktop:
