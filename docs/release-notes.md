@@ -1,4 +1,4 @@
-A new look, a new home for your data, and proper apps for every device.
+Your day in one place, on the new Dashboard.
 
 | Your device | Download |
 | --- | --- |
@@ -13,6 +13,11 @@ A new look, a new home for your data, and proper apps for every device.
 - Mac: open it once, then go to **System Settings, Privacy & Security** and choose **Open Anyway**.
 - Android: allow your browser to install apps when it asks.
 - Linux AppImage: make the file executable first.
+
+**New in 3.1**
+
+- A Dashboard: what is due, coming up, open and done, with up next, today's schedule and your week. It works offline and without an account. On a phone, find it at the top of the Board. On a computer, it is in the side menu.
+- Whoever runs a Pinboard can also show their Google Calendar, Google Tasks and Gmail there. It is off until they set it up.
 
 **New in 3.0.1**
 
