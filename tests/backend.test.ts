@@ -94,15 +94,26 @@ test('email bodies that are not strings cannot reach the database as queries', {
 
 test('google tokens: signature, audience and nonce are checked', async () => {
   const { verifyGoogle } = await import('../server/functions/auth.ts');
+  const { sha256 } = await import('../server/lib/env.ts');
+  const hashed = await sha256('n');
   const { privateKey, publicKey } = generateKeyPairSync('rsa', { modulusLength: 2048 });
   const jwk = { ...publicKey.export({ format: 'jwk' }), kid: 'k' } as never;
   const b = (o: object) => Buffer.from(JSON.stringify(o)).toString('base64url');
-  const make = (c: object) => { const p = `${b({ alg: 'RS256', kid: 'k' })}.${b({ iss: 'https://accounts.google.com', aud: 'cid', sub: '1', email: 'g@x.com', email_verified: true, exp: Date.now() / 1000 + 60, nonce: 'n', ...c })}`; return `${p}.${createSign('RSA-SHA256').update(p).sign(privateKey).toString('base64url')}`; };
+  const make = (c: object) => { const p = `${b({ alg: 'RS256', kid: 'k' })}.${b({ iss: 'https://accounts.google.com', aud: 'cid', sub: '1', email: 'g@x.com', email_verified: true, exp: Date.now() / 1000 + 60, nonce: hashed, ...c })}`; return `${p}.${createSign('RSA-SHA256').update(p).sign(privateKey).toString('base64url')}`; };
   const keys = async () => [jwk];
   assert.equal((await verifyGoogle(make({}), 'n', 'cid', keys))?.email, 'g@x.com');
-  for (const bad of [{ aud: 'other' }, { nonce: 'x' }, { exp: 1 }, { email_verified: false }, { iss: 'evil' }]) assert.equal(await verifyGoogle(make(bad), 'n', 'cid', keys), null);
+  for (const bad of [{ aud: 'other' }, { nonce: 'x' }, { nonce: 'n' }, { exp: 1 }, { email_verified: false }, { iss: 'evil' }]) assert.equal(await verifyGoogle(make(bad), 'n', 'cid', keys), null);
   const t = make({}).split('.');
-  assert.equal(await verifyGoogle(`${t[0]}.${b({ iss: 'https://accounts.google.com', aud: 'cid', email: 'owner@example.com', email_verified: true, exp: 9e9, nonce: 'n' })}.${t[2]}`, 'n', 'cid', keys), null);
+  assert.equal(await verifyGoogle(`${t[0]}.${b({ iss: 'https://accounts.google.com', aud: 'cid', email: 'owner@example.com', email_verified: true, exp: 9e9, nonce: hashed })}.${t[2]}`, 'n', 'cid', keys), null);
+  // The whole way through, as the app does it.
+  const real = globalThis.fetch;
+  globalThis.fetch = (async () => Response.json({ keys: [jwk] })) as typeof fetch;
+  try {
+    const r = await call('auth', '/api/auth/google', { credential: make({ email: 'owner@example.com', name: 'Owner' }), nonce: 'n' });
+    assert.equal(r.status, 200);
+    assert.equal((await call('me', '/api/me', undefined, r.data.token)).status, 200);
+    assert.equal((await call('auth', '/api/auth/google', { credential: make({}), nonce: 'other' })).status, 401);
+  } finally { globalThis.fetch = real; }
 });
 
 test('sync merges edits by field, keeps people apart and never revives deleted rows', { skip }, async () => {

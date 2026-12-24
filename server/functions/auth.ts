@@ -11,7 +11,7 @@ import { mailReady, sendSignIn } from '../lib/mail.ts';
 
 const EMAIL = /^[^\s@<>"',;]{1,64}@[a-z0-9-]+(\.[a-z0-9-]+)*\.[a-z]{2,24}$/i;
 const googleId = () => optEnv('GOOGLE_CLIENT_ID') || optEnv('VITE_GOOGLE_CLIENT_ID');
-const ipOf = (req: Request) => req.headers.get('x-nf-client-connection-ip') ?? 'local';
+const ipOf = (req: Request) => req.headers.get('x-real-ip') ?? 'local';
 const tooMany = () => json({ error: 'Too many tries. Wait a few minutes and try again.' }, 429);
 
 async function signedIn(email: string, extra: Partial<UserDoc> = {}) {
@@ -29,7 +29,7 @@ async function signedIn(email: string, extra: Partial<UserDoc> = {}) {
 type Jwk = { kid: string; kty: string; n: string; e: string };
 let keys: { at: number; list: Jwk[] } | null = null;
 
-/** Checks a Google ID token: signature, audience, issuer, expiry and the nonce this device made. */
+/** Checks a Google ID token: signature, audience, issuer, expiry, and that it answers the nonce this device made. Google only ever sees the nonce's hash. */
 export async function verifyGoogle(jwt: string, nonce: string, aud: string, fetchKeys = async (): Promise<Jwk[]> => (await (await fetch('https://www.googleapis.com/oauth2/v3/certs')).json()).keys) {
   const [h, p, s] = jwt.split('.');
   if (!h || !p || !s) return null;
@@ -41,7 +41,7 @@ export async function verifyGoogle(jwt: string, nonce: string, aud: string, fetc
   const ok = createVerify('RSA-SHA256').update(`${h}.${p}`).verify(createPublicKey({ key: jwk, format: 'jwk' }), Buffer.from(s, 'base64url'));
   const c = JSON.parse(Buffer.from(p, 'base64url').toString());
   if (!ok || c.aud !== aud || !['accounts.google.com', 'https://accounts.google.com'].includes(c.iss) || !(c.exp > Date.now() / 1000)) return null;
-  if (!nonce || c.nonce !== nonce || !c.email || c.email_verified !== true) return null;
+  if (!nonce || c.nonce !== await sha256(nonce) || !c.email || c.email_verified !== true) return null;
   return { email: String(c.email), name: c.name ? String(c.name).slice(0, 80) : null, sub: String(c.sub) };
 }
 
