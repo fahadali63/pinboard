@@ -2,6 +2,7 @@
 // DELETE /api/me  deletes the account and everything in it
 import { db } from '../lib/db.ts';
 import { handler, json, requireUser, signSession } from '../lib/env.ts';
+import { disconnect } from './google.ts';
 import { quotaBytes, removeFiles, usageOf } from '../lib/files.ts';
 
 export default handler(async (req) => {
@@ -10,6 +11,7 @@ export default handler(async (req) => {
   const d = await db();
   if (req.method === 'DELETE') {
     const files = await d.files.find({ user: user.id }, { projection: { id: 1 } }).toArray();
+    await disconnect(user.id);
     await removeFiles(user.id, files.map((f) => f.id));
     await Promise.all([d.rows, d.push, d.vectors, d.feeds, d.usage, d.alerts, d.chunks].map((c) => (c as typeof d.rows).deleteMany({ user: user.id })));
     await d.users.deleteOne({ _id: user.id });

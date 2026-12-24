@@ -9,7 +9,7 @@ import { Logo, Mark, Sticker } from './art';
 import { AddBar, addFolder, Board, mainMenu } from './Board';
 import { newList, Reminders } from './Reminders';
 import { Dates } from './Dates';
-import { Dashboard } from './Dashboard';
+import { Dashboard, GoogleBack } from './Dashboard';
 import { Capture, Search } from './Capture';
 import { About, Control, Help, PAGES, Privacy, Settings } from './Settings';
 import { Approve, LinkSignIn, SignIn, StartWithout, Tour, TurnOn, Welcome } from './Gate';
@@ -88,6 +88,7 @@ function Main({ page }: { page: string }) {
   switch (page) {
     case 'note': return null;
     case 'reminders': return <Reminders />;
+    case 'google': return <GoogleBack />;
     case 'dashboard': return <Dashboard />;
     case 'dates': return <Dates />;
     case 'settings': return <Settings />;

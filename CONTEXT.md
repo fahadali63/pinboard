@@ -51,7 +51,10 @@ What is due, coming up, open and done, with up next, today's schedule and the we
 - Days are the device's calendar days, and weeks start on Monday. Subtasks are not counted.
 - A repeating reminder that is ticked moves on and leaves a finished copy, and the copy is what counts as done. Hourly ones leave no copy, so they are not counted. "Clear" in Done also removes them from the week.
 - Adding a to-do there opens Capture, so rule 2 still holds.
-- Connected calendars show in Schedule only.
+- Connected calendars show in Schedule and on the Dashboard.
+- Google Calendar, Google Tasks and Gmail are optional, and need an account and a connection. `server/functions/google.ts` reads them on request and stores only the sign-in, encrypted. The app keeps the answer in memory. They are not part of the counts.
+- Google is offered only to the owner and `ALLOWED_EMAILS`, because Google has not reviewed the app. For Gmail we ask for `gmail.metadata`, which cannot open the text of an email and cannot search, so mail is picked by label.
+- Google sends the browser back to the server, which passes it to the app. Only the signed-in person who started can finish.
 
 ## Data
 
@@ -60,6 +63,7 @@ MongoDB holds everything for signed-in people. Collections and indexes are made 
 - `rows` has every note, reminder, date, folder and list, one document each, with the owner and a revision number. `/api/sync` sends changes and returns what is newer.
 - `users`, `logins`, `devices`: accounts, waiting sign-in codes, and sign-ins from the apps.
 - `files`: details of photos, scans and recordings. The bytes are in `chunks`. A free Atlas cluster holds 512 MB in all.
+- `google`, `states`: Google sign-ins, encrypted, and connections waiting to finish.
 - `push`, `alerts`, `feeds`, `vectors`, `usage`, `counters`: browser alerts, what was sent, calendar links, search, and limits.
 
 The live database is a free Atlas cluster in Mumbai (AWS `ap-south-1`). The server runs next to it, in Vercel's `bom1`.
@@ -107,5 +111,6 @@ An email code or link, or Google. The Android and desktop apps can also finish i
 ## Still open
 
 - Gemini, real email and Google sign-in need live keys to be tried end to end.
-- Left out of the Dashboard, for the owner to decide: Google Calendar, Google Tasks and Gmail (they need a Google client secret, stored sign-in tokens and sensitive permissions), a people list and a time tracker.
+- Google on the Dashboard needs `GOOGLE_CLIENT_SECRET`, and has not been tried with a real Google account yet.
+- Left out of the Dashboard, for the owner to decide: a people list and a time tracker.
 - There is no iPhone app. The web app can be added to the Home Screen.

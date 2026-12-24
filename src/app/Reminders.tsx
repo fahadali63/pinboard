@@ -146,6 +146,7 @@ function Done({ wide }: { wide: boolean }) {
 export type Ev = { key: string; at: Date | null; title: string; sub: string; color: string; done?: boolean; run?: () => void };
 
 export const dateEvs = (days: Coming[], d: Date) => days.filter((x) => dayDiff(ymdDate(x.occ), d) === 0).map((x): Ev => ({ key: x.item.id, at: null, title: x.item.title, sub: 'Dates', color: 'var(--list-lilac)', run: () => go(x.item.kind === 'mine' ? `dates/day/${x.item.id}` : 'dates') }));
+export const calendarEvs = (events: CalEvent[], d: Date) => events.filter((e: CalEvent) => (e.allDay ? toDateInput(d) >= e.start.slice(0, 10) && toDateInput(d) < (e.end.slice(0, 10) > e.start.slice(0, 10) ? e.end.slice(0, 10) : `${e.start.slice(0, 10)}z`) : dayDiff(new Date(e.start), d) === 0)).map((e, i): Ev => ({ key: `c${i}`, at: e.allDay ? null : new Date(e.start), title: e.title, sub: [e.allDay ? '' : `${timeOf(new Date(e.start))} to ${timeOf(new Date(e.end))}`, e.calendar, e.location].filter(Boolean).join(' · '), color: listColor(e.color ?? 'blue') }));
 export const reminderEvs = (reminders: Reminder[], lists: ReminderList[], d: Date) => onDay(reminders, d, tzNow()).map(({ r, at: a }): Ev => ({ key: r.id, at: r.all_day ? null : a, title: r.title, sub: [r.all_day ? 'All day' : timeOf(a), lists.find((l) => l.id === r.list_id)?.name].filter(Boolean).join(' · '), color: listColor(lists.find((l) => l.id === r.list_id)?.color), done: !!r.completed_at, run: () => openRem(r.id) }));
 
 /** One day from morning to night, with a line at the current time when it is today. */
@@ -170,15 +171,14 @@ function Schedule({ wide }: { wide: boolean }) {
   const [day, setDay] = useState(() => startOfDay());
   const monday = useMemo(() => { const d = new Date(day); d.setDate(d.getDate() - ((d.getDay() + 6) % 7)); return d; }, [day]);
   const add = (d: Date, n: number) => new Date(d.getFullYear(), d.getMonth(), d.getDate() + n);
-  const calOn = (d: Date) => cal.events.filter((e: CalEvent) => (e.allDay ? toDateInput(d) >= e.start.slice(0, 10) && toDateInput(d) < (e.end.slice(0, 10) > e.start.slice(0, 10) ? e.end.slice(0, 10) : `${e.start.slice(0, 10)}z`) : dayDiff(new Date(e.start), d) === 0));
   const list = (d: Date): Ev[] => [
     ...dateEvs(days, d),
-    ...calOn(d).map((e, i): Ev => ({ key: `c${i}`, at: e.allDay ? null : new Date(e.start), title: e.title, sub: [e.allDay ? '' : `${timeOf(new Date(e.start))} to ${timeOf(new Date(e.end))}`, e.calendar, e.location].filter(Boolean).join(' · '), color: listColor(e.color ?? 'blue') })),
+    ...calendarEvs(cal.events, d),
     ...reminderEvs(reminders, lists, d),
   ];
   const evs = list(day);
   const today = dayDiff(day) === 0;
-  const has = (d: Date) => onDay(reminders, d, tzNow()).some((x) => !x.r.completed_at) || calOn(d).length > 0 || days.some((x) => dayDiff(ymdDate(x.occ), d) === 0);
+  const has = (d: Date) => onDay(reminders, d, tzNow()).some((x) => !x.r.completed_at) || calendarEvs(cal.events, d).length > 0 || days.some((x) => dayDiff(ymdDate(x.occ), d) === 0);
   const strip = <div className="strip" role="group" aria-label="Day">{Array.from({ length: 7 }, (_, i) => add(monday, i)).map((d) => <button key={+d} className={has(d) ? 'has' : ''} aria-pressed={dayDiff(d, day) === 0} aria-label={d.toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long' })} onClick={() => setDay(d)}>{d.toLocaleDateString(undefined, { weekday: 'narrow' })}<b>{d.getDate()}</b><i /></button>)}</div>;
   const line = <>
     <Timeline evs={evs} today={today} />

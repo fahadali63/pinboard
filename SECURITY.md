@@ -8,6 +8,7 @@
 - **Email codes** expire, work once, and are limited in how often they can be asked for or tried.
 - **Private notes** are encrypted on your device with AES-GCM. The key comes from your notes password through 250,000 rounds of PBKDF2. The server only ever holds encrypted text, and a forgotten password cannot be recovered.
 - **Calendar links** contain a long random address. Anyone with the link can read that feed, and you can replace it at any time.
+- **Google Calendar, Tasks and Gmail** are read only after you connect them. Pinboard asks for read-only events, your tasks, and the sender, subject and date of email, never its text. The Google sign-in is kept encrypted (AES-256-GCM, tied to your account). What is read is passed on and not stored, and never sent to Gemini. Disconnecting, or deleting your account, also ends it at Google.
 - **Smart features** send the text, picture or recording you chose to Google Gemini, only when you are signed in. Private notes are never sent. Each person has a daily limit.
 - **Done and Snooze** buttons on web alerts carry a signature that expires.
 
@@ -21,7 +22,7 @@
 
 - Set `OWNER_EMAIL`, and `ALLOWED_EMAILS` if it is not for everyone.
 - Never commit `.env` or an Android keystore. Git ignores both.
-- Changing `SESSION_SECRET` signs everyone out, and cancels waiting sign-in codes and alert buttons.
+- Changing `SESSION_SECRET` signs everyone out, disconnects Google, and cancels waiting sign-in codes and alert buttons.
 
 ## Reporting a problem
 

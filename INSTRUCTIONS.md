@@ -85,7 +85,7 @@ Then set `MONGODB_URI=mongodb://127.0.0.1:27017` in `.env`.
 
 **Email codes.** With Gmail, turn on 2-step verification, create an [app password](https://myaccount.google.com/apppasswords), and set `SMTP_USER` to your address and `SMTP_PASS` to the app password. For another mail service, also set `SMTP_HOST`, `SMTP_PORT` and `MAIL_FROM`.
 
-**Google.** In [Google Cloud](https://console.cloud.google.com/apis/credentials), create an OAuth client of type **Web application** and add your site's address under **Authorised JavaScript origins**. Leave **Authorised redirect URIs** empty. Set `GOOGLE_CLIENT_ID`. No client secret is needed.
+**Google.** In [Google Cloud](https://console.cloud.google.com/apis/credentials), create an OAuth client of type **Web application** and add your site's address under **Authorised JavaScript origins**. Set `GOOGLE_CLIENT_ID`. Sign-in needs no redirect address and no client secret.
 
 The Android and desktop apps can use either one. For Google, they open your browser to finish.
 
@@ -94,6 +94,7 @@ The Android and desktop apps can use either one. For Google, they open your brow
 | Variable | Turns on |
 | :-- | :-- |
 | `GEMINI_API_KEY` | Smarter Capture, reading scans and handwriting, search by meaning. From [aistudio.google.com](https://aistudio.google.com). |
+| `GOOGLE_CLIENT_SECRET` | Google Calendar, Google Tasks and Gmail on the Dashboard. See [below](#google-on-the-dashboard). |
 | `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT` | Alerts in a closed browser, together with [step 4](#send-reminders-to-closed-browsers). Make the keys with the command below. The subject is `mailto:` and your address. |
 | `OWNER_EMAIL` | The Control center for you, under Settings. |
 | `ALLOWED_EMAILS` | Only these people can sign in. Without it, anyone can. |
@@ -105,6 +106,20 @@ The Android and desktop apps can use either one. For Google, they open your brow
 ```bash
 npx web-push generate-vapid-keys
 ```
+
+### Google on the Dashboard
+
+This uses the same Google client as sign-in. It is offered only to `OWNER_EMAIL` and the people in `ALLOWED_EMAILS`, because Google has not reviewed the app.
+
+In [Google Cloud](https://console.cloud.google.com), in the project that has your client:
+
+1. **APIs & Services, Library:** turn on **Google Calendar API**, **Google Tasks API** and **Gmail API**.
+2. **Google Auth Platform, Data access:** add the scopes `calendar.events.readonly`, `tasks` and `gmail.metadata`.
+3. **Google Auth Platform, Audience:** if it says **Testing**, add your address under **Test users**. While it stays in Testing, Google ends the connection after 7 days and you connect again.
+4. **Clients, your web client:** under **Authorised redirect URIs**, add `https://your-site/api/google/callback`. Add a client secret and copy it.
+5. In Vercel, save it as `GOOGLE_CLIENT_SECRET`. Check that `OWNER_EMAIL` is the address you sign in to Pinboard with. Deploy again.
+
+Then open the Dashboard and choose **Connect Google**. Google warns that it hasn't checked the app. That is expected for your own app: choose **Advanced**, then continue.
 
 ## 4. Deploy
 

@@ -30,6 +30,9 @@ type Db = {
   feeds: Collection<{ _id: string; user: string }>;
   logins: Collection<{ _id: string; code: string; link: string; tries: number; until: Date }>;
   devices: Collection<{ _id: string; user: string | null; until: Date }>;
+  /** One per person: their Google sign-in, encrypted. */
+  google: Collection<{ _id: string; token: string; email: string; parts: import('../../shared/google.ts').GooglePart[]; at: Date }>;
+  states: Collection<{ _id: string; user: string; until: Date }>;
   counters: Collection<{ _id: string; n: number; until: Date }>;
   usage: Collection<{ _id: string; user: string; day: string; kind: string; n: number; at: Date }>;
   alerts: Collection<{ _id: string; user: string; title: string; ok: boolean; at: Date }>;
@@ -52,6 +55,7 @@ async function connect(): Promise<Db> {
     users: d.collection('users'), rows: d.collection('rows'), files: d.collection('files'), chunks: d.collection('chunks'),
     push: d.collection('push'), vectors: d.collection('vectors'), feeds: d.collection('feeds'), logins: d.collection('logins'),
     devices: d.collection('devices'), counters: d.collection('counters'), usage: d.collection('usage'), alerts: d.collection('alerts'),
+    google: d.collection('google'), states: d.collection('states'),
   };
   // Creating an index that exists is a no-op, so there is no schema step to run by hand.
   const ttl = { expireAfterSeconds: 0 };
@@ -68,6 +72,7 @@ async function connect(): Promise<Db> {
     out.logins.createIndex({ until: 1 }, ttl),
     out.logins.createIndex({ link: 1 }),
     out.devices.createIndex({ until: 1 }, ttl),
+    out.states.createIndex({ until: 1 }, ttl),
     out.counters.createIndex({ until: 1 }, ttl),
     out.usage.createIndex({ at: 1 }, { expireAfterSeconds: 7 * 86400 }),
     out.alerts.createIndex({ user: 1, at: -1 }),

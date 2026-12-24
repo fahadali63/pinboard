@@ -1,12 +1,15 @@
 import { useEffect, useRef, useState } from 'react';
-import { go, openCapture, state, tzNow, useStore } from '../lib/store';
+import type { GoogleData } from '../../shared/google';
+import { go, openCapture, state, toast, tzNow, useStore } from '../lib/store';
 import { listNames } from '../lib/actions';
-import { longDay, plural } from '../lib/format';
+import { useCalendarEvents } from '../lib/calendar';
+import { connectGoogle, finishGoogle, tickTask, useGoogle } from '../lib/google';
+import { longDay, noteStamp, plural, relDay, toDateInput } from '../lib/format';
 import { asTodo } from '../lib/today';
-import { Icon, Link, Ring, useWide } from './ui';
+import { Check, Icon, Link, Ring, useWide } from './ui';
 import { Sticker } from './art';
 import { BoardTabs, TopBar } from './Board';
-import { dateEvs, Item, reminderEvs, Timeline } from './Reminders';
+import { calendarEvs, dateEvs, Item, reminderEvs, Timeline } from './Reminders';
 import { useDays, useToday } from './data';
 
 type Today = ReturnType<typeof useToday>;
@@ -18,18 +21,19 @@ export function Dashboard() {
   const reminders = useStore((s) => s.reminders);
   const lists = useStore((s) => s.lists);
   const loading = useStore((s) => s.firstSync);
+  const g = useGoogle();
   const now = new Date();
-  const evs = [...dateEvs(useDays(), now), ...reminderEvs(reminders, lists, now)];
-  const fresh = !reminders.length && !evs.length;
+  const evs = [...dateEvs(useDays(), now), ...calendarEvs(useCalendarEvents().events, now), ...reminderEvs(reminders, lists, now)];
+  const fresh = !reminders.length && !evs.length && !g?.tasks.length && !g?.mail.length;
   return (
     <div className="in">
       {wide ? <div className="phead"><div><h1 className="h-xl">Dashboard</h1><p>{longDay()}</p></div></div> : <><TopBar title="Dashboard" /><BoardTabs on="dashboard" /></>}
       {fresh && loading ? <div className="two" role="status" aria-label="Loading">{[0, 1, 2, 3].map((i) => <div key={i} className="sk" style={{ height: 108, borderRadius: 24 }} />)}</div>
-        : fresh ? <Fresh /> : <>
+        : fresh ? <><Fresh />{g?.ready && !g.connected && <Connect g={g} />}</> : <>
           <Stats t={t} />
           <div className="dash2">
-            <div className="col gap24"><UpNext t={t} /><section className="col gap8"><Head title="Today's schedule" to="reminders/schedule" link="Open Schedule" />{evs.length ? <Timeline evs={evs} today /> : <p className="card muted">No reminders or dates today.</p>}</section></div>
-            <div className="col gap16"><Progress t={t} /><Week t={t} /></div>
+            <div className="col gap24"><UpNext t={t} />{g?.parts.includes('tasks') && <Tasks g={g} />}<section className="col gap8"><Head title="Today's schedule" to="reminders/schedule" link="Open Schedule" />{evs.length ? <Timeline evs={evs} today /> : <p className="card muted">Nothing on today.</p>}{g?.failed.includes('calendar') && <p className="hint" role="status">Google Calendar couldn't load. It tries again in a few minutes.</p>}</section></div>
+            <div className="col gap16"><Progress t={t} /><Week t={t} />{g?.parts.includes('mail') && <Mail g={g} />}{g?.ready && !g.connected && <Connect g={g} />}</div>
           </div>
         </>}
     </div>
@@ -107,6 +111,56 @@ function Week({ t }: { t: Today }) {
       </li>)}</ol>
     </section>
   );
+}
+
+// ── Google ──
+
+/** Google Tasks stay in Google: ticking one off here ticks it off there. They are not part of the counts above. */
+function Tasks({ g }: { g: GoogleData }) {
+  const [all, setAll] = useState(false);
+  const today = toDateInput(new Date());
+  const list = all ? g.tasks : g.tasks.slice(0, 5);
+  return (
+    <section className="col gap8">
+      <div className="sect" style={{ padding: '0 4px' }}><h2 className="h3">Google Tasks</h2>{g.tasks.length > 5 && <button className="chip sm" aria-expanded={all} onClick={() => setAll(!all)}>{all ? 'Show fewer' : `Show all ${g.tasks.length}`}</button>}</div>
+      {list.map((t) => { const late = !!t.due && t.due < today; return <div key={t.list + t.id} className={`rem ${late ? 'late' : ''}`}><Check on={false} late={late} toggle={() => void tickTask(t)} label={`Complete ${t.title}`} /><span className="t"><b>{t.title}</b><span className="m">{t.due && <span className="when">{relDay(new Date(`${t.due}T12:00`))}</span>}<span className="tag"><span className="ell">{t.listName}</span></span></span></span></div>; })}
+      {!list.length && <p className="card muted">{g.failed.includes('tasks') ? "Google Tasks couldn't load. It tries again in a few minutes." : 'No open tasks.'}</p>}
+    </section>
+  );
+}
+function Mail({ g }: { g: GoogleData }) {
+  return (
+    <section className="card big">
+      <h2 className="h3">Email to look at</h2><p className="small muted" style={{ marginTop: 4 }}>Starred, or important and unread.</p>
+      <div className="rows" style={{ marginTop: 6 }}>{g.mail.slice(0, 6).map((m) => <a key={m.id} className="item" href={`https://mail.google.com/mail/?authuser=${encodeURIComponent(g.email ?? '')}#all/${encodeURIComponent(m.thread)}`} target="_blank" rel="noopener noreferrer"><span className="tx"><b className="ell">{m.subject}</b><span className="ell">{m.from}</span></span><span className="val">{m.starred && <span className="sr">Starred, </span>}{noteStamp(m.at)}</span><span className="sr">Opens Gmail</span></a>)}</div>
+      {!g.mail.length && <p className="muted" style={{ marginTop: 12 }}>{g.failed.includes('mail') ? "Gmail couldn't load. It tries again in a few minutes." : 'Nothing waiting for you.'}</p>}
+    </section>
+  );
+}
+function Connect({ g }: { g: GoogleData }) {
+  return (
+    <section className="card big col gap12">
+      <div className="row"><span className="tile brand"><Icon name={g.ended ? 'circle-alert' : 'calendar'} size={18} /></span><h2 className="h3">{g.ended ? 'Connect Google again' : 'Add your Google'}</h2></div>
+      <p className="small muted">{g.ended ? 'Google ended the connection. This happens now and then.' : 'See your calendar, Google Tasks and email that needs you, right here. You choose which.'}</p>
+      <button className="btn line" onClick={() => void connectGoogle().catch((e: Error) => toast(e.message))}>{g.ended ? 'Connect again' : 'Connect Google'}</button>
+    </section>
+  );
+}
+
+/** Where Google sends the browser back to. */
+let finishing = '';
+export function GoogleBack() {
+  const q = useStore((s) => s.route.query);
+  useEffect(() => {
+    const code = q.get('code'), key = q.get('state');
+    if (code && code === finishing) return;
+    finishing = code ?? '';
+    go('dashboard', { replace: true }); // the code should not stay in the address
+    if (!code || !key) { toast(q.get('error') === 'access_denied' ? 'Google was not connected.' : 'That did not finish. Try connecting again.'); return; }
+    if (!state().session) { toast('Sign in to Pinboard first, then connect Google.'); return; }
+    void finishGoogle(code, key).then(() => toast('Google is connected.', undefined, 'check'), (e: Error) => toast(e.message));
+  }, []);
+  return null;
 }
 
 function Fresh() {

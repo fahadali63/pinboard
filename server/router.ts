@@ -7,6 +7,7 @@ import * as calendarFeed from './functions/calendar-feed.ts';
 import * as control from './functions/control.ts';
 import * as dispatch from './functions/dispatch.ts';
 import * as files from './functions/files.ts';
+import * as google from './functions/google.ts';
 import * as me from './functions/me.ts';
 import * as push from './functions/push.ts';
 import * as reminderAction from './functions/reminder-action.ts';
@@ -14,7 +15,7 @@ import * as search from './functions/search.ts';
 import * as sync from './functions/sync.ts';
 import * as vision from './functions/vision.ts';
 
-const routes = [assist, auth, calendarEvents, calendarFeed, control, dispatch, files, me, push, reminderAction, search, sync, vision]
+const routes = [assist, auth, calendarEvents, calendarFeed, control, dispatch, files, google, me, push, reminderAction, search, sync, vision]
   .flatMap((m) => m.paths.map((p) => ({ test: new RegExp(`^${p.replace(/:\w+/g, '[^/]+')}$`), run: m.default })));
 
 export async function route(req: Request): Promise<Response> {

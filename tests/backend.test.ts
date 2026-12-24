@@ -39,7 +39,7 @@ before(async () => {
   });
   await new Promise<void>((r) => smtp.listen(0, '127.0.0.1', r));
   process.env.SMTP_PORT = String((smtp.address() as { port: number }).port);
-  for (const n of ['auth', 'sync', 'files', 'me', 'push', 'calendar-feed', 'reminder-action', 'control', 'assist']) fn[n] = (await import(`../server/functions/${n}.ts`)).default;
+  for (const n of ['auth', 'sync', 'files', 'me', 'push', 'calendar-feed', 'reminder-action', 'control', 'assist', 'google']) fn[n] = (await import(`../server/functions/${n}.ts`)).default;
 });
 after(async () => {
   if (skip) return;
@@ -227,6 +227,45 @@ test('owner tools, push addresses, CORS and deleting the account', { skip }, asy
   assert.equal((await call('me', '/api/me', undefined, a.token, 'DELETE')).status, 200);
   assert.equal((await call('me', '/api/me', undefined, a.token)).status, 401);
   assert.equal(await (await db()).rows.countDocuments({ user: a.id }), 0);
+});
+
+test('Google: only the person who started can finish, and it can be ended', { skip }, async () => {
+  const o = await signIn('owner@example.com'), a = await signIn('g@example.com');
+  assert.equal((await call('google', '/api/google', undefined, o.token)).data.ready, false); // no client secret
+  process.env.GOOGLE_CLIENT_SECRET = 'cs';
+  const real = globalThis.fetch; let dead = false, revoked = 0;
+  globalThis.fetch = (async (u: string | URL, init?: RequestInit) => {
+    const url = String(u), body = String(init?.body ?? '');
+    if (url.endsWith('/revoke')) { revoked++; return Response.json({}); }
+    if (url.endsWith('/token')) return dead ? Response.json({ error: 'invalid_grant' }, { status: 400 }) : Response.json({ access_token: 'at', expires_in: 3600, ...(body.includes('authorization_code') ? { refresh_token: 'secret-refresh', scope: 'openid https://www.googleapis.com/auth/tasks', id_token: `x.${Buffer.from('{"email":"me@gmail.com"}').toString('base64url')}.x` } : {}) });
+    if (url.includes('/lists?')) return Response.json({ items: [{ id: 'l', title: 'My tasks' }] });
+    if (url.includes('/tasks/t1')) return Response.json({});
+    if (url.includes('/tasks?')) return Response.json({ items: [{ id: 't1', title: 'Post parcel' }] });
+    return Response.json({}, { status: 500 });
+  }) as typeof fetch;
+  try {
+    assert.equal((await call('google', '/api/google', undefined, a.token)).data.ready, false); // not the owner
+    assert.equal((await call('google', '/api/google/start', {}, a.token)).status, 503);
+    const state = async () => new URL((await call('google', '/api/google/start', {}, o.token)).data.url).searchParams.get('state')!;
+    const s1 = await state();
+    process.env.ALLOWED_EMAILS = 'g@example.com';
+    assert.equal((await call('google', '/api/google/finish', { code: 'c', state: s1 }, a.token)).status, 400);
+    delete process.env.ALLOWED_EMAILS;
+    assert.equal((await call('google', '/api/google/finish', { code: 'c', state: s1 })).status, 401);
+    assert.equal((await call('google', '/api/google/finish', { code: 'c', state: s1 }, o.token)).status, 200);
+    assert.equal((await call('google', '/api/google/finish', { code: 'c', state: s1 }, o.token)).status, 400);
+    assert.ok(!JSON.stringify(await (await db()).google.find().toArray()).includes('secret-refresh'));
+    const r = (await call('google', '/api/google', undefined, o.token)).data;
+    assert.deepEqual([r.connected, r.email, r.parts, r.tasks.length, r.failed], [true, 'me@gmail.com', ['tasks'], 1, []]);
+    assert.equal((await call('google', '/api/google/task', { list: 'l', id: 't1', done: true }, o.token)).status, 200);
+    assert.equal((await call('google', '/api/google/task', { list: 'l', id: 't1' }, o.token)).status, 400);
+    dead = true;
+    assert.deepEqual((({ connected, ended }) => [connected, ended])((await call('google', '/api/google', undefined, o.token)).data), [false, true]);
+    await call('google', '/api/google', undefined, o.token, 'DELETE');
+    assert.equal(revoked, 1); assert.equal(await (await db()).google.countDocuments(), 0);
+  } finally { globalThis.fetch = real; delete process.env.GOOGLE_CLIENT_SECRET; delete process.env.ALLOWED_EMAILS; }
+  const back = await fn.google(new Request('http://localhost/api/google/callback?code=a%26b&state=s&x=1'));
+  assert.deepEqual([back.status, back.headers.get('location')], [302, '/app/#/google?code=a%26b&state=s']);
 });
 
 test('the router finds every address and guards the reminder job', { skip }, async () => {

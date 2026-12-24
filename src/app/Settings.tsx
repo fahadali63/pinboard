@@ -3,6 +3,7 @@ import type { ProfileSettings } from '../../shared/types';
 import { guessTimezone } from '../../shared/time';
 import { docToPlain } from '../../shared/doc';
 import { api, ApiError } from '../lib/api';
+import { connectGoogle, disconnectGoogle, useGoogle } from '../lib/google';
 import { feedUrl, googleAddUrl, refreshCalendars, setFeed, testCalendar, webcalUrl } from '../lib/calendar';
 import { createPassword, decryptNote, encryptNote, forgetKey, isUnlocked, unlock } from '../lib/crypto';
 import { download } from '../lib/device';
@@ -131,6 +132,19 @@ function Password() {
     <div style={{ maxWidth: 460, width: '100%', margin: '0 auto' }} className="col gap12">{check ? <Card><Row icon="key" title="Change password" onClick={() => void change()} />{open && <Row icon="lock" title="Lock all now" sub="Asks for the password again" onClick={() => { forgetKey(); setOpen(false); toast('Locked.', undefined, 'check'); }} />}</Card> : <button className="btn volt" onClick={async () => { if (await ensureKey()) { setOpen(true); toast('Password set.', undefined, 'check'); } }}>Make a password</button>}<Banner tone="warn" icon="triangle-alert">Nobody can reset it, not even us. If you forget it, the notes stay locked for good.</Banner></div></Page>;
 }
 
+function GoogleCard() {
+  const g = useGoogle();
+  const [busy, setBusy] = useState(false);
+  if (!g?.ready && !g?.connected) return null;
+  const run = async (fn: () => Promise<void>) => { setBusy(true); try { await fn(); } catch (e) { toast((e as Error).message); } finally { setBusy(false); } };
+  const names = { calendar: 'Calendar', tasks: 'Tasks', mail: 'Gmail' };
+  const off = async () => { if (await confirm({ title: 'Disconnect Google?', text: 'Your calendar, tasks and email leave Pinboard. Nothing changes in Google.', ok: 'Disconnect' })) await run(async () => { await disconnectGoogle(); toast('Google is disconnected.', undefined, 'check'); }); };
+  return <div className="card big col gap12"><div className="row"><span className="tile brand"><Icon name="link" size={18} /></span><b className="h3">Google on your Dashboard</b></div>
+    {g.connected ? <><p className="small">Connected{g.email ? ` as ${g.email}` : ''}: {g.parts.map((p) => names[p]).join(', ')}.</p><div className="two"><button className="btn line" disabled={busy} onClick={() => void run(connectGoogle)}>Change</button><button className="btn line" disabled={busy} onClick={() => void off()}>Disconnect</button></div></>
+      : <button className="btn volt" disabled={busy} onClick={() => void run(connectGoogle)}>{g.ended ? 'Connect again' : 'Connect Google'}</button>}
+    <p className="hint">Pinboard reads your events, and who sent an email, its subject and its date. It can't open the text of an email. It can tick off Google Tasks. None of it is stored or sent to Gemini.</p></div>;
+}
+
 function Calendars() {
   const st = useStore((s) => s.profile.settings);
   const session = useStore((s) => s.session);
@@ -146,6 +160,7 @@ function Calendars() {
   }
   return (
     <Page title="Calendars" sub="See Pinboard in your calendar, and your calendar in Pinboard."><div className={wide ? 'grid2' : 'col gap16'}>
+      <GoogleCard />
       <div className="card big col gap12"><div className="row"><span className="tile brand"><Icon name="share" size={18} /></span><span className="grow"><b className="h3">Pinboard in your calendar</b></span><Switch label="Share to my calendar" on={!!feed} disabled={busy} set={turn} /></div><p className="muted small">Your reminders and dates show up in Google, Apple or Outlook, and stay up to date.</p>
         {feed && <><div className="two"><a className="btn volt" href={googleAddUrl(feed)} target="_blank" rel="noopener noreferrer">Add to Google</a><a className="btn" href={webcalUrl(feed)}>Apple or Outlook</a></div><button className="btn line" onClick={() => { void navigator.clipboard.writeText(feedUrl(feed)); toast('Link copied.', undefined, 'check'); }}><Icon name="copy" size={17} />Copy the private link</button><p className="hint">Anyone with this link can read your reminders. Turning it off stops the link for good. Google can take a few hours to refresh.</p></>}</div>
       <div className="card big col gap12"><div className="row"><span className="tile brand"><Icon name="calendar" size={18} /></span><b className="h3">Your calendars in Schedule</b></div>
@@ -234,6 +249,7 @@ export function Privacy() {
     <h2>Without an account</h2><p>Everything stays on this device. Nothing is sent anywhere.</p>
     <h2>With an account</h2><ul><li>Your email, notes, reminders, dates, settings and files are stored so your devices stay the same.</li><li>Notes you lock are encrypted on your device with your notes password before they leave it. Their titles and attached files are not.</li><li>Push alerts pass through your browser maker's service, encrypted.</li></ul>
     <h2>Google Gemini</h2><p>When you are signed in, what you say or type into Capture, the scans and recordings you ask it to read, and the text of your unlocked notes used for smart search are sent to Google Gemini. Locked notes are never sent.</p>
+    <h2>Your Google account</h2><p>Only if you connect it. Pinboard then shows your calendar events, your Google Tasks, and the sender, subject and date of email that is starred or important. It can tick off tasks. It can't open the text of an email or change your calendar. The server keeps your Google sign-in, encrypted, and passes the rest on without storing it. None of it goes to Gemini, to advertisers or to anyone else. Disconnect at any time in Settings, Calendars.</p>
     <h2>Your browser's voice typing</h2><p>In a browser, voice typing uses the browser's own speech service, which may send sound to its maker.</p>
     <h2>Leaving</h2><p>Export everything or delete your account in <Link to="settings/data">Your data</Link>. Deleting removes your data and files from the server.</p></div></Page>;
 }

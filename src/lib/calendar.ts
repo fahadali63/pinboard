@@ -1,10 +1,11 @@
 // Calendar connections.
 // Out: a private link (/cal/<token>.ics) that calendar apps subscribe to.
 // In: private iCal addresses of the person's own calendars, read by the server.
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { api, getSession } from './api';
 import { SITE } from './platform';
 import { state, useStore } from './store';
+import { useGoogle } from './google';
 
 export type CalEvent = { calendar: string; color?: string; title: string; start: string; end: string; allDay: boolean; location?: string };
 type Out = { events: CalEvent[]; errors: { id: string; error: string }[] };
@@ -36,7 +37,8 @@ export function refreshCalendars(force = false) {
     .finally(() => { inflight = null; listeners.forEach((l) => l()); });
 }
 
-export function useCalendarEvents() {
+/** Calendars added by address, and Google Calendar when it is connected. An event in both is shown once. */
+export function useCalendarEvents(): Out {
   const key = useStore((s) => (s.profile.settings.calendars ?? []).map((c) => c.url).join('|') + (s.session?.user.id ?? ''));
   const [, bump] = useState(0);
   useEffect(() => {
@@ -46,7 +48,14 @@ export function useCalendarEvents() {
     const t = setInterval(() => refreshCalendars(), 15 * 60e3);
     return () => { listeners.delete(l); clearInterval(t); };
   }, [key]);
-  return cache;
+  const google = useGoogle()?.events;
+  const all = cache;
+  return useMemo(() => {
+    if (!google?.length) return all;
+    const id = (e: CalEvent) => `${e.title}|${e.allDay ? e.start.slice(0, 10) : Date.parse(e.start)}`;
+    const seen = new Set(all.events.map(id));
+    return { events: [...all.events, ...google.filter((e) => !seen.has(id(e)))], errors: all.errors };
+  }, [all, google]);
 }
 
 /** One date or reminder as a calendar file, for "Add to calendar" without an account. */
