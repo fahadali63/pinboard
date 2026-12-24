@@ -1,4 +1,4 @@
-// Timezone helpers that work the same in the browser and in Netlify Functions.
+// Timezone helpers that work the same in the browser and in the server.
 
 export type LocalParts = { y: number; m: number; d: number; hh: number; mm: number; wd: number };
 

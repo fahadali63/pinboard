@@ -1,7 +1,6 @@
 // POST /api/calendar/events { days? } → { events, errors }
 // Reads the calendars the person connected in Settings (their private iCal addresses) and returns
 // the events of the next few days, recurring ones expanded. Only public https addresses are fetched.
-import type { Config } from '@netlify/functions';
 import { lookup } from 'node:dns/promises';
 import { isIP } from 'node:net';
 import ICAL from 'ical.js';
@@ -97,4 +96,4 @@ export default handler(async (req) => {
   return json({ events: events.slice(0, 300), errors });
 });
 
-export const config: Config = { path: '/api/calendar/events' };
+export const paths = ['/api/calendar/events'];

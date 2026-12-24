@@ -88,7 +88,7 @@ export async function plan(ctx: Ctx, input: { text?: string; audio?: { mime: str
   } else parts.push({ text: input.text ?? '' });
   const ask = (model: string, timeoutMs: number) =>
     gemini<Plan>({ model, system: systemPrompt(ctx), parts, schema: PLAN_SCHEMA, temperature: 0, thinking: 'low', timeoutMs });
-  // Lite with low thinking answers in a few seconds. Flash is the fallback, inside Netlify's ~26 s limit.
+  // Lite with low thinking answers in a few seconds. Flash is the fallback, so an answer comes within about 26 s.
   const primary = input.audio ? visionModel() : textModel();
   const backup = input.audio ? textModel() : visionModel();
   const started = Date.now();

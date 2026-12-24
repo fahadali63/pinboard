@@ -1,5 +1,4 @@
 // GET /api/control: the owner's Control center (is everything connected, usage today, recent alerts).
-import type { Config } from '@netlify/functions';
 import { db } from '../lib/db.ts';
 import { aiLimit, handler, json, optEnv, requireUser, today } from '../lib/env.ts';
 import { mailReady } from '../lib/mail.ts';
@@ -48,4 +47,4 @@ export default handler(async (req) => {
   return json({ health, limit: aiLimit(), usage: Object.fromEntries(usage.map((u) => [u.kind, u.n])), deliveries: recent.map((r) => ({ title: r.title, ok: r.ok, at: r.at })) });
 });
 
-export const config: Config = { path: '/api/control' };
+export const paths = ['/api/control'];

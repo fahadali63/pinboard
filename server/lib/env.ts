@@ -14,7 +14,8 @@ export const json = (data: unknown, status = 200) =>
 
 /** Public address of this Pinboard. Never taken from the Host header in production, so links in emails can't be spoofed. */
 export function siteUrl(req: Request) {
-  const u = optEnv('SITE_URL') || optEnv('URL');
+  const host = optEnv('VERCEL_PROJECT_PRODUCTION_URL');
+  const u = optEnv('SITE_URL') || (host && `https://${host}`);
   return (u || new URL(req.url).origin).replace(/\/$/, '');
 }
 

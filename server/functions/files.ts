@@ -1,7 +1,6 @@
 // PUT /api/files/:id?part=0&parts=1&name=…&kind=…   one part of a file, up to 4 MB
 // GET /api/files/:id?part=0                          the part back (x-parts says how many there are)
 // Only the person who uploaded a file can read it.
-import type { Config } from '@netlify/functions';
 import { db } from '../lib/db.ts';
 import { handler, json, requireUser } from '../lib/env.ts';
 import { getPart, MAX_FILE, PART, putPart, quotaBytes, usageOf } from '../lib/files.ts';
@@ -41,4 +40,4 @@ export default handler(async (req) => {
   return json({ ok: true });
 });
 
-export const config: Config = { path: '/api/files/:id' };
+export const paths = ['/api/files/:id'];

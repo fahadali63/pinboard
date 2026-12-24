@@ -1,5 +1,5 @@
 // Works out which alerts are coming, for devices that ring by themselves (Android, desktop, an open tab).
-// Follows the same rules as the server's sender, netlify/functions/dispatch.ts.
+// Follows the same rules as the server's sender, server/functions/dispatch.ts.
 import type { KeepDate, Profile, Reminder } from '../../shared/types';
 import { allDayItems, daysBetween, milestoneLabel, nextOccurrence, resolveDates, whenLabel } from '../../shared/dates';
 import { inQuiet } from '../../shared/quiet';

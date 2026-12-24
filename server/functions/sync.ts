@@ -1,7 +1,6 @@
 // POST /api/sync { since, changes: [{ t, id, op, patch }] } → { rows, cursor, more }
 // Saves what a device changed, then returns everything newer than `since`. Edits are merged field by
 // field, so ticking an item on the phone and renaming the list on a laptop both survive.
-import type { Config } from '@netlify/functions';
 import type { AnyBulkWriteOperation } from 'mongodb';
 import { db, nextRev, type RowDoc } from '../lib/db.ts';
 import { handler, json, requireUser } from '../lib/env.ts';
@@ -68,11 +67,11 @@ export default handler(async (req) => {
   const rows: Omit<RowDoc, '_id' | 'user' | 'at'>[] = [];
   let bytes = 0, more = false;
   for await (const r of found) {
-    bytes += JSON.stringify(r.data).length;
+    bytes += Buffer.byteLength(JSON.stringify(r.data));
     if (rows.length && (rows.length >= PAGE || bytes > PAGE_BYTES)) { more = true; break; }
     rows.push(r);
   }
   return json({ rows: rows.map((r) => (r.deleted ? { t: r.t, id: r.id, rev: r.rev, deleted: true } : { t: r.t, id: r.id, rev: r.rev, data: r.data })), cursor: Math.max(since, ...rows.map((r) => r.rev)), more });
 });
 
-export const config: Config = { path: '/api/sync' };
+export const paths = ['/api/sync'];

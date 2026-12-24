@@ -1,6 +1,5 @@
 // POST /api/assist { text?, audio?, tz? } → { reply, actions, related }
 // Reads what the person typed or said and suggests what to save. The app does the saving.
-import type { Config } from '@netlify/functions';
 import { handler, json, quotaReply, requireUser, takeQuota } from '../lib/env.ts';
 import { profileOf } from '../lib/db.ts';
 import { cleanActions, loadContext, plan } from '../lib/assistant.ts';
@@ -31,4 +30,4 @@ export default handler(async (req) => {
   return json({ reply: p.reply ?? '', actions, related });
 });
 
-export const config: Config = { path: '/api/assist' };
+export const paths = ['/api/assist'];

@@ -49,7 +49,10 @@ export async function loadConfig(): Promise<ServerConfig> {
   catch (e) { if ((e as ApiError).code === 'offline') throw e; return { database: false, email: false, google: null, ai: false, push: null }; }
 }
 
+/** The largest photo, PDF or recording the server can read: 4.5 MB per request, and base64 adds a third. */
+export const MAX_READ = 3_200_000;
 export async function blobToBase64(b: Blob) {
+  if (b.size > MAX_READ) throw new ApiError('That file is too large to read. Keep it under 3 MB.', 413);
   const u = new Uint8Array(await b.arrayBuffer());
   let s = '';
   for (let i = 0; i < u.length; i += 0x8000) s += String.fromCharCode(...u.subarray(i, i + 0x8000));

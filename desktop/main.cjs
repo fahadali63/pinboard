@@ -6,7 +6,7 @@ const path = require('node:path');
 const { pathToFileURL } = require('node:url');
 
 const ROOT = path.join(__dirname, '..', 'dist-native');
-const SITE = process.env.PINBOARD_SITE || 'https://pinboardai.netlify.app';
+const SITE = process.env.PINBOARD_SITE || require('../package.json').homepage;
 const CSP = `default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob:; font-src 'self' data:; connect-src 'self' blob: ${SITE}; object-src 'none'; base-uri 'none'; form-action 'none'; frame-src 'none'`;
 const HIDDEN = process.argv.includes('--hidden');
 let win = null, tray = null, quitting = false, pageReady = false;

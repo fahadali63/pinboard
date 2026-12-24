@@ -6,6 +6,7 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
+    "build:vercel": "npm run build && node scripts/vercel.mjs",
     "build:native": "tsc --noEmit && vite build --mode native",
     "typecheck": "tsc --noEmit",
     "preview": "vite preview",
@@ -27,7 +28,6 @@
     "@fontsource-variable/geist": "^5.3.1",
     "@fontsource-variable/geist-mono": "^5.3.1",
     "@fontsource/instrument-serif": "^5.3.1",
-    "@netlify/blobs": "^11.1.15",
     "@tiptap/extension-highlight": "^3.35.1",
     "@tiptap/extension-image": "^3.35.1",
     "@tiptap/extension-list": "^3.35.1",
@@ -48,7 +48,6 @@
   "devDependencies": {
     "@capacitor/android": "^9.2.1",
     "@capacitor/cli": "^9.2.1",
-    "@netlify/functions": "^6.1.2",
     "@types/node": "^26.6.11",
     "@types/nodemailer": "^8.0.2",
     "@types/react": "^19.3.3",

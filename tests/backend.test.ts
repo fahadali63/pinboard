@@ -16,7 +16,7 @@ delete process.env.GEMINI_API_KEY;
 let smtp: Server; let mails: string[] = [];
 type Fn = (r: Request) => Promise<Response>;
 const fn: Record<string, Fn> = {};
-const { db, closeDb } = await import('../netlify/lib/db.ts');
+const { db, closeDb } = await import('../server/lib/db.ts');
 
 before(async () => {
   if (skip) return;
@@ -39,7 +39,7 @@ before(async () => {
   });
   await new Promise<void>((r) => smtp.listen(0, '127.0.0.1', r));
   process.env.SMTP_PORT = String((smtp.address() as { port: number }).port);
-  for (const n of ['auth', 'sync', 'files', 'me', 'push', 'calendar-feed', 'reminder-action', 'control', 'assist']) fn[n] = (await import(`../netlify/functions/${n}.ts`)).default;
+  for (const n of ['auth', 'sync', 'files', 'me', 'push', 'calendar-feed', 'reminder-action', 'control', 'assist']) fn[n] = (await import(`../server/functions/${n}.ts`)).default;
 });
 after(async () => {
   if (skip) return;
@@ -93,7 +93,7 @@ test('email bodies that are not strings cannot reach the database as queries', {
 });
 
 test('google tokens: signature, audience and nonce are checked', async () => {
-  const { verifyGoogle } = await import('../netlify/functions/auth.ts');
+  const { verifyGoogle } = await import('../server/functions/auth.ts');
   const { privateKey, publicKey } = generateKeyPairSync('rsa', { modulusLength: 2048 });
   const jwk = { ...publicKey.export({ format: 'jwk' }), kid: 'k' } as never;
   const b = (o: object) => Buffer.from(JSON.stringify(o)).toString('base64url');
@@ -154,8 +154,8 @@ test('files: parts, privacy, quota and clean-up with the note', { skip }, async 
 });
 
 test('reminders are announced once, respect quiet hours, and Done moves a repeat on', { skip }, async () => {
-  const { run } = await import('../netlify/functions/dispatch.ts');
-  const { signAction } = await import('../netlify/lib/notify.ts');
+  const { run } = await import('../server/functions/dispatch.ts');
+  const { signAction } = await import('../server/lib/notify.ts');
   const a = await signIn('r@example.com');
   const now = new Date('2026-12-14T10:00:00Z');
   await sync(a.token, 0, [
@@ -192,7 +192,7 @@ test('calendar link works only while it is on', { skip }, async () => {
 test('a browser that is signed in can sign in the desktop or Android app', { skip }, async () => {
   const a = await signIn('d@example.com');
   const secret = randomBytes(32).toString('base64url');
-  const { sha256 } = await import('../netlify/lib/env.ts');
+  const { sha256 } = await import('../server/lib/env.ts');
   assert.equal((await call('auth', '/api/auth/device', { secret })).data.waiting, true);
   assert.equal((await call('auth', '/api/auth/device', { approve: await sha256(secret) })).status, 401);
   await call('auth', '/api/auth/device', { approve: await sha256(secret) }, a.token);
@@ -216,4 +216,19 @@ test('owner tools, push addresses, CORS and deleting the account', { skip }, asy
   assert.equal((await call('me', '/api/me', undefined, a.token, 'DELETE')).status, 200);
   assert.equal((await call('me', '/api/me', undefined, a.token)).status, 401);
   assert.equal(await (await db()).rows.countDocuments({ user: a.id }), 0);
+});
+
+test('the router finds every address and guards the reminder job', { skip }, async () => {
+  const { route } = await import('../server/router.ts');
+  const get = (path: string, headers: Record<string, string> = {}) => route(new Request(`http://localhost${path}`, { headers }));
+  assert.equal((await (await get('/api/auth/config')).json()).database, true);
+  for (const p of ['/api/me', '/api/files/abcdefgh1234', '/api/control']) assert.equal((await get(p)).status, 401, p);
+  assert.equal((await get('/cal/short.ics')).status, 404);
+  assert.equal((await get('/api/nothing')).status, 404);
+  delete process.env.CRON_SECRET;
+  assert.equal((await get('/api/dispatch', { authorization: 'Bearer ' })).status, 503);
+  process.env.CRON_SECRET = 'cron-secret-cron-secret';
+  assert.equal((await get('/api/dispatch')).status, 401);
+  assert.equal((await get('/api/dispatch', { authorization: 'Bearer cron-secret-cron-secreT' })).status, 401);
+  assert.equal((await get('/api/dispatch', { authorization: 'Bearer cron-secret-cron-secret' })).status, 200);
 });

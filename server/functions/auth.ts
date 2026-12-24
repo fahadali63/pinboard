@@ -4,7 +4,6 @@
 //   POST /api/auth/verify  { email, code } | { link }
 //   POST /api/auth/google  { credential, nonce }
 //   POST /api/auth/device  { secret } | { approve }    signs the desktop or Android app in through a browser
-import type { Config } from '@netlify/functions';
 import { createPublicKey, createVerify, randomInt } from 'node:crypto';
 import { db, type UserDoc } from '../lib/db.ts';
 import { handler, hit, hmacHex, isAllowed, isOwner, json, optEnv, randomToken, requireUser, safeEqual, sessionSecret, sha256, signSession, siteUrl } from '../lib/env.ts';
@@ -114,4 +113,4 @@ export default handler(async (req) => {
   return json({ error: 'Not found' }, 404);
 });
 
-export const config: Config = { path: ['/api/auth/config', '/api/auth/email', '/api/auth/verify', '/api/auth/google', '/api/auth/device'] };
+export const paths = ['/api/auth/config', '/api/auth/email', '/api/auth/verify', '/api/auth/google', '/api/auth/device'];

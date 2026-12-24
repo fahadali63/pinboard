@@ -6,7 +6,7 @@ import { nextDue, describeRepeat } from '../shared/recur.ts';
 import { localIsoToUtc, localParts } from '../shared/time.ts';
 import { ruleDate, allDayItems, nextOccurrence, resolveDates } from '../shared/dates.ts';
 import { textToDoc, docToPlain, appendChecklistItems, notePreview, hashtags } from '../shared/doc.ts';
-import { cleanActions } from '../netlify/lib/assistant.ts';
+import { cleanActions } from '../server/lib/assistant.ts';
 
 const val = (r: unknown) => (r as { value?: string } | null)?.value ?? null;
 
@@ -76,13 +76,13 @@ test('older Dates settings carry over and couple days follow who you celebrate',
 });
 
 test('garbled model answers are caught', async () => {
-  const { looksSane } = await import('../netlify/lib/assistant.ts');
+  const { looksSane } = await import('../server/lib/assistant.ts');
   assert.equal(looksSane({ reply: '', actions: [{ type: 'create_reminder', title: 'Call the bank' }] } as never), true);
   assert.equal(looksSane({ reply: '', actions: [{ type: 'create_reminder', title: 'Call the bank, due_local: 2026-11-30T17:00 - wait' }] } as never), false);
 });
 
 test('stray characters from another script are caught', async () => {
-  const { looksSane } = await import('../netlify/lib/assistant.ts');
+  const { looksSane } = await import('../server/lib/assistant.ts');
   assert.equal(looksSane({ reply: '', actions: [{ type: 'create_reminder', title: 'Call the bank\u0DBA' }] } as never, 'remind me to call the bank'), false);
   assert.equal(looksSane({ reply: '', actions: [{ type: 'create_reminder', title: 'Ammi ki dawai' }] } as never, 'remind me Ammi ki dawai'), true);
 });
@@ -100,7 +100,7 @@ test('calendar feed: repeats map to RRULE and events fold correctly', async () =
 });
 
 test('calendar import: private and non-https addresses are refused', async () => {
-  const { safeCalendarUrl, eventsBetween } = await import('../netlify/functions/calendar-events.ts');
+  const { safeCalendarUrl, eventsBetween } = await import('../server/functions/calendar-events.ts');
   for (const bad of ['http://example.com/a.ics', 'https://127.0.0.1/a.ics', 'https://169.254.169.254/latest', 'https://localhost/x', 'https://10.0.0.5/x']) {
     await assert.rejects(safeCalendarUrl(bad));
   }

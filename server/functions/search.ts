@@ -1,6 +1,5 @@
 // POST /api/search { q, count? } → { results: [{ kind, id, score }] }
 // Finds notes, reminders and dates by meaning. New or edited items are embedded on the way.
-import type { Config } from '@netlify/functions';
 import { handler, json, quotaReply, requireUser, takeQuota } from '../lib/env.ts';
 import { semanticSearch } from '../lib/semantic.ts';
 
@@ -18,4 +17,4 @@ export default handler(async (req) => {
   catch (e) { console.error('search', (e as Error).message); return json({ error: 'Smart search is unavailable right now. Text search still works.' }, 502); }
 });
 
-export const config: Config = { path: '/api/search' };
+export const paths = ['/api/search'];

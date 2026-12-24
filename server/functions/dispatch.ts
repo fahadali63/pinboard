@@ -1,6 +1,6 @@
-// Runs every minute: sends due reminders and Dates alerts as push notifications, and empties old trash.
-import type { Config } from '@netlify/functions';
+// Called every 5 minutes with CRON_SECRET: sends due reminders and Dates alerts as push notifications, and empties old trash.
 import { db, nextRev, profileOf } from '../lib/db.ts';
+import { handler, json, optEnv, safeEqual } from '../lib/env.ts';
 import { notifyUser } from '../lib/notify.ts';
 import { removeFiles } from '../lib/files.ts';
 import { localParts, zonedToUtc, ymdOf } from '../../shared/time.ts';
@@ -44,7 +44,7 @@ export async function run(now = new Date()) {
   }
 
   // 3) Birthdays, anniversaries and special days, for people with alerts on.
-  if (now.getUTCMinutes() % 5 === 0) for (const user of await push.distinct('user')) {
+  for (const user of await push.distinct('user')) {
     const p = await prof(user);
     if (inQuiet(p.settings.quiet, p.timezone, now)) continue;
     const mine = (await rows.find({ user, t: 'dates', deleted: { $ne: true } }).toArray()).map((r) => ({ id: r.id, ...r.data }) as unknown as KeepDate);
@@ -74,9 +74,11 @@ export async function run(now = new Date()) {
   return { sent, purged: old.length };
 }
 
-export default async () => {
-  if (!process.env.MONGODB_URI) return new Response('no database');
-  return new Response(JSON.stringify(await run()), { headers: { 'content-type': 'application/json' } });
-};
+export default handler(async (req) => {
+  const secret = optEnv('CRON_SECRET');
+  if (secret.length < 16) return json({ error: 'Set CRON_SECRET to turn on reminders in closed browsers.' }, 503);
+  if (!safeEqual(req.headers.get('authorization') ?? '', `Bearer ${secret}`)) return json({ error: 'Not allowed' }, 401);
+  return json(await run());
+});
 
-export const config: Config = { schedule: '* * * * *' };
+export const paths = ['/api/dispatch'];

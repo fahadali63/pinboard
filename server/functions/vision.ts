@@ -1,6 +1,5 @@
 // POST /api/vision  { mode, data (base64), mime, hint? }
 // modes: ocr (scan/photo text) · handwriting (ink → text) · corners (document edges) · transcribe (audio)
-import type { Config } from '@netlify/functions';
 import { handler, requireUser, json, takeQuota, quotaReply } from '../lib/env.ts';
 import { gemini, S, visionModel } from '../lib/gemini.ts';
 import { readDocument } from '../lib/assistant.ts';
@@ -15,7 +14,7 @@ export default handler(async (req) => {
     const { mode, data, mime, hint } = await req.json();
     if (typeof data !== 'string' || typeof mime !== 'string' || !data) return json({ error: 'Nothing to read.' }, 400);
     if (!ALLOWED.test(mime.split(';')[0])) return json({ error: 'That file type cannot be read. Use a photo, PDF or recording.' }, 415);
-    if (data.length > 5.6e6) return json({ error: 'That file is too large to read. Keep it under 4 MB.' }, 413);
+    if (data.length > 4.3e6) return json({ error: 'That file is too large to read. Keep it under 3 MB.' }, 413);
     if (!['ocr', 'handwriting', 'corners', 'transcribe'].includes(mode)) return json({ error: 'Unknown mode' }, 400);
     if (!(await takeQuota(user, 'vision'))) return quotaReply();
     const media = { inlineData: { mimeType: mime.split(';')[0], data } };
@@ -57,4 +56,4 @@ export default handler(async (req) => {
   }
 });
 
-export const config: Config = { path: '/api/vision' };
+export const paths = ['/api/vision'];

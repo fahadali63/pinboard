@@ -1,45 +1,23 @@
-import { readdirSync, readFileSync, renameSync, rmSync } from 'node:fs';
+import { readFileSync, renameSync, rmSync } from 'node:fs';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { pathToFileURL } from 'node:url';
 import { defineConfig, type Connect, type Plugin } from 'vite';
 import react from '@vitejs/plugin-react';
 
-const { version } = JSON.parse(readFileSync('package.json', 'utf8'));
+const { version, homepage } = JSON.parse(readFileSync('package.json', 'utf8'));
 
-/** Runs netlify/functions on this machine, so `npm run dev` is the whole product. */
+/** Runs the server on this machine, so `npm run dev` is the whole product. */
 function localApi(): Plugin {
-  type Fn = { test: (path: string) => boolean; run: (r: Request, c: unknown) => Promise<Response> };
-  let fns: Promise<Fn[]> | null = null;
-  const load = async () => {
+  type Serve = (req: IncomingMessage, res: ServerResponse) => Promise<void>;
+  let server: Promise<Serve> | null = null;
+  const load = async (): Promise<Serve> => {
     try { process.loadEnvFile('.env'); } catch { /* no .env: the app runs on the device only */ }
     process.env.SITE_URL ||= 'http://localhost:5173';
-    process.env.FILE_STORE ||= 'mongo';
-    const out: Fn[] = [];
-    for (const f of readdirSync('netlify/functions')) {
-      const m = await import(pathToFileURL(`netlify/functions/${f}`).href);
-      for (const p of [m.config?.path ?? []].flat() as string[]) {
-        const re = new RegExp(`^${p.replace(/:\w+/g, '[^/]+')}$`);
-        out.push({ test: (x) => re.test(x), run: m.default });
-      }
-    }
-    return out;
+    return (await import(pathToFileURL('server/index.ts').href)).default;
   };
-  const serve: Connect.NextHandleFunction = (req: IncomingMessage, res: ServerResponse, next) => {
-    const url = new URL(req.url ?? '/', 'http://localhost:5173');
-    if (!url.pathname.startsWith('/api/') && !url.pathname.startsWith('/cal/')) return next();
-    void (async () => {
-      try {
-        const fn = (await (fns ??= load())).find((f) => f.test(url.pathname));
-        if (!fn) { res.statusCode = 404; res.end('{"error":"Not found"}'); return; }
-        const chunks: Buffer[] = [];
-        for await (const c of req) chunks.push(c as Buffer);
-        const body = chunks.length ? Buffer.concat(chunks) : undefined;
-        const r = await fn.run(new Request(`http://${req.headers.host}${req.url}`, { method: req.method, headers: req.headers as Record<string, string>, body }), { params: {}, ip: '127.0.0.1' });
-        res.statusCode = r.status;
-        r.headers.forEach((v, k) => res.setHeader(k, v));
-        res.end(Buffer.from(await r.arrayBuffer()));
-      } catch (e) { console.error(e); res.statusCode = 500; res.end('{"error":"Server error"}'); }
-    })();
+  const serve: Connect.NextHandleFunction = (req, res, next) => {
+    if (!/^\/(api|cal)\//.test(req.url ?? '')) return next();
+    void (server ??= load()).then((s) => s(req, res)).catch(next);
   };
   return { name: 'pinboard-api', configureServer: (s) => { s.middlewares.use(serve); }, configurePreviewServer: (s) => { s.middlewares.use(serve); } };
 }
@@ -53,7 +31,7 @@ export default defineConfig(({ mode }) => {
   const native = mode === 'native';
   return {
     plugins: [react(), localApi(), ...(native ? [nativeShell()] : [])],
-    define: { __APP_VERSION__: JSON.stringify(version), ...(native ? { 'import.meta.env.VITE_API_BASE': JSON.stringify(process.env.VITE_API_BASE || 'https://pinboardai.netlify.app') } : {}) },
+    define: { __APP_VERSION__: JSON.stringify(version), ...(native ? { 'import.meta.env.VITE_API_BASE': JSON.stringify(process.env.VITE_API_BASE || homepage) } : {}) },
     build: { target: 'es2022', sourcemap: false, outDir: native ? 'dist-native' : 'dist', chunkSizeWarningLimit: 900, rollupOptions: { input: native ? ['app/index.html'] : ['index.html', 'app/index.html'] } },
   };
 });

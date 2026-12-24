@@ -1,7 +1,6 @@
 // GET  /cal/<token>.ics   the private link people subscribe to in Google, Apple or Outlook calendars.
 // POST /api/calendar/feed { on } → { token }   makes a new link (the old one stops) or turns it off.
 // The token is the only key to the feed, so it is long, random and looked up by its hash.
-import type { Config } from '@netlify/functions';
 import { db } from '../lib/db.ts';
 import { handler, json, randomToken, requireUser, sha256 } from '../lib/env.ts';
 import { buildIcs, type FeedDate, type FeedReminder } from '../../shared/ics.ts';
@@ -32,4 +31,4 @@ export default handler(async (req) => {
   return new Response(body, { headers: { 'content-type': 'text/calendar; charset=utf-8', 'content-disposition': 'inline; filename="pinboard.ics"', 'cache-control': 'private, max-age=300', 'x-robots-tag': 'noindex', 'referrer-policy': 'no-referrer' } });
 });
 
-export const config: Config = { path: ['/cal/:token', '/api/calendar/feed'] };
+export const paths = ['/cal/:token', '/api/calendar/feed'];

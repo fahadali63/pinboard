@@ -4,7 +4,7 @@ How to set up Pinboard's server: the database, sign-in, extras and publishing.
 
 You can skip all of this if you only want Pinboard on one device. A server adds accounts, sync between devices and alerts in a closed browser.
 
-**You need:** a [MongoDB Atlas](https://www.mongodb.com/atlas) account and a [Netlify](https://www.netlify.com) account. Both have free plans. Allow about 20 minutes.
+**You need:** a [MongoDB Atlas](https://www.mongodb.com/atlas) account and a [Vercel](https://vercel.com) account. Both have free plans. Vercel's free plan is for personal, non-commercial use. Allow about 20 minutes.
 
 | Step | What you get |
 | :-- | :-- |
@@ -14,7 +14,7 @@ You can skip all of this if you only want Pinboard on one device. A server adds 
 | [4. Deploy](#4-deploy) | A live site |
 | [5. Publish the apps](#5-publish-the-apps) | Downloads on GitHub |
 
-Every value goes in Netlify under **Project configuration, Environment variables**. For local work, copy `.env.example` to `.env` instead.
+Every value goes in Vercel under **Settings, Environment Variables**. A change takes effect after the next deploy. For local work, copy `.env.example` to `.env` instead.
 
 ## 1. Set up MongoDB
 
@@ -24,7 +24,7 @@ MongoDB keeps accounts, notes, reminders and dates. There are no tables or schem
 
 1. Sign up at [mongodb.com/atlas](https://www.mongodb.com/atlas) and create a project called `Pinboard`.
 2. Choose **Create cluster**, then the **Free** plan.
-3. Name it `pinboard`. For the region, pick the one nearest to your Netlify functions (US East, Ohio, unless you changed it). Choose **Create deployment**.
+3. Name it `pinboard`. For the region, pick **AWS Mumbai (ap-south-1)**, because Pinboard's server runs there. To use another place, choose it here and set `FUNCTION_REGION` to the [Vercel region](https://vercel.com/docs/regions) next to it. Choose **Create deployment**.
 
 ### Make a database user
 
@@ -34,12 +34,12 @@ MongoDB keeps accounts, notes, reminders and dates. There are no tables or schem
 
 This user is for the app. It is not the account you sign in to Atlas with.
 
-### Let Netlify connect
+### Let Vercel connect
 
 1. Open **Network Access** and choose **Add IP address**.
 2. Enter `0.0.0.0/0` and confirm.
 
-Netlify functions have no fixed address, so the database has to accept any address. The long password is what protects it, so never reuse one.
+Vercel functions have no fixed address, so the database has to accept any address. The long password is what protects it, so never reuse one.
 
 ### Copy the connection string
 
@@ -51,11 +51,11 @@ mongodb+srv://pinboard-app:<db_password>@pinboard.abcde.mongodb.net/?retryWrites
 ```
 
 3. Replace `<db_password>`, including the `<` and `>`, with the user's password. If you chose your own password and it has characters such as `@`, `/`, `:` or `#`, they must be [percent-encoded](https://www.mongodb.com/docs/atlas/troubleshoot-connection/#special-characters-in-connection-string-password).
-4. Save the result in Netlify as `MONGODB_URI`. Tick **Contains secret values**. If Netlify refuses, choose the scopes **Builds**, **Functions** and **Runtime**, because a secret cannot be used for post processing.
+4. Save the result in Vercel as `MONGODB_URI`.
 
 ### Make the session secret
 
-Run this and save the result in Netlify as `SESSION_SECRET`:
+Run this and save the result in Vercel as `SESSION_SECRET`:
 
 ```bash
 openssl rand -hex 32
@@ -85,7 +85,7 @@ Then set `MONGODB_URI=mongodb://127.0.0.1:27017` in `.env`.
 
 **Email codes.** With Gmail, turn on 2-step verification, create an [app password](https://myaccount.google.com/apppasswords), and set `SMTP_USER` to your address and `SMTP_PASS` to the app password. For another mail service, also set `SMTP_HOST`, `SMTP_PORT` and `MAIL_FROM`.
 
-**Google.** In [Google Cloud](https://console.cloud.google.com/apis/credentials), create an OAuth client of type **Web application** and add your site's address under **Authorised JavaScript origins**. Set `GOOGLE_CLIENT_ID`. No client secret is needed.
+**Google.** In [Google Cloud](https://console.cloud.google.com/apis/credentials), create an OAuth client of type **Web application** and add your site's address under **Authorised JavaScript origins**. Leave **Authorised redirect URIs** empty. Set `GOOGLE_CLIENT_ID`. No client secret is needed.
 
 The Android and desktop apps can use either one. For Google, they open your browser to finish.
 
@@ -94,12 +94,13 @@ The Android and desktop apps can use either one. For Google, they open your brow
 | Variable | Turns on |
 | :-- | :-- |
 | `GEMINI_API_KEY` | Smarter Capture, reading scans and handwriting, search by meaning. From [aistudio.google.com](https://aistudio.google.com). |
-| `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT` | Alerts in a closed browser. Make the keys with the command below. The subject is `mailto:` and your address. |
+| `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT` | Alerts in a closed browser, together with [step 4](#send-reminders-to-closed-browsers). Make the keys with the command below. The subject is `mailto:` and your address. |
 | `OWNER_EMAIL` | The Control center for you, under Settings. |
 | `ALLOWED_EMAILS` | Only these people can sign in. Without it, anyone can. |
 | `AI_DAILY_LIMIT` | Smart requests per person per day. Default 50. |
 | `FILE_QUOTA_MB` | File space per person. Default 250. |
-| `SITE_URL` | Your address, if Netlify's own is not the right one. |
+| `CRON_SECRET` | Lets the reminder timer in. Any random text of 16 characters or more. |
+| `SITE_URL` | Your address, if Vercel's own is not the right one. |
 
 ```bash
 npx web-push generate-vapid-keys
@@ -107,9 +108,23 @@ npx web-push generate-vapid-keys
 
 ## 4. Deploy
 
-Connect the repository to Netlify. `netlify.toml` holds the rest. Reminders are sent by a function that runs every minute.
+1. In Vercel, choose **Add New, Project** and import the repository.
+2. Open **Environment Variables** and add your values. You can paste a whole `.env` file at once.
+3. Choose **Deploy**. `vercel.json` holds the build settings, so change nothing else.
 
-The Android and desktop apps talk to `https://pinboardai.netlify.app`. To point them at another server, set `VITE_API_BASE` when you build them, and `PINBOARD_SITE` for the desktop app.
+Every push to `main` deploys again.
+
+### Send reminders to closed browsers
+
+The phone and desktop apps ring by themselves. A closed browser needs the server to be called every 5 minutes. Vercel's free plan only runs a job once a day, so use a free timer such as [cron-job.org](https://cron-job.org):
+
+1. Create a job with the address `https://your-site/api/dispatch`, every 5 minutes.
+2. Add a header named `Authorization` with the value `Bearer ` followed by your `CRON_SECRET`.
+3. Run it once. The answer should be `{"sent":0,"purged":0}`.
+
+### Point the apps at your server
+
+The Android and desktop apps talk to the address in `homepage` in `package.json`. Change it, then publish the apps again.
 
 ## 5. Publish the apps
 
@@ -124,7 +139,3 @@ To make a new keystore:
 ```bash
 keytool -genkeypair -keystore pinboard.jks -storetype PKCS12 -alias pinboard -keyalg RSA -keysize 4096 -validity 10950
 ```
-
-## Moving from version 2
-
-Version 2 kept accounts in Supabase. Version 3 does not read it, so export anything you need before you delete that project.

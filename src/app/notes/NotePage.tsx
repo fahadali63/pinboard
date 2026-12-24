@@ -7,7 +7,7 @@ import { TableKit } from '@tiptap/extension-table';
 import { Placeholder } from '@tiptap/extensions';
 import type { Doc, Note } from '../../../shared/types';
 import { docToPlain, hashtags, notePreview, textToNodes, titleFrom } from '../../../shared/doc';
-import { api, blobToBase64 } from '../../lib/api';
+import { api, blobToBase64, MAX_READ } from '../../lib/api';
 import { back, go, liveNotes, newNote, purgeNote, saveNote, setState, state, toast, trashNotes, useStore } from '../../lib/store';
 import { MAX_FILE, saveFile } from '../../lib/files';
 import { decryptNote, encryptNote, isUnlocked, unlock } from '../../lib/crypto';
@@ -170,7 +170,7 @@ export function NoteEditor({ note, wide }: { note: Note; wide: boolean }) {
       const x = await saveFile(blob, name, 'audio');
       let text = '';
       const s = state();
-      if (s.config?.ai && s.session && s.online && blob.size < 4e6) text = await api<{ text: string }>('/api/vision', { mode: 'transcribe', data: await blobToBase64(blob), mime: blob.type }).then((o) => o.text).catch(() => '');
+      if (s.config?.ai && s.session && s.online && blob.size <= MAX_READ) text = await api<{ text: string }>('/api/vision', { mode: 'transcribe', data: await blobToBase64(blob), mime: blob.type }).then((o) => o.text).catch(() => '');
       insert({ type: 'media', attrs: { path: x.id, kind: 'audio', name, mime: x.mime, size: blob.size, text } });
     } catch (e) { toast((e as Error).message); }
   }

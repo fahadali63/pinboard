@@ -13,8 +13,8 @@ declare global { interface Window { pinboardDesktop?: Desktop } }
 export const desktop = window.pinboardDesktop;
 export const isAndroid = Capacitor.isNativePlatform();
 export const isNative = isAndroid || !!desktop;
-/** The address of the server. Same origin on the web; built into the apps. */
-export const API_BASE = isNative ? (import.meta.env.VITE_API_BASE as string | undefined) || 'https://pinboardai.netlify.app' : '';
+/** The address of the server. Same origin on the web; built into the apps from `homepage` in package.json. */
+export const API_BASE = isNative ? import.meta.env.VITE_API_BASE as string : '';
 export const SITE = isNative ? API_BASE : location.origin;
 export const VERSION = __APP_VERSION__;
 export const isMac = /mac|iphone|ipad/i.test(navigator.userAgent);

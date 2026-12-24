@@ -60,16 +60,16 @@ That opens the website at `http://localhost:5173` and the app at `/app/`, with t
 
 To publish a new version: change `version` in `package.json`, then **Actions, Release, Run workflow**. It builds each app, tries it on a real Windows, Mac, Linux and Android system, and publishes the downloads.
 
-<p align="center"><img src="docs/readme/server.webp" alt="How it fits together: the Android, desktop and web apps save on your device. If you are signed in, Netlify Functions sync that with MongoDB, and use Gemini, email and push when they are set up." width="100%"></p>
+<p align="center"><img src="docs/readme/server.webp" alt="How it fits together: the Android, desktop and web apps save on your device. If you are signed in, a server on Vercel syncs that with MongoDB, and uses Gemini, email and push when they are set up." width="100%"></p>
 
-<p align="center"><a href="INSTRUCTIONS.md"><img src="docs/readme/setup.webp" alt="Run your own. Free MongoDB, free Netlify, about 20 minutes. Read the instructions." width="100%"></a></p>
+<p align="center"><a href="INSTRUCTIONS.md"><img src="docs/readme/setup.webp" alt="Run your own. Free MongoDB, free Vercel, about 20 minutes. Read the instructions." width="100%"></a></p>
 
 | Folder | Holds |
 | :-- | :-- |
 | `src/app` | Every app screen |
 | `src/site`, `index.html` | The website |
 | `src/lib`, `shared` | Storage, sync, alerts and plain-language parsing |
-| `netlify` | The server |
+| `server` | The server |
 | `desktop`, `android` | The app shells |
 
 <p align="center"><a href="INSTRUCTIONS.md">Instructions</a> · <a href="CONTEXT.md">Context</a> · <a href="SECURITY.md">Security</a> · <a href="https://github.com/fahadali63/pinboard/issues">Report a problem</a></p>

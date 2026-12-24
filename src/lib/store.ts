@@ -194,7 +194,7 @@ async function round() {
     const batch: OpRec[] = [];
     let bytes = 0;
     for (const o of pending.values()) {
-      bytes += JSON.stringify(o.patch ?? '').length;
+      bytes += new Blob([JSON.stringify(o.patch ?? '')]).size;
       if (batch.length && (bytes > 3_000_000 || batch.length >= 300)) break;
       batch.push(o);
     }

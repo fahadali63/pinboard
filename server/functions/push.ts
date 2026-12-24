@@ -1,5 +1,4 @@
 // POST /api/push { subscription }  turns alerts on for this browser · DELETE { endpoint } turns them off
-import type { Config } from '@netlify/functions';
 import { db } from '../lib/db.ts';
 import { handler, json, requireUser, sha256 } from '../lib/env.ts';
 
@@ -30,4 +29,4 @@ export default handler(async (req) => {
   return json({ ok: true });
 });
 
-export const config: Config = { path: '/api/push' };
+export const paths = ['/api/push'];

@@ -1,6 +1,5 @@
 // POST /api/reminder-action { user, id, action: complete|snooze, exp, sig, minutes? }
 // Called from the buttons on a notification; the signature stands in for a login.
-import type { Config } from '@netlify/functions';
 import { db, profileOf, serverPatch } from '../lib/db.ts';
 import { handler, json, safeEqual } from '../lib/env.ts';
 import { signAction } from '../lib/notify.ts';
@@ -27,4 +26,4 @@ export default handler(async (req) => {
   return json({ ok: true, next: next?.toISOString() ?? null });
 });
 
-export const config: Config = { path: '/api/reminder-action' };
+export const paths = ['/api/reminder-action'];

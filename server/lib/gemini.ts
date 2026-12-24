@@ -12,7 +12,7 @@ export async function gemini<T>(opts: {
   parts: Part[];
   schema: Record<string, unknown>;
   temperature?: number;
-  /** "low" keeps answers fast; Netlify cuts a request off at about 26 seconds. */
+  /** "low" keeps answers fast; people should not wait more than about 26 seconds. */
   thinking?: 'low' | 'high';
   timeoutMs?: number;
 }): Promise<T> {

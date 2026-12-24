@@ -1,6 +1,5 @@
 // GET /api/me     the account, storage used, and a fresh session token now and then
 // DELETE /api/me  deletes the account and everything in it
-import type { Config } from '@netlify/functions';
 import { db } from '../lib/db.ts';
 import { handler, json, requireUser, signSession } from '../lib/env.ts';
 import { quotaBytes, removeFiles, usageOf } from '../lib/files.ts';
@@ -20,4 +19,4 @@ export default handler(async (req) => {
   return json({ user: { id: user.id, email: user.email, name: user.name, owner: user.owner }, storage: { used, limit: quotaBytes() }, ...(user.renew && u ? { token: await signSession(u) } : {}) });
 });
 
-export const config: Config = { path: '/api/me' };
+export const paths = ['/api/me'];

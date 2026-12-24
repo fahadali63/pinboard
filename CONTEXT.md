@@ -30,7 +30,8 @@ Pinboard keeps notes, reminders and important dates on one board. One codebase m
 | `src/lib/notify.ts` | Plans alerts for each platform |
 | `src/lib/device.ts`, `platform.ts` | Everything that differs between browser, desktop and Android |
 | `shared` | Used by both sides: types, repeats, dates, and the plain-language parser |
-| `netlify/functions`, `netlify/lib` | The server, under `/api/*` |
+| `server` | The server, under `/api/*` and `/cal/*`. `router.ts` lists the addresses, `functions` answers them |
+| `scripts/vercel.mjs` | Packs the website and the server for Vercel, with headers and redirects |
 | `desktop` | The Electron shell. Serves `dist-native` on `app://pinboard` |
 | `android` | The Capacitor project. Runs on `https://localhost` |
 | `src/tokens.css` | Colours, type, spacing and motion from the design |
@@ -44,14 +45,14 @@ Screens use hash routes: `#/board`, `#/note/ID`, `#/reminders`, `#/dates`, `#/se
 
 ## Data
 
-MongoDB holds everything for signed-in people. Collections and indexes are made in `netlify/lib/db.ts`.
+MongoDB holds everything for signed-in people. Collections and indexes are made in `server/lib/db.ts`.
 
 - `rows` has every note, reminder, date, folder and list, one document each, with the owner and a revision number. `/api/sync` sends changes and returns what is newer.
 - `users`, `logins`, `devices`: accounts, waiting sign-in codes, and sign-ins from the apps.
-- `files`: details of photos, scans and recordings. The bytes are in Netlify Blobs, or in `chunks` when Blobs is not there.
+- `files`: details of photos, scans and recordings. The bytes are in `chunks`. A free Atlas cluster holds 512 MB in all.
 - `push`, `alerts`, `feeds`, `vectors`, `usage`, `counters`: browser alerts, what was sent, calendar links, search, and limits.
 
-The live database is a free Atlas cluster in Mumbai (AWS `ap-south-1`). The functions run in Ohio (`us-east-2`), so each query crosses the world. If sync ever feels slow, move one next to the other.
+The live database is a free Atlas cluster in Mumbai (AWS `ap-south-1`). The server runs next to it, in Vercel's `bom1`.
 
 ## Sign-in
 
@@ -63,14 +64,17 @@ An email code or link, or Google. The Android and desktop apps can also finish i
 | :-- | :-- |
 | Android | Alarms planned on the phone. They ring with the app closed and offline |
 | Desktop | The app waits in the tray and shows them |
-| Browser, signed in | Web push from `dispatch`, which runs every minute |
+| Browser, signed in | Web push from `/api/dispatch`, called every 5 minutes by a timer, so up to 5 minutes late |
 | Browser, no account | Only while Pinboard is open |
 
 ## Things that have caught us out
 
 - **Never `await` a Capacitor plugin.** A plugin answers to any method name, `then` included, so the wait never ends. Await the module and take the plugin from it, as `src/lib/notify.ts` does.
+- The app id `app.netlify.pinboardai` has nothing to do with hosting. Never change it: Android would install a second app instead of updating the first.
 - `web-push` has no default export. Use `import * as webpush`.
 - The Capacitor command line needs Node 24.
+- Vercel refuses requests and replies over 4.5 MB. Files travel in 4 MB parts, and sync in pages.
+- Vercel's free plan allows 12 functions and one job run a day. That is why the server is one function and the timer is outside.
 - The site's Content-Security-Policy blocks inline scripts. Put scripts in files.
 - The apps always talk to the live site. A change to an `/api` reply must still work with apps people already installed.
 
@@ -84,12 +88,12 @@ An email code or link, or Google. The Android and desktop apps can also finish i
 | Decision | Why |
 | :-- | :-- |
 | MongoDB instead of Supabase | Requested by the owner. Sign-in and sync are now our own code, with no database rules to maintain |
+| Vercel instead of Netlify | Requested by the owner, after the Netlify account ran out of credits |
 | Works without an account | Anyone can try it at once, and an outage never locks people out |
 | Electron and Capacitor | One set of screens for every device |
 | No store listings yet | Downloads come from GitHub. Windows and Mac warn once, because the apps have no paid certificate |
 
 ## Still open
 
-- Data from version 2 is in Supabase and is not moved by itself.
 - Gemini, real email and Google sign-in need live keys to be tried end to end.
 - There is no iPhone app. The web app can be added to the Home Screen.
