@@ -27,6 +27,7 @@ Pinboard keeps notes, reminders and important dates on one board. One codebase m
 | `app/index.html`, `src/main.tsx`, `src/app` | The app's screens, React 19 |
 | `src/app/notes` | The editor (TipTap), drawing and scanning. Loaded only when a note opens |
 | `src/lib/store.ts` | All data and settings: zustand over IndexedDB, plus sync |
+| `src/lib/today.ts` | Counts for today and this week, and what falls on a day. The Board, Dashboard and Reminders all use it |
 | `src/lib/notify.ts` | Plans alerts for each platform |
 | `src/lib/device.ts`, `platform.ts` | Everything that differs between browser, desktop and Android |
 | `shared` | Used by both sides: types, repeats, dates, and the plain-language parser |
@@ -41,7 +42,16 @@ Pinboard keeps notes, reminders and important dates on one board. One codebase m
 
 ## Addresses inside the app
 
-Screens use hash routes: `#/board`, `#/note/ID`, `#/reminders`, `#/dates`, `#/settings`, `#/control`, `#/signin` and so on. The website sends people who already use Pinboard to `/app/`. `/?site` always shows the website.
+Screens use hash routes: `#/board`, `#/dashboard`, `#/note/ID`, `#/reminders`, `#/dates`, `#/settings`, `#/control`, `#/signin` and so on. The website sends people who already use Pinboard to `/app/`. `/?site` always shows the website.
+
+## Dashboard
+
+What is due, coming up, open and done, with up next, today's schedule and the week. It reads only what is on the device, so it needs no account and no connection. The Board stays the opening page. On a computer the Dashboard is in the side menu; on a phone it is a switch at the top of the Board, because a fifth place in the bottom bar does not fit.
+
+- Days are the device's calendar days, and weeks start on Monday. Subtasks are not counted.
+- A repeating reminder that is ticked moves on and leaves a finished copy, and the copy is what counts as done. Hourly ones leave no copy, so they are not counted. "Clear" in Done also removes them from the week.
+- Adding a to-do there opens Capture, so rule 2 still holds.
+- Connected calendars show in Schedule only.
 
 ## Data
 
@@ -80,7 +90,7 @@ An email code or link, or Google. The Android and desktop apps can also finish i
 
 ## Tests
 
-- `npm test`: the parser, repeats and dates. With `MONGODB_URI` set, also the server.
+- `npm test`: the parser, repeats, dates and the Dashboard's counts in several time zones. Needs Node 24. With `MONGODB_URI` set, also the server.
 - The Release workflow opens each built app and uses it. On Android it sets a reminder, closes the app and waits for the alert.
 
 ## Decisions
@@ -91,9 +101,11 @@ An email code or link, or Google. The Android and desktop apps can also finish i
 | Vercel instead of Netlify | Requested by the owner, after the Netlify account ran out of credits |
 | Works without an account | Anyone can try it at once, and an outage never locks people out |
 | Electron and Capacitor | One set of screens for every device |
+| Dashboard inside Pinboard, instead of the separate Task Hub app | Task Hub needed its own host, database and sync, and relied on Supabase and Netlify |
 | No store listings yet | Downloads come from GitHub. Windows and Mac warn once, because the apps have no paid certificate |
 
 ## Still open
 
 - Gemini, real email and Google sign-in need live keys to be tried end to end.
+- Left out of the Dashboard, for the owner to decide: Google Calendar, Google Tasks and Gmail (they need a Google client secret, stored sign-in tokens and sensitive permissions), a people list and a time tracker.
 - There is no iPhone app. The web app can be added to the Home Screen.

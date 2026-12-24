@@ -3,7 +3,7 @@ import type { Note } from '../../shared/types';
 import { createFolder, deleteFolder, go, liveNotes, newNote, openCapture, openSearch, purgeNote, renameFolder, restoreNotes, saveNote, saveSettings, startNoteWith, sync, toast, trashNotes, useStore } from '../lib/store';
 import { fileUrl } from '../lib/files';
 import { greeting, initials, longDay, noteStamp, paperOf, plural, relDay, timeOf, dayDiff } from '../lib/format';
-import { confirm, Icon, IB, Link, openMenu, prompt, Ring, useHold, useWide, type MenuItem } from './ui';
+import { confirm, Icon, IB, Link, openMenu, prompt, Ring, Seg, useHold, useWide, type MenuItem } from './ui';
 import { Sticker, Wave } from './art';
 import { render, isDark, type InkAttrs } from './notes/ink';
 import { remindAbout } from './notes/helpers';
@@ -43,6 +43,7 @@ function Home({ folder, tag }: { folder?: string; tag?: string }) {
       {!wide && (plain ? <TopBar sub={t.dueToday ? `${plural(t.dueToday, 'thing')} today` : 'Nothing due today'} />
         : <div className="mhead"><IB icon="chevron-left" label="Back to Board" onClick={() => go('board')} /><h1 className="h2 grow ell">{here?.name ?? `#${tag}`}</h1>{here && <IB icon="more" label="Folder options" onClick={(e) => openMenu(e, folderMenu(here.id, here.name))} />}</div>)}
       {plain ? <>
+        {!wide && <BoardTabs on="board" />}
         {wide ? null : <h1 className="hello" style={{ padding: '4px 4px 0' }}>{greeting()}{firstName(name) ? `, ${firstName(name)}.` : '.'}<span className="serif">{t.dueToday ? 'Here is today.' : 'All clear for now.'}</span></h1>}
         {wide && <div className="phead"><div><h1 className="h-xl">{greeting()}{firstName(name) ? `, ${firstName(name)}.` : '.'}</h1><p>{t.dueToday ? `${plural(t.dueToday, 'thing')} to do today.` : 'Nothing due today.'}</p></div></div>}
         {!wide && <AddBar />}
@@ -65,6 +66,8 @@ function Home({ folder, tag }: { folder?: string; tag?: string }) {
     </div>
   );
 }
+/** On a phone the Dashboard sits next to the Board, so the bar at the bottom keeps its four places. */
+export const BoardTabs = ({ on }: { on: 'board' | 'dashboard' }) => <Seg label="Board view" value={on} set={(v) => go(v)} options={[{ v: 'board', l: 'Board' }, { v: 'dashboard', l: 'Dashboard' }]} />;
 export const folderMenu = (id: string, name: string): MenuItem[] => [
   { icon: 'pencil', label: 'Rename', run: async () => { const v = await prompt({ title: 'Rename folder', value: name }); if (v) renameFolder(id, v); } },
   { icon: 'trash', label: 'Delete folder', danger: true, run: async () => { if (await confirm({ title: `Delete ${name}?`, text: 'Its notes stay on your Board.', ok: 'Delete', danger: true })) { deleteFolder(id); go('board'); } } },

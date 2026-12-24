@@ -1,0 +1,123 @@
+import { useEffect, useRef, useState } from 'react';
+import { go, openCapture, state, tzNow, useStore } from '../lib/store';
+import { listNames } from '../lib/actions';
+import { longDay, plural } from '../lib/format';
+import { asTodo } from '../lib/today';
+import { Icon, Link, Ring, useWide } from './ui';
+import { Sticker } from './art';
+import { BoardTabs, TopBar } from './Board';
+import { dateEvs, Item, reminderEvs, Timeline } from './Reminders';
+import { useDays, useToday } from './data';
+
+type Today = ReturnType<typeof useToday>;
+const TRY = ['Call mum at 6', 'Pay rent on the 1st every month', 'Water the plants every Sunday'];
+
+export function Dashboard() {
+  const wide = useWide();
+  const t = useToday();
+  const reminders = useStore((s) => s.reminders);
+  const lists = useStore((s) => s.lists);
+  const loading = useStore((s) => s.firstSync);
+  const now = new Date();
+  const evs = [...dateEvs(useDays(), now), ...reminderEvs(reminders, lists, now)];
+  const fresh = !reminders.length && !evs.length;
+  return (
+    <div className="in">
+      {wide ? <div className="phead"><div><h1 className="h-xl">Dashboard</h1><p>{longDay()}</p></div></div> : <><TopBar title="Dashboard" /><BoardTabs on="dashboard" /></>}
+      {fresh && loading ? <div className="two" role="status" aria-label="Loading">{[0, 1, 2, 3].map((i) => <div key={i} className="sk" style={{ height: 108, borderRadius: 24 }} />)}</div>
+        : fresh ? <Fresh /> : <>
+          <Stats t={t} />
+          <div className="dash2">
+            <div className="col gap24"><UpNext t={t} /><section className="col gap8"><Head title="Today's schedule" to="reminders/schedule" link="Open Schedule" />{evs.length ? <Timeline evs={evs} today /> : <p className="card muted">No reminders or dates today.</p>}</section></div>
+            <div className="col gap16"><Progress t={t} /><Week t={t} /></div>
+          </div>
+        </>}
+    </div>
+  );
+}
+
+const Head = ({ title, to, link }: { title: string; to: string; link: string }) => <div className="sect" style={{ padding: '0 4px' }}><h2 className="h3">{title}</h2><Link to={to} className="chip sm" aria-label={link}>See all</Link></div>;
+
+function Stats({ t }: { t: Today }) {
+  const all = [
+    ['reminders', 'To do today', t.dueToday, t.overdue.length ? `${t.overdue.length} overdue` : 'None overdue', t.overdue.length > 0],
+    ['reminders/schedule', 'Coming up', t.later.length, `${t.soon} in the next 7 days`, false],
+    ['reminders/all', 'Open', t.open.length, `${t.undated} without a date`, false],
+    ['reminders/done', 'Done today', t.done.length, `${t.weekDone} this week`, false],
+  ] as const;
+  return <div className="stats4">{all.map(([to, l, n, sub, bad]) => <Link key={l} to={to} className="stat"><b style={{ fontWeight: 500 }}>{l}</b><span><span className="num" style={{ display: 'block' }}>{n}</span><span className={`l ${bad ? 'dangertext' : ''}`}>{sub}</span></span></Link>)}</div>;
+}
+
+/** Opens Capture with what was typed, so it is shown before it is saved. */
+function QuickAdd() {
+  const [v, setV] = useState('');
+  const add = () => {
+    if (!v.trim()) return;
+    openCapture({ text: asTodo(v, { tz: tzNow(), defaultTime: state().profile.settings.defaultTime, lists: listNames() }) });
+    setV('');
+  };
+  return <form className="addbar" onSubmit={(e) => { e.preventDefault(); add(); }}><input aria-label="Add a to-do" placeholder="Add a to-do" value={v} onChange={(e) => setV(e.target.value)} /><button className="ib ink" aria-label="Add to-do" disabled={!v.trim()}><Icon name="plus" /></button></form>;
+}
+
+function UpNext({ t }: { t: Today }) {
+  const box = useRef<HTMLDivElement>(null);
+  const ticked = useRef<number | null>(null);
+  const list = [...t.overdue, ...t.open.filter((r) => !t.overdue.includes(r))].slice(0, 5);
+  // A ticked row leaves the list. Keep the keyboard's place instead of dropping back to the top of the page.
+  useEffect(() => {
+    const at = ticked.current;
+    ticked.current = null;
+    if (at === null || document.activeElement !== document.body) return;
+    const checks = box.current!.querySelectorAll<HTMLElement>('.check');
+    (checks[Math.min(at, checks.length - 1)] ?? box.current)?.focus({ preventScroll: true });
+  }, [t.open]);
+  return (
+    <section className="col gap8">
+      <Head title="Up next" to="reminders/all" link="See all open reminders" />
+      <QuickAdd />
+      <div ref={box} tabIndex={-1} className="col gap8" style={{ outline: 0 }} onClickCapture={(e) => { const c = (e.target as HTMLElement).closest('.check'); if (c) ticked.current = [...box.current!.querySelectorAll('.check')].indexOf(c); }}>
+        {list.map((r) => <Item key={r.id} r={r} />)}
+        {!list.length && <p className="card muted">Nothing left to do. Add something above when it comes up.</p>}
+      </div>
+      {t.open.length > list.length && <span className="small muted" style={{ padding: '0 4px' }}>and {t.open.length - list.length} more</span>}
+    </section>
+  );
+}
+
+function Progress({ t }: { t: Today }) {
+  const part = t.total ? t.done.length / t.total : 0;
+  return (
+    <section className="prog" aria-label="Today's progress">
+      <Ring value={part} size={112} stroke={12}><b className="num" style={{ fontSize: 24 }}>{Math.round(part * 100)}%</b></Ring>
+      <div className="grow"><h2 className="h3">Today's progress</h2><p className="small muted" style={{ marginTop: 4 }}>{!t.total ? 'Nothing due today.' : t.dueToday ? `${t.done.length} of ${t.total} done.` : `All ${t.total} done.`}</p></div>
+    </section>
+  );
+}
+
+function Week({ t }: { t: Today }) {
+  const max = Math.max(1, ...t.week.map((d) => d.count));
+  return (
+    <section className="weekc">
+      <h2 className="h3">Done this week</h2>
+      <p className="small">{t.weekDone ? `${plural(t.weekDone, 'to-do')} finished since Monday.` : 'Tick something off and it shows up here.'}</p>
+      <ol>{t.week.map((d) => <li key={+d.day} className={d.ahead === 0 ? 'td' : ''} title={d.ahead > 0 ? undefined : `${longDay(d.day)}: ${d.count} done`}>
+        <span className="sr">{longDay(d.day)}{d.ahead === 0 ? ', today' : ''}: {d.ahead > 0 ? 'still to come' : `${d.count} done`}</span>
+        <span className="bar" aria-hidden="true">{d.ahead <= 0 && <b>{d.count}</b>}<i style={{ height: `${(d.count / max) * 100}px` }} /></span>
+        <span aria-hidden="true">{d.day.toLocaleDateString(undefined, { weekday: 'short' })}</span>
+      </li>)}</ol>
+    </section>
+  );
+}
+
+function Fresh() {
+  return (
+    <div className="empty" style={{ flex: 1, minHeight: 420, gap: 16 }}>
+      <Sticker badge="check" tone="volt" pin={false} />
+      <h2 className="h1">Your day, in one place</h2>
+      <p>Add your first to-do. What's due, what's next and what you've finished will show up here.</p>
+      <div style={{ width: 'min(440px, 100%)' }}><QuickAdd /></div>
+      <div className="row gap8 wrap" style={{ justifyContent: 'center' }}>{TRY.map((x) => <button key={x} className="chip line" onClick={() => openCapture({ text: x })}>{x}</button>)}</div>
+      <button className="btn quiet sm" onClick={() => go('dates')}>Or add a birthday in Dates</button>
+    </div>
+  );
+}

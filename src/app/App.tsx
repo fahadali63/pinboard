@@ -9,6 +9,7 @@ import { Logo, Mark, Sticker } from './art';
 import { AddBar, addFolder, Board, mainMenu } from './Board';
 import { newList, Reminders } from './Reminders';
 import { Dates } from './Dates';
+import { Dashboard } from './Dashboard';
 import { Capture, Search } from './Capture';
 import { About, Control, Help, PAGES, Privacy, Settings } from './Settings';
 import { Approve, LinkSignIn, SignIn, StartWithout, Tour, TurnOn, Welcome } from './Gate';
@@ -87,6 +88,7 @@ function Main({ page }: { page: string }) {
   switch (page) {
     case 'note': return null;
     case 'reminders': return <Reminders />;
+    case 'dashboard': return <Dashboard />;
     case 'dates': return <Dates />;
     case 'settings': return <Settings />;
     case 'control': return <Control />;
@@ -103,13 +105,13 @@ const NAV = [['board', 'Board', 'board'], ['reminders', 'Reminders', 'bell'], ['
 function Shell({ page }: { page: string }) {
   const wide = useWide();
   const path = useStore((s) => s.route.path);
-  const section = page === 'note' ? 'board' : NAV.some(([k]) => k === page) ? page : 'settings';
+  const section = page === 'note' ? 'board' : page === 'dashboard' ? page : NAV.some(([k]) => k === page) ? page : 'settings';
   const key = path.slice(0, 3).join('/');
   const inner = page === 'note' ? <Suspense fallback={<div className="ed" style={{ background: 'var(--surface)' }} />}><NotePage id={path[1]} /></Suspense> : null;
   if (wide) return <div className="shell"><Side section={section} /><main className="main"><Top />{inner ?? <div className="scroll" key={key} tabIndex={-1}><Notice /><Main page={page} /></div>}</main></div>;
   if (inner) return inner;
   const root = path.length === 1 || (page === 'reminders' && ['lists', 'schedule'].includes(path[1])) || page === 'board';
-  return <main className={`page ${root ? '' : 'bare'}`} key={key}><Notice /><Main page={page} />{root && <div className="mnav"><nav aria-label="Main">{NAV.map(([k, l, i]) => <Link key={k} to={k} aria-current={section === k ? 'page' : undefined} aria-label={l}><Icon name={i} /><span>{l}</span></Link>)}</nav><IB icon="plus" label="Add anything" tone="volt plus" iconSize={24} onClick={() => openCapture()} /></div>}</main>;
+  return <main className={`page ${root ? '' : 'bare'}`} key={key}><Notice /><Main page={page} />{root && <div className="mnav"><nav aria-label="Main">{NAV.map(([k, l, i]) => <Link key={k} to={k} aria-current={section === k ? 'page' : section === 'dashboard' && k === 'board' ? 'true' : undefined} aria-label={l}><Icon name={i} /><span>{l}</span></Link>)}</nav><IB icon="plus" label="Add anything" tone="volt plus" iconSize={24} onClick={() => openCapture()} /></div>}</main>;
 }
 
 /** One line at the top when something needs saying: offline, not synced, a new version. */
@@ -138,7 +140,7 @@ function Side({ section }: { section: string }) {
     <nav className="side" aria-label="Main">
       <Logo size={26} on="dark" />
       <button className="sfind" onClick={openSearch}><Icon name="search" size={18} />Search<span className="kbd">{mod} K</span></button>
-      {([['board', 'Board', 'board', live.length], ['reminders', 'Reminders', 'bell', t.dueToday], ['dates', 'Dates', 'gift', soon]] as const).map(([k, l, i, n]) => <Link key={k} to={k} aria-current={section === k ? 'page' : undefined}><Icon name={i} size={19} />{l}{n > 0 && <span className="n">{n}</span>}</Link>)}
+      {([['board', 'Board', 'board', live.length], ['dashboard', 'Dashboard', 'activity', 0], ['reminders', 'Reminders', 'bell', t.dueToday], ['dates', 'Dates', 'gift', soon]] as const).map(([k, l, i, n]) => <Link key={k} to={k} aria-current={section === k ? 'page' : undefined}><Icon name={i} size={19} />{l}{n > 0 && <span className="n">{n}</span>}</Link>)}
       {section === 'board' && <><div className="over">Folders<button aria-label="New folder" title="New folder" onClick={addFolder}><Icon name="plus" size={15} /></button></div>{sorted(s.folders).map((f) => <Link key={f.id} to={`board/folder/${f.id}`} aria-current={is(`board/folder/${f.id}`)}><Icon name="folder" size={18} /><span className="ell">{f.name}</span><span className="n">{live.filter((n) => n.folder_id === f.id).length}</span></Link>)}{!s.folders.length && <span className="small" style={{ padding: '0 12px', color: '#8d9287' }}>None yet</span>}
         {!!tags.length && <><div className="over">Tags</div>{tags.map((l) => <Link key={l} to={`board/tag/${encodeURIComponent(l)}`} aria-current={is(`board/tag/${l}`)}><Icon name="tag" size={18} />{l}</Link>)}</>}</>}
       {section === 'reminders' && <><div className="over">Smart lists</div>{([['reminders', 'Today', 'calendar', t.dueToday], ['reminders/schedule', 'Schedule', 'clock', 0], ['reminders/flagged', 'Flagged', 'flag', t.open.filter((r) => r.flagged).length], ['reminders/all', 'All', 'list', t.open.length], ['reminders/done', 'Done', 'circle-check', 0]] as const).map(([to, l, i, n]) => <Link key={to} to={to} aria-current={is(to)}><Icon name={i} size={18} />{l}{n > 0 && <span className="n">{n}</span>}</Link>)}

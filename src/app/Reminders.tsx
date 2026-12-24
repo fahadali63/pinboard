@@ -1,12 +1,13 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
-import type { Reminder, Repeat } from '../../shared/types';
-import { describeRepeat, nextDue } from '../../shared/recur';
+import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
+import type { Reminder, ReminderList, Repeat } from '../../shared/types';
+import { describeRepeat } from '../../shared/recur';
 import { createList, createReminder, deleteList, deleteReminder, go, openCapture, saveList, saveReminder, snooze, sorted, toast, toggleReminder, tzNow, useStore } from '../lib/store';
 import { clock, dayDiff, dueLabel, fromInputs, isOverdue, isToday, LIST_COLORS, listColor, longDay, plural, relDay, safeUrl, startOfDay, timeOf, toDateInput, toTimeInput } from '../lib/format';
+import { onDay } from '../lib/today';
 import { useCalendarEvents, type CalEvent } from '../lib/calendar';
 import { Check, confirm, Icon, IB, Link, openMenu, prompt, Ring, Row, Sheet, Switch, useWide, useTick, type MenuItem } from './ui';
 import { Sticker } from './art';
-import { useDays, useToday, ymdDate } from './data';
+import { useDays, useToday, ymdDate, type Coming } from './data';
 import { TopBar } from './Board';
 
 export function Reminders() {
@@ -77,7 +78,7 @@ function ListView({ view, arg, wide, open }: { view: string; arg?: string; wide:
   const mine = view === 'flagged' ? t.open.filter((r) => r.flagged) : view === 'list' ? t.open.filter((r) => r.list_id === arg) : t.open;
   const done = view === 'list' ? reminders.filter((r) => r.list_id === arg && r.completed_at && !r.parent_id).sort((a, b) => b.completed_at!.localeCompare(a.completed_at!)).slice(0, 15) : [];
   const title = today ? 'Today' : view === 'flagged' ? 'Flagged' : view === 'all' ? 'All' : list?.name ?? 'List';
-  const late = today ? t.overdue : mine.filter(isOverdue), rest = today ? t.today : mine.filter((r) => !isOverdue(r));
+  const late = today ? t.overdue : mine.filter((r) => isOverdue(r)), rest = today ? t.today : mine.filter((r) => !isOverdue(r));
   const init = today ? { due_at: at(0, new Date().getHours() < 20 ? `${new Date().getHours() + 1}:00` : '21:00') } : view === 'flagged' ? { flagged: true } : view === 'list' ? { list_id: arg } : {};
   const menu = list && <IB icon="more" label="List options" tone={wide ? '' : 'soft'} onClick={(e) => openMenu(e, listMenu(list.id, list.name, list.color))} />;
   const count = late.length + rest.length;
@@ -142,19 +143,23 @@ function Done({ wide }: { wide: boolean }) {
 
 // ── Schedule ──
 
-/** Every reminder on `day`, with repeating ones shown on the days they come back. */
-function onDay(reminders: Reminder[], day: Date) {
-  const from = startOfDay(day), to = new Date(from.getFullYear(), from.getMonth(), from.getDate() + 1);
-  const out: { r: Reminder; at: Date }[] = [];
-  for (const r of reminders) {
-    if (r.parent_id || !r.due_at) continue;
-    let d: Date | null = new Date(r.due_at);
-    if (!r.completed_at && r.repeat && r.repeat.freq !== 'hourly' && d < from) d = nextDue(r.due_at, r.repeat, tzNow(), new Date(from.getTime() - 1));
-    if (d && d >= from && d < to) out.push({ r, at: d });
-  }
-  return out.sort((a, b) => a.at.getTime() - b.at.getTime());
+export type Ev = { key: string; at: Date | null; title: string; sub: string; color: string; done?: boolean; run?: () => void };
+
+export const dateEvs = (days: Coming[], d: Date) => days.filter((x) => dayDiff(ymdDate(x.occ), d) === 0).map((x): Ev => ({ key: x.item.id, at: null, title: x.item.title, sub: 'Dates', color: 'var(--list-lilac)', run: () => go(x.item.kind === 'mine' ? `dates/day/${x.item.id}` : 'dates') }));
+export const reminderEvs = (reminders: Reminder[], lists: ReminderList[], d: Date) => onDay(reminders, d, tzNow()).map(({ r, at: a }): Ev => ({ key: r.id, at: r.all_day ? null : a, title: r.title, sub: [r.all_day ? 'All day' : timeOf(a), lists.find((l) => l.id === r.list_id)?.name].filter(Boolean).join(' · '), color: listColor(lists.find((l) => l.id === r.list_id)?.color), done: !!r.completed_at, run: () => openRem(r.id) }));
+
+/** One day from morning to night, with a line at the current time when it is today. */
+export function Timeline({ evs, today }: { evs: Ev[]; today: boolean }) {
+  const timed = evs.filter((e) => e.at).sort((a, b) => a.at!.getTime() - b.at!.getTime()), whole = evs.filter((e) => !e.at);
+  const now = new Date();
+  const cut = timed.findIndex((e) => e.at! > now);
+  const nowLine = <div key="now" className="nowl" aria-label={`Now, ${timeOf(now)}`} />;
+  const one = (e: Ev) => { const inner = <><i style={{ background: e.color }} /><span className="grow"><b style={{ display: 'block' }}>{e.title}</b><span className="m">{e.sub}</span></span></>; return e.run ? <button className={`ev ${e.done ? 'done' : ''}`} onClick={e.run}>{inner}</button> : <div className="ev">{inner}</div>; };
+  return <>
+    {!!whole.length && <div className="tl"><span className="hr">All day</span><div className="col gap8">{whole.map((e) => <Fragment key={e.key}>{one(e)}</Fragment>)}</div></div>}
+    <div className="tl">{timed.flatMap((e, i) => [today && i === cut ? nowLine : null, <span key={`h${e.key}`} className="hr">{timeOf(e.at!)}</span>, <Fragment key={e.key}>{one(e)}</Fragment>])}{today && cut < 0 && !!timed.length && nowLine}</div>
+  </>;
 }
-type Ev = { key: string; at: Date | null; title: string; sub: string; color: string; done?: boolean; run?: () => void };
 
 function Schedule({ wide }: { wide: boolean }) {
   const reminders = useStore((s) => s.reminders);
@@ -167,21 +172,16 @@ function Schedule({ wide }: { wide: boolean }) {
   const add = (d: Date, n: number) => new Date(d.getFullYear(), d.getMonth(), d.getDate() + n);
   const calOn = (d: Date) => cal.events.filter((e: CalEvent) => (e.allDay ? toDateInput(d) >= e.start.slice(0, 10) && toDateInput(d) < (e.end.slice(0, 10) > e.start.slice(0, 10) ? e.end.slice(0, 10) : `${e.start.slice(0, 10)}z`) : dayDiff(new Date(e.start), d) === 0));
   const list = (d: Date): Ev[] => [
-    ...days.filter((x) => dayDiff(ymdDate(x.occ), d) === 0).map((x): Ev => ({ key: x.item.id, at: null, title: x.item.title, sub: 'Dates', color: 'var(--list-lilac)', run: () => go(x.item.kind === 'mine' ? `dates/day/${x.item.id}` : 'dates') })),
+    ...dateEvs(days, d),
     ...calOn(d).map((e, i): Ev => ({ key: `c${i}`, at: e.allDay ? null : new Date(e.start), title: e.title, sub: [e.allDay ? '' : `${timeOf(new Date(e.start))} to ${timeOf(new Date(e.end))}`, e.calendar, e.location].filter(Boolean).join(' · '), color: listColor(e.color ?? 'blue') })),
-    ...onDay(reminders, d).map(({ r, at: a }): Ev => ({ key: r.id, at: r.all_day ? null : a, title: r.title, sub: [r.all_day ? 'All day' : timeOf(a), lists.find((l) => l.id === r.list_id)?.name].filter(Boolean).join(' · '), color: listColor(lists.find((l) => l.id === r.list_id)?.color), done: !!r.completed_at, run: () => openRem(r.id) })),
+    ...reminderEvs(reminders, lists, d),
   ];
   const evs = list(day);
-  const timed = evs.filter((e) => e.at).sort((a, b) => a.at!.getTime() - b.at!.getTime()), whole = evs.filter((e) => !e.at);
-  const now = new Date(), today = dayDiff(day) === 0;
-  const cut = timed.findIndex((e) => e.at! > now);
-  const nowLine = <div key="now" className="nowl" aria-label={`Now, ${timeOf(now)}`} />;
-  const has = (d: Date) => onDay(reminders, d).some((x) => !x.r.completed_at) || calOn(d).length > 0 || days.some((x) => dayDiff(ymdDate(x.occ), d) === 0);
+  const today = dayDiff(day) === 0;
+  const has = (d: Date) => onDay(reminders, d, tzNow()).some((x) => !x.r.completed_at) || calOn(d).length > 0 || days.some((x) => dayDiff(ymdDate(x.occ), d) === 0);
   const strip = <div className="strip" role="group" aria-label="Day">{Array.from({ length: 7 }, (_, i) => add(monday, i)).map((d) => <button key={+d} className={has(d) ? 'has' : ''} aria-pressed={dayDiff(d, day) === 0} aria-label={d.toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long' })} onClick={() => setDay(d)}>{d.toLocaleDateString(undefined, { weekday: 'narrow' })}<b>{d.getDate()}</b><i /></button>)}</div>;
-  const Ev = ({ e }: { e: Ev }) => { const inner = <><i style={{ background: e.color }} /><span className="grow"><b style={{ display: 'block' }}>{e.title}</b><span className="m">{e.sub}</span></span></>; return e.run ? <button className={`ev ${e.done ? 'done' : ''}`} onClick={e.run}>{inner}</button> : <div className="ev">{inner}</div>; };
   const line = <>
-    {!!whole.length && <div className="tl"><span className="hr">All day</span><div className="col gap8">{whole.map((e) => <Ev key={e.key} e={e} />)}</div></div>}
-    <div className="tl">{timed.flatMap((e, i) => [today && i === cut ? nowLine : null, <span key={`h${e.key}`} className="hr">{timeOf(e.at!)}</span>, <Ev key={e.key} e={e} />])}{today && cut < 0 && !!timed.length && nowLine}</div>
+    <Timeline evs={evs} today={today} />
     {!evs.length && <div className="empty" style={{ minHeight: 220 }}><h2 className="h2">Nothing on this day.</h2><button className="btn" onClick={() => addHere({ due_at: (() => { const d = fromInputs(toDateInput(day), defTime()); return d.toISOString(); })() })}><Icon name="plus" size={18} />Add a reminder</button></div>}
     {cal.errors.map((e) => <p key={e.id} className="hint bad">A calendar couldn't load. {e.error}</p>)}
   </>;
