@@ -6,8 +6,8 @@ What Pinboard is, how it is put together, and why. Read this before changing the
 
 Pinboard keeps notes, reminders and important dates on one board. One codebase makes the website, the web app, a desktop app for Windows, Mac and Linux, and an Android app. It is free and has no ads or tracking.
 
-- **Version:** 3.0.0
-- **Live site:** <https://pinboardai.netlify.app>, with the app at `/app/`
+- **Version:** 3.0.1
+- **Live site:** <https://pinboardai.vercel.app>, with the app at `/app/`
 - **Design source:** the Figma file "Pinboard, Rebrand and Product Redesign", in its merged pages
 - **Server setup:** [INSTRUCTIONS.md](INSTRUCTIONS.md)
 

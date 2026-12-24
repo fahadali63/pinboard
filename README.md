@@ -1,4 +1,4 @@
-<p align="center"><a href="https://pinboardai.netlify.app/?site"><img src="docs/readme/hero.webp" alt="Pinboard. Every to-do, one calm board. Notes, reminders and the dates you care about, on your phone, your computer and the web." width="100%"></a></p>
+<p align="center"><a href="https://pinboardai.vercel.app/?site"><img src="docs/readme/hero.webp" alt="Pinboard. Every to-do, one calm board. Notes, reminders and the dates you care about, on your phone, your computer and the web." width="100%"></a></p>
 
 <h3 align="center">Get Pinboard</h3>
 
@@ -7,7 +7,7 @@
   <a href="https://github.com/fahadali63/pinboard/releases/latest/download/Pinboard-Windows.exe"><img src="docs/readme/get-windows.png" alt="Download for Windows" width="19%"></a>
   <a href="https://github.com/fahadali63/pinboard/releases/latest/download/Pinboard-Mac.dmg"><img src="docs/readme/get-mac.png" alt="Download for Mac" width="19%"></a>
   <a href="https://github.com/fahadali63/pinboard/releases/latest/download/Pinboard-Linux.AppImage"><img src="docs/readme/get-linux.png" alt="Download for Linux" width="19%"></a>
-  <a href="https://pinboardai.netlify.app/app/"><img src="docs/readme/get-web.png" alt="Open in your browser" width="19%"></a>
+  <a href="https://pinboardai.vercel.app/app/"><img src="docs/readme/get-web.png" alt="Open in your browser" width="19%"></a>
 </p>
 
 <p align="center">Free. No account needed. Works offline.</p>
@@ -37,7 +37,7 @@ The apps are not signed with a paid Microsoft or Apple certificate, so your devi
 - **Mac:** open it once, then go to **System Settings, Privacy & Security** and choose **Open Anyway**.
 - **Android:** allow your browser to install apps when it asks.
 - **Linux:** run `chmod +x Pinboard-Linux.AppImage`, or install the [.deb](https://github.com/fahadali63/pinboard/releases/latest/download/Pinboard-Linux.deb).
-- **iPhone and iPad:** open the [web app](https://pinboardai.netlify.app/app/) in Safari, then **Share, Add to Home Screen**.
+- **iPhone and iPad:** open the [web app](https://pinboardai.vercel.app/app/) in Safari, then **Share, Add to Home Screen**.
 
 ## Build it
 

@@ -14,7 +14,11 @@ A new look, a new home for your data, and proper apps for every device.
 - Android: allow your browser to install apps when it asks.
 - Linux AppImage: make the file executable first.
 
-**What is new**
+**New in 3.0.1**
+
+- Pinboard moved to <https://pinboardai.vercel.app>. Install this version to sign in and sync: 3.0.0 still looks for the old address.
+
+**New in 3.0**
 
 - Every screen redesigned, for phone and computer, in light, dark and pure black.
 - Works fully without an account. Everything is saved on your device first, and works offline.
