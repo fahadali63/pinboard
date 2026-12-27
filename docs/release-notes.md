@@ -1,4 +1,4 @@
-Your day in one place, on the new Dashboard.
+Sync, repeating reminders and calendar links that keep to the right day and time.
 
 | Your device | Download |
 | --- | --- |
@@ -13,6 +13,13 @@ Your day in one place, on the new Dashboard.
 - Mac: open it once, then go to **System Settings, Privacy & Security** and choose **Open Anyway**.
 - Android: allow your browser to install apps when it asks.
 - Linux AppImage: make the file executable first.
+
+**New in 3.1.1**
+
+- Sync: signing in on a new device no longer doubles the starter lists, a setting changed on one device no longer erases those of another, and deleted items stay deleted.
+- Repeating reminders keep their time when the clocks change, stay on track at the end of a month, and catch up after a long break.
+- Calendar links: all-day reminders show on the right day everywhere, and repeats keep their time and weekday.
+- Quick add understands more, such as "every morning at 8am", "the 1st of every month" and birthdays on 29 February.
 
 **New in 3.1**
 
