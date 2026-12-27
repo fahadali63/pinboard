@@ -15,7 +15,7 @@ const NUM: Record<string, number> = { a: 1, an: 1, one: 1, two: 2, three: 3, fou
 const N_RE = '(\\d{1,3}|a|an|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|fifteen|twenty|thirty)';
 const num = (s: string) => NUM[s.toLowerCase()] ?? Number(s);
 
-type When = { ymd?: { y: number; m: number; d: number }; time?: { hh: number; mm: number }; repeat?: Repeat; rest: string };
+type When = { ymd?: { y: number; m: number; d: number }; time?: { hh: number; mm: number }; repeat?: Repeat; /** The day of the month as typed, before a short month cut it. */ typed?: number; rest: string };
 
 /** Pulls date, time and repeat phrases out of a sentence and returns what is left. */
 export function readWhen(text: string, tz: string, now = new Date()): When {
@@ -33,13 +33,25 @@ export function readWhen(text: string, tz: string, now = new Date()): When {
   const nextWd = (wd: number, skip = 0) => today + (((wd - t.wd + 7) % 7) || 7) + skip;
   const rx = (r: string) => new RegExp(`(?<=\\s)${r}(?=[\\s,.!?])`, 'i');
 
+  const PART: Record<string, number> = { morning: 9, afternoon: 14, evening: 18, night: 21 };
+  let guessed = false; // "at 7" was taken as the evening
+  const midnight = () => { if (out.time!.hh % 12 || out.time!.mm) return false; out.time = { hh: 23, mm: 59 }; return true; };
+  const part = (p: string) => {
+    const h = out.time?.hh;
+    if (h === undefined) out.time = { hh: PART[p], mm: 0 };
+    else if (guessed && (p === 'morning' || (p === 'night' && h < 16))) { out.time!.hh = h - 12; guessed = false; } // "at 7 in the morning", "at 2 at night"
+    else if (p === 'night' && midnight()) return;
+    else if (p !== 'morning' && h < 12) out.time!.hh = h + 12; // "at nine in the evening"
+  };
+
   // Repeats
+  let every = '';
   take(rx('(?:every|each)\\s+weekdays?|(?:on\\s+)?weekdays'), () => { out.repeat = { freq: 'weekdays' }; })
   || take(rx(`(?:every|each)\\s+(other\\s+)?${WD_RE}s?((?:\\s*(?:,|and|&)\\s*(?:and\\s+)?${WD_RE}s?)*)`), (m) => {
     const days = [wdOf(m[2]), ...[...(m[3] ?? '').matchAll(new RegExp(WD_RE, 'gi'))].map((x) => wdOf(x[1]))];
     out.repeat = { freq: 'weekly', days: [...new Set(days)].sort(), ...(m[1] ? { interval: 2 } : {}) };
   })
-  || take(rx(`(?:every|each)\\s+(?:(other)|${N_RE})?\\s*(hour|day|week|month|year)s?`), (m) => {
+  || take(rx(`(?:(?<=\\d(?:st|nd|rd|th)\\s+)of\\s+)?(?:every|each)\\s+(?:(other)|${N_RE})?\\s*(hour|day|week|month|year)s?`), (m) => {
     const freq = ({ hour: 'hourly', day: 'daily', week: 'weekly', month: 'monthly', year: 'yearly' } as const)[m[3].toLowerCase() as 'day'];
     const n = m[1] ? 2 : m[2] ? num(m[2]) : 1;
     out.repeat = { freq, ...(n > 1 ? { interval: n } : {}) };
@@ -47,7 +59,7 @@ export function readWhen(text: string, tz: string, now = new Date()): When {
   || take(rx('(hourly|daily|weekly|monthly|yearly|annually)'), (m) => { const f = m[1].toLowerCase(); out.repeat = { freq: (f === 'annually' ? 'yearly' : f) as Repeat['freq'] }; })
   || take(rx('every\\s+(morning|afternoon|evening|night)'), (m) => {
     out.repeat = { freq: 'daily' };
-    out.time = { hh: ({ morning: 9, afternoon: 14, evening: 18, night: 21 } as Record<string, number>)[m[1].toLowerCase()], mm: 0 };
+    every = m[1].toLowerCase();
   });
 
   // "in 2 hours", "in half an hour"
@@ -74,26 +86,26 @@ export function readWhen(text: string, tz: string, now = new Date()): When {
     || take(rx('(?:at\\s+)?(noon|midday)'), () => clock(12, 0)) || take(rx('(?:at\\s+)?midnight'), () => clock(23, 59))
     || take(rx(`(?:at|by|@)\\s*(\\d{1,2}|${words})(?:\\s+(thirty|fifteen|o'?clock))?(?:\\s*([ap])\\.?m\\.?)?(?!(?:st|nd|rd|th)?\\s+(?:of\\s+)?${MON_RE})`), (m) => {
       const h = num(m[1]), mm = /thirty/i.test(m[2] ?? '') ? 30 : /fifteen/i.test(m[2] ?? '') ? 15 : 0;
+      guessed = !m[3] && h > 0 && h <= 7;
       return clock(m[3] || h > 7 || h === 0 ? h : h + 12, mm, m[3]); // "at 5" means the afternoon, "at 9" the morning
     });
   }
-  const PART: Record<string, number> = { morning: 9, afternoon: 14, evening: 18, night: 21 };
-  const part = (p: string) => {
-    const h = out.time?.hh;
-    if (h === undefined) out.time = { hh: PART[p], mm: 0 };
-    else if (p !== 'morning' && h < 12) out.time!.hh = h + 12; // "at nine in the evening"
-  };
+  if (every) part(every);
 
   // Days
   if (!out.ymd) {
     take(rx('(?:the\\s+)?day after tomorrow'), () => day(today + 2))
-    || take(rx('tonight'), () => { day(today); out.time ??= { hh: 20, mm: 0 }; if (out.time.hh < 12 && out.time.hh > 3) out.time.hh += 12; })
+    || take(rx('tonight'), () => { day(today); out.time ??= { hh: 20, mm: 0 }; if (!midnight() && out.time.hh < 12 && out.time.hh > 3) out.time.hh += 12; })
     || take(rx('(?:tomorrow|tmrw?|tmr)(?:\\s+(morning|afternoon|evening|night))?'), (m) => { day(today + 1); if (m[1]) part(m[1].toLowerCase()); })
-    || take(rx('today|this (morning|afternoon|evening)'), (m) => { day(today); if (m[1]) part(m[1].toLowerCase()); })
+    || take(/(?<=\s)(?:today|this (morning|afternoon|evening))(?!['\w])/i, (m) => { day(today); if (m[1]) part(m[1].toLowerCase()); })
     || take(rx('next week'), () => day(nextWd(1)))
     || take(rx('next month'), () => { const m = t.m === 12 ? 1 : t.m + 1; out.ymd = { y: t.m === 12 ? t.y + 1 : t.y, m, d: 1 }; })
     || take(rx('(?:this |on the )?weekend'), () => day(nextWd(6)))
-    || take(rx(`(?:on\\s+)?(\\d{4})-(\\d{2})-(\\d{2})`), (m) => { out.ymd = { y: +m[1], m: +m[2], d: +m[3] }; })
+    || take(rx(`(?:on\\s+)?(\\d{4})-(\\d{2})-(\\d{2})`), (m) => {
+      const [y, mo, d] = [+m[1], +m[2], +m[3]];
+      if (mo < 1 || mo > 12 || d < 1 || d > daysInMonth(y, mo)) return false;
+      out.ymd = { y, m: mo, d };
+    })
     || take(rx(`(?:on\\s+)?(?:the\\s+)?(\\d{1,2})(?:st|nd|rd|th)?\\s+(?:of\\s+)?${MON_RE}(?:,?\\s+(\\d{4}))?`), (m) => named(+m[1], m[2], m[3]))
     || take(rx(`(?:on\\s+)?${MON_RE}\\s+(\\d{1,2})(?:st|nd|rd|th)?(?:,?\\s+(\\d{4}))?`), (m) => named(+m[2], m[1], m[3]))
     || take(rx(`(?:on\\s+)?(next\\s+|this\\s+)?${WD_RE}(?:\\s+(morning|afternoon|evening|night))?`), (m) => {
@@ -116,6 +128,7 @@ export function readWhen(text: string, tz: string, now = new Date()): When {
     let year = y ? +y : t.y;
     if (!y && dayNum(year, m, d) < today) year++;
     out.ymd = { y: year, m, d: Math.min(d, daysInMonth(year, m)) };
+    out.typed = d;
   }
 
   // A repeat or a bare time still needs a first day.
@@ -170,7 +183,8 @@ export function parseCapture(raw: string, ctx: ParseCtx): Action[] {
     const w = readWhen(m[2], ctx.tz, now);
     if (w.ymd && !w.rest.replace(/[,.!]/g, '')) {
       const year = /\b(19|20)\d{2}\b/.test(m[2]);
-      return [{ type: 'add_date', title: tidy(m[1].replace(/^(?:add|save|note that)\s+/i, '')), date: `${year ? w.ymd.y : 2000}-${pad(w.ymd.m)}-${pad(w.ymd.d)}`, know_year: year, date_type: /anniv/i.test(m[1]) ? 'anniversary' : 'birthday' }];
+      const y = year ? w.ymd.y : 2000; // a leap year, so 29 February fits
+      return [{ type: 'add_date', title: tidy(m[1].replace(/^(?:add|save|note that)\s+/i, '')), date: `${y}-${pad(w.ymd.m)}-${pad(Math.min(w.typed ?? w.ymd.d, daysInMonth(y, w.ymd.m)))}`, know_year: year, date_type: /anniv/i.test(m[1]) ? 'anniversary' : 'birthday' }];
     }
   }
 

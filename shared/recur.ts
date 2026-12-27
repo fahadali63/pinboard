@@ -1,60 +1,64 @@
 import type { Repeat } from './types.ts';
-import { localParts, zonedToUtc, dayNum, fromDayNum, daysInMonth, ymdOf } from './time.ts';
+import { localParts, zonedToUtc, dayNum, fromDayNum, daysInMonth, endOfDay, ymdOf } from './time.ts';
 
 const WD_SHORT = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 
-/** One step forward from `from`, keeping the same local wall-clock time. */
-function step(from: Date, r: Repeat, tz: string): Date {
+/**
+ * The times a reminder comes back, by number: 0 is `from`, 1 the next one. Each is counted from `from`
+ * itself, so a short month or a clock change moves only the time it falls on, not the ones after.
+ */
+function series(from: Date, r: Repeat, tz: string): { nth: (i: number) => Date; every: number } {
   const n = Math.max(1, r.interval ?? 1);
-  if (r.freq === 'hourly') return new Date(from.getTime() + n * 3600e3);
+  if (r.freq === 'hourly') return { nth: (i) => new Date(from.getTime() + i * n * 3600e3), every: n * 3600e3 };
   const l = localParts(from, tz);
-  let { y, m, d } = l;
-  if (r.freq === 'daily') ({ y, m, d } = fromDayNum(dayNum(y, m, d) + n));
-  else if (r.freq === 'weekdays') {
-    let k = dayNum(y, m, d);
-    do k++; while ([0, 6].includes(fromDayNum(k).wd));
-    ({ y, m, d } = fromDayNum(k));
-  } else if (r.freq === 'weekly') {
-    const days = r.days?.length ? [...r.days].sort() : [l.wd];
-    let k = dayNum(y, m, d);
-    for (let i = 0; i < 7 * n + 7; i++) {
-      k++;
-      const wd = fromDayNum(k).wd;
-      if (wd === 0 && n > 1) k += 7 * (n - 1); // skip whole weeks for "every N weeks"
-      if (days.includes(fromDayNum(k).wd)) break;
-    }
-    ({ y, m, d } = fromDayNum(k));
-  } else if (r.freq === 'monthly') {
-    const total = (m - 1) + n;
-    y += Math.floor(total / 12); m = (total % 12) + 1;
-    d = Math.min(l.d, daysInMonth(y, m));
-  } else if (r.freq === 'yearly') {
-    y += n; d = Math.min(l.d, daysInMonth(y, m));
+  const start = dayNum(l.y, l.m, l.d);
+  const on = (y: number, m: number, d: number) => zonedToUtc(y, m, d, l.hh, l.mm, tz);
+  const onDay = (k: number) => { const { y, m, d } = fromDayNum(k); return on(y, m, d); };
+  if (r.freq === 'daily') return { nth: (i) => onDay(start + i * n), every: n * 864e5 };
+  if (r.freq === 'monthly' || r.freq === 'yearly') {
+    const months = r.freq === 'monthly' ? n : 12 * n;
+    return {
+      nth: (i) => { const k = l.m - 1 + i * months, y = l.y + Math.floor(k / 12), m = (k % 12) + 1; return on(y, m, Math.min(l.d, daysInMonth(y, m))); },
+      every: months * 30.44 * 864e5,
+    };
   }
-  return zonedToUtc(y, m, d, l.hh, l.mm, tz);
+  // Weeks start on Sunday. The rest of the first week comes first, then every n-th week.
+  const weeks = r.freq === 'weekdays' ? 1 : n;
+  const days = r.freq === 'weekdays' ? [1, 2, 3, 4, 5] : r.days?.length ? [...new Set(r.days)].sort() : [l.wd];
+  const left = days.filter((d) => d > l.wd);
+  return {
+    nth: (i) => {
+      if (!i) return from;
+      if (i <= left.length) return onDay(start - l.wd + left[i - 1]);
+      const k = i - left.length - 1;
+      return onDay(start - l.wd + 7 * weeks * (1 + Math.floor(k / days.length)) + days[k % days.length]);
+    },
+    every: weeks * 7 * 864e5 / days.length,
+  };
+}
+
+/** The number of the first time after `now`, at least 1. Starts from an estimate, so years behind cost nothing. */
+function firstAfter({ nth, every }: ReturnType<typeof series>, from: Date, now: Date) {
+  let i = Math.max(1, Math.floor((now.getTime() - from.getTime()) / every));
+  while (i > 1 && nth(i - 1) > now) i--;
+  while (nth(i) <= now) i++;
+  return i;
 }
 
 /** Next due date after completing (or after `now` if it fell behind). Null when the series ended. */
 export function nextDue(dueIso: string, r: Repeat, tz: string, now = new Date()): Date | null {
-  let t = new Date(dueIso);
-  for (let i = 0; i < 2000; i++) {
-    t = step(t, r, tz);
-    if (t > now) break;
-  }
-  if (r.until && ymdOf(localParts(t, tz)) > r.until) return null;
-  return t;
+  const due = new Date(dueIso), s = series(due, r, tz);
+  const t = s.nth(firstAfter(s, due, now));
+  return r.until && ymdOf(localParts(t, tz)) > r.until ? null : t;
 }
 
 /** The most recent time a repeating reminder came due, at or before `now`. */
 export function latestDue(dueIso: string, r: Repeat | null, tz: string, now = new Date()): Date {
-  let t = new Date(dueIso);
-  if (!r || t > now) return t;
-  for (let i = 0; i < 5000; i++) {
-    const n = step(t, r, tz);
-    if (n > now || (r.until && ymdOf(localParts(n, tz)) > r.until)) break;
-    t = n;
-  }
-  return t;
+  const due = new Date(dueIso);
+  if (!r || due > now) return due;
+  const end = r.until ? endOfDay(r.until, tz) : now;
+  const s = series(due, r, tz);
+  return s.nth(firstAfter(s, due, end < now ? end : now) - 1);
 }
 
 export function describeRepeat(r: Repeat | null | undefined): string {

@@ -48,6 +48,56 @@ test('lists, notes, dates and questions', () => {
   assert.deepEqual([u.title, u.priority, u.list_name], ['Send the invoice', 3, 'Work']);
 });
 
+test('a time in the morning is in the morning', () => {
+  assert.deepEqual(r('remind me at 7 in the morning to run'), ['create_reminder', 'Run', '2026-12-15T07:00', false]);
+  assert.deepEqual(r('remind me to run at 6 tomorrow morning'), ['create_reminder', 'Run', '2026-12-15T06:00', false]);
+  assert.deepEqual(r('run friday morning at six'), ['create_reminder', 'Run', '2026-12-18T06:00', false]);
+  assert.deepEqual(p('run every morning at 6 tomorrow morning')[0].due_local, '2026-12-15T06:00');
+  assert.deepEqual(r('run tomorrow at 6'), ['create_reminder', 'Run', '2026-12-15T18:00', false]);
+  assert.deepEqual(r('call Ali at 7 in the evening'), ['create_reminder', 'Call Ali', '2026-12-14T19:00', false]);
+});
+
+test('every morning, evening or night can have its own time', () => {
+  const e = (s: string) => { const [a] = p(s); return [a.title, a.due_local, a.repeat_freq, a.all_day]; };
+  assert.deepEqual(e('take pills every morning at 8am'), ['Take pills', '2026-12-15T08:00', 'daily', false]);
+  assert.deepEqual(e('take pills every morning at 7'), ['Take pills', '2026-12-15T07:00', 'daily', false]);
+  assert.deepEqual(e('walk every evening at 7:30'), ['Walk', '2026-12-14T19:30', 'daily', false]);
+  assert.deepEqual(e('lock up every night at 12'), ['Lock up', '2026-12-14T23:59', 'daily', false]);
+  assert.deepEqual(e('feed the baby every night at 2'), ['Feed the baby', '2026-12-15T02:00', 'daily', false]);
+  assert.deepEqual(e('take pills every morning'), ['Take pills', '2026-12-15T09:00', 'daily', false]);
+  assert.deepEqual(e('walk every evening'), ['Walk', '2026-12-14T18:00', 'daily', false]);
+});
+
+test('a birthday on 29 February stays there', () => {
+  assert.equal(p("Sara's birthday is 29 February")[0].date, '2000-02-29');
+  assert.equal(p("Sara's birthday is February 29, 1996")[0].date, '1996-02-29');
+  assert.equal(p("Sara's birthday is 29 February 1997")[0].date, '1997-02-28');
+});
+
+test('"today" is a day only as a whole word', () => {
+  assert.deepEqual(p("Cook today's dinner"), [{ type: 'create_note', title: "Cook today's dinner", body: null }]);
+  assert.deepEqual(r("cook today's dinner at 7pm"), ['create_reminder', "Cook today's dinner", '2026-12-14T19:00', false]);
+  assert.deepEqual(r('today: call Ali'), ['create_reminder', 'Call Ali', '2026-12-14T09:00', true]);
+  assert.deepEqual(r('call Ali this afternoon'), ['create_reminder', 'Call Ali', '2026-12-14T14:00', false]);
+});
+
+test('the 1st of every month leaves a clean title', () => {
+  for (const s of ['pay rent on the 1st of every month', 'pay rent on the 1st of each month']) {
+    const [a] = p(s);
+    assert.deepEqual([a.title, a.due_local, a.repeat_freq], ['Pay rent', '2027-01-01T09:00', 'monthly'], s);
+  }
+});
+
+test('12 tonight is the end of today', () => {
+  assert.deepEqual(r('dentist tonight at 12'), ['create_reminder', 'Dentist', '2026-12-14T23:59', false]);
+  assert.deepEqual(r('dentist tonight at 9'), ['create_reminder', 'Dentist', '2026-12-14T21:00', false]);
+});
+
+test('dates that do not exist are left as text', () => {
+  for (const s of ['Call Ali 2026-13-45', 'Call Ali 2027-02-30']) assert.deepEqual(p(s), [{ type: 'create_note', title: s, body: null }]);
+  assert.deepEqual(r('call Ali 2027-02-28'), ['create_reminder', 'Call Ali', '2027-02-28T09:00', true]);
+});
+
 test('ordinary words are not mistaken for days', () => {
   for (const s of ['He sat down and may march on', 'Sun cream and a mon ami card', 'Buy second hand chairs']) assert.equal(p(s)[0].type, 'create_note', s);
 });

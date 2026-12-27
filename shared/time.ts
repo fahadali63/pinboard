@@ -30,13 +30,13 @@ export function tzOffset(date: Date, tz: string) {
   return Math.round((asUtc - Math.floor(date.getTime() / 60000) * 60000) / 60000);
 }
 
-/** Wall-clock time in tz → UTC instant. */
+/** Wall-clock time in tz → UTC instant. A time skipped by a clock change moves forward; one that happens twice is the first. */
 export function zonedToUtc(y: number, m: number, d: number, hh: number, mm: number, tz: string): Date {
   const guess = Date.UTC(y, m - 1, d, hh, mm);
-  let t = guess - tzOffset(new Date(guess), tz) * 60000;
-  const off2 = tzOffset(new Date(t), tz);
-  t = guess - off2 * 60000;
-  return new Date(t);
+  // The offsets a day earlier and a day later: they differ only around a clock change.
+  const before = tzOffset(new Date(guess - 864e5), tz), after = tzOffset(new Date(guess + 864e5), tz);
+  const first = new Date(guess - before * 60000), second = new Date(guess - after * 60000);
+  return before !== after && tzOffset(first, tz) !== before && tzOffset(second, tz) === after ? second : first;
 }
 
 /** "2026-11-28T17:30" (local, no zone) → UTC Date */
@@ -61,6 +61,12 @@ export const dayNum = (y: number, m: number, d: number) => Math.floor(Date.UTC(y
 export function fromDayNum(n: number) {
   const dt = new Date(n * 864e5);
   return { y: dt.getUTCFullYear(), m: dt.getUTCMonth() + 1, d: dt.getUTCDate(), wd: dt.getUTCDay() };
+}
+
+/** The last second of a local day "2026-11-28". */
+export function endOfDay(ymd: string, tz: string) {
+  const [y, m, d] = ymd.split('-').map(Number);
+  return new Date(zonedToUtc(y, m, d + 1, 0, 0, tz).getTime() - 1000);
 }
 
 export function guessTimezone() {

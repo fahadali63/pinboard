@@ -114,7 +114,8 @@ export function allDayItems(dates: KeepDate[], st: DatesSettings, includeDisable
 
 export function nextOccurrence(item: DayItem, from: Ymd): Ymd | null {
   const fromN = dayNum(from.y, from.m, from.d);
-  for (const y of [from.y, from.y + 1]) {
+  // The date's own year too: a date that does not repeat can be years ahead.
+  for (const y of [from.y, from.y + 1, item.origin?.y ?? from.y]) {
     const o = item.dateFor(y);
     if (o && dayNum(o.y, o.m, o.d) >= fromN) return o;
   }

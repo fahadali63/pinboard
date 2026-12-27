@@ -124,7 +124,23 @@ const rowOf = (t: Table, id: string): Record<string, unknown> | null => {
 const count = () => set({ waiting: new Set([...pending.keys(), ...inflight.keys()]).size });
 
 function merge(a: OpRec | undefined, b: OpRec): OpRec {
-  return a && a.op === 'set' && b.op === 'set' ? { ...b, patch: { ...a.patch, ...b.patch } } : b;
+  if (!a || a.op !== 'set' || b.op !== 'set') return b;
+  // Settings count from where the first unsent change started. Without a start on both sides they are sent whole.
+  const base = !b.patch?.settings ? a.base : !a.patch?.settings ? b.base : b.base && a.base;
+  const { base: _b, ...op } = b;
+  return { ...op, patch: { ...a.patch, ...b.patch }, ...(base ? { base } : {}) };
+}
+
+const PROFILE = keyOf('profile', 'me');
+/** Puts the settings changed here (what differs from `base`) on top of `current`, which may hold changes from other devices. */
+function rebase(o: OpRec, current: Record<string, unknown> = {}): OpRec {
+  const mine = o.patch?.settings as Record<string, unknown> | undefined;
+  if (!o.base || !mine) return o;
+  const settings = { ...current }, base = { ...current };
+  for (const k of new Set([...Object.keys(o.base), ...Object.keys(mine)])) {
+    if (JSON.stringify(o.base[k]) !== JSON.stringify(mine[k])) { settings[k] = mine[k]; base[k] = o.base[k]; }
+  }
+  return { ...o, patch: { ...o.patch, settings }, base };
 }
 
 const failed = (e: unknown) => {
@@ -134,20 +150,29 @@ const failed = (e: unknown) => {
 
 type Change = { t: Table; id: string; patch: Record<string, unknown> | null; whole?: boolean };
 /** Every edit in the app ends up here. `patch: null` deletes. */
-export function write(changes: Change[]) {
+export function write(all: Change[]) {
+  // Something deleted in the meantime stays deleted: only a whole row can bring it back.
+  const changes = all.filter((c) => !c.patch || c.whole || c.t === 'profile' || rowOf(c.t, c.id));
+  if (!changes.length) return;
+  const base = state().profile.settings as Record<string, unknown>;
   const shown = changes.map((c) => ({ t: c.t, id: c.id, data: c.patch ? { ...(c.whole ? {} : rowOf(c.t, c.id)), ...c.patch } : null }));
   apply(shown);
   bc?.postMessage(shown);
   const queue = !!owner || !!getSession();
-  const ops = queue ? changes.map((c): OpRec => ({ k: keyOf(c.t, c.id), tab: TAB, t: c.t, id: c.id, ...(c.patch ? { op: 'set', patch: c.patch } : { op: 'del' }) })) : [];
+  const ops = queue ? changes.map((c): OpRec => ({
+    k: keyOf(c.t, c.id), tab: TAB, t: c.t, id: c.id, at: Date.now(), ...(c.patch ? { op: 'set', patch: c.patch } : { op: 'del' }),
+    ...(c.t === 'profile' && !c.whole && c.patch?.settings ? { base } : {}),
+  })) : [];
   for (const o of ops) pending.set(o.k, merge(pending.get(o.k), o));
+  // Worked out now: a sync may take these out of `pending` before the storage opens.
+  const unsent = ops.map((o) => merge(inflight.get(o.k), pending.get(o.k)!));
   if (queue) { count(); scheduleSync(); }
   void idb.tx(['rows', 'ops'], 'readwrite', (o) => {
     for (const r of shown) {
       const k = keyOf(r.t, r.id);
       if (r.data) o('rows').put({ k, t: r.t, id: r.id, rev: revs.get(k) ?? 0, data: r.data } satisfies RowRec); else o('rows').delete(k);
     }
-    for (const x of ops) o('ops').put(merge(inflight.get(x.k), pending.get(x.k)!));
+    for (const x of unsent) o('ops').put(x);
   }).catch(failed);
 }
 const now = () => new Date().toISOString();
@@ -190,6 +215,8 @@ async function round() {
   const adopting = owner !== user;
   if (adopting) { await pull([]); await adopt(user); }
   for (let first = true; first || pending.size; first = false) {
+    // Settings travel as one piece, so see what other devices changed before sending them.
+    if (pending.get(PROFILE)?.base) await pull([]);
     // Send a few megabytes at a time.
     const batch: OpRec[] = [];
     let bytes = 0;
@@ -220,12 +247,14 @@ function receive(rows: SyncRow[]) {
   const shown: { t: Table; id: string; data: Record<string, unknown> | null }[] = [];
   const disk: { k: string; rev: number; rec: RowRec | null }[] = [];
   let top = cursor;
+  let unsent: OpRec | undefined;
   for (const r of rows) {
     top = Math.max(top, r.rev);
     const k = keyOf(r.t, r.id);
     if (r.rev <= (revs.get(k) ?? 0)) continue;
     revs.set(k, r.rev);
-    const mine = pending.get(k);
+    let mine = pending.get(k);
+    if (mine?.base && r.data) { mine = rebase(mine, r.data.settings as Record<string, unknown>); pending.set(k, mine); unsent = merge(inflight.get(k), mine); }
     if (mine?.op === 'del' || (r.deleted && mine?.patch?.created_at)) continue; // a newer local change wins
     if (r.deleted) { pending.delete(k); shown.push({ t: r.t, id: r.id, data: null }); disk.push({ k, rev: r.rev, rec: null }); continue; }
     const data = { ...r.data, ...mine?.patch };
@@ -233,7 +262,7 @@ function receive(rows: SyncRow[]) {
     disk.push({ k, rev: r.rev, rec: { k, t: r.t, id: r.id, rev: r.rev, data } });
   }
   if (shown.length) apply(shown);
-  void idb.putServerRows(disk, top).catch(failed);
+  void idb.putServerRows(disk, top, unsent).catch(failed);
 }
 
 /** First sign-in on this device: what was made here without an account joins the account. */
@@ -269,7 +298,9 @@ async function adopt(user: string) {
   write(put);
   // Leftover starter lists never reached the account, so they only go from this device.
   apply(drop.map((d) => ({ t: d.t, id: d.id, data: null })));
-  await idb.tx(['rows'], 'readwrite', (o) => { for (const d of drop) o('rows').delete(keyOf(d.t, d.id)); });
+  for (const d of drop) pending.delete(keyOf(d.t, d.id));
+  count();
+  await idb.tx(['rows', 'ops'], 'readwrite', (o) => { for (const d of drop) { const k = keyOf(d.t, d.id); o('rows').delete(k); o('ops').delete([TAB, k]); } });
   if (n) toast(`${plural(n, 'item')} from this device ${n === 1 ? 'is' : 'are'} now in your account.`);
 }
 
@@ -319,9 +350,12 @@ async function adoptOps(ops: OpRec[]) {
     void navigator.locks.request(`tab:${TAB}`, () => new Promise(() => undefined));
     alive = new Set((await navigator.locks.query()).held?.map((l) => l.name!.replace(/^tab:/, '')));
   }
-  const mine = ops.filter((o) => !alive.has(o.tab));
+  // Oldest first, so the newest edit ends on top. Changes saved by an older version have no time and count as oldest.
+  const mine = ops.filter((o) => !alive.has(o.tab)).sort((a, b) => (a.at ?? 0) - (b.at ?? 0));
   if (!mine.length) return;
   for (const o of mine) pending.set(o.k, merge(pending.get(o.k), { ...o, tab: TAB }));
+  const settings = pending.get(PROFILE);
+  if (settings) pending.set(PROFILE, rebase(settings, state().profile.settings as Record<string, unknown>));
   await idb.tx(['ops'], 'readwrite', (s) => { for (const o of mine) s('ops').delete([o.tab, o.k]); for (const o of pending.values()) s('ops').put(o); });
   count();
 }
