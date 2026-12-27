@@ -92,8 +92,10 @@ test('email bodies that are not strings cannot reach the database as queries', {
   assert.equal((await call('auth', '/api/auth/verify', { link: { $ne: null } })).status, 400);
 });
 
-/** A Google sign-in token as Google would sign it, and the key to check it with. */
-async function googleTokens() {
+/** Google sign-in tokens as Google would sign them, and the key to check them with. One key for all tests, because the server remembers it. */
+let tokens: ReturnType<typeof makeTokens> | undefined;
+const googleTokens = () => (tokens ??= makeTokens());
+async function makeTokens() {
   const { sha256 } = await import('../server/lib/env.ts');
   const hashed = await sha256('n');
   const { privateKey, publicKey } = generateKeyPairSync('rsa', { modulusLength: 2048 });
