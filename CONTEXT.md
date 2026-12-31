@@ -6,9 +6,9 @@ What Pinboard is, how it is put together, and why. Read this before changing the
 
 Pinboard keeps notes, reminders and important dates on one board. One codebase makes the website, the web app, a desktop app for Windows, Mac and Linux, and an Android app. It is free and has no ads or tracking.
 
-- **Version:** 3.2.0
+- **Version:** 4.0.0
 - **Live site:** <https://pinboardai.vercel.app>, with the app at `/app/`
-- **Design source:** the Figma file "Pinboard, Rebrand and Product Redesign", in its merged pages
+- **Design source:** the Figma file of look 3 (`MbPAGTvdczuYSSkoYMvDjY`), after its design review. Pages 02 and 03 hold the rules and the components
 - **Server setup:** [INSTRUCTIONS.md](INSTRUCTIONS.md)
 
 ## Rules the code follows
@@ -37,6 +37,8 @@ Pinboard keeps notes, reminders and important dates on one board. One codebase m
 | `desktop` | The Electron shell. Serves `dist-native` on `app://pinboard` |
 | `android` | The Capacitor project. Runs on `https://localhost` |
 | `src/tokens.css` | Colours, type, spacing and motion from the design |
+| `src/app/avatar.tsx`, `shared/avatar.ts` | People's pictures, and the pages to choose one |
+| `shared/urdu.ts` | Turns Urdu written in English letters into words the parser reads |
 | `scripts/brand.mjs` | Draws every icon from the logo. `--android` adds the Android ones |
 
 `npm run build` makes the website and web app in `dist`. `vite build --mode native` makes only the app, in `dist-native`, for desktop and Android.
@@ -54,6 +56,24 @@ Below 900 px wide, the app is a row of screens that fill the display: Board, Das
 - So on these screens a reminder cannot be swiped. In a single list, such as Flagged, swiping one still completes or snoozes it.
 - Neighbouring screens are drawn early and marked `inert`. A screen must not act on the address unless it is the one in front.
 - Everything else, such as a note or a settings page, opens on top, and the screen underneath keeps its place.
+
+## How it looks
+
+- Black, white and one orange. Orange (`--pin`) means what is next, what is on, or what adds something. Text on it is always ink, never white, which is too faint there.
+- One font, Host Grotesk. Urdu script falls back to Noto Nastaliq, which needs taller lines: text that people write gets `lang={urdu(text)}`.
+- A main screen starts with a `Headline`: the fact in black, the rest in grey. It shrinks to fit and never wraps.
+- Rows sit together on one sheet of paper, a `.group`. One dark `.hero` card at most on a screen.
+- Paper colours come from what a note is about (`slipOf` in `Board.tsx`), unless the person picked one. The note itself opens on plain white.
+- Three looks: light, dark, and pure black (`data-amoled`). "Less movement" sets `data-calm`.
+- Icons are generated from Figma into `src/components/icons.ts`. The part after `|` is filled.
+- Drawn in Figma but not built, so nothing in the app points to them: Goals, Time, Inbox, comments, Ask Pinboard, and "How it's going".
+
+## Pictures of people
+
+A picture is part of the profile (`settings.avatar`): a photo, a drawn face, letters or a pattern. A photo is cropped and made small on the device first, about 20 KB, so it travels with the profile and needs no file.
+
+- The server copies a person's name and picture into the shared lists they are in, and again whenever either changes (`introduce` in `server/lib/share.ts`). Nobody else gets them, except someone who opens an invitation, who sees who sent it.
+- `readAvatar` drops anything that is not a picture, so one person's account cannot put an address or code on another's screen.
 
 ## Sorted by meaning
 
@@ -91,8 +111,8 @@ A habit is a reminder with `habit: true`, a repeat and a `log` of days. It is le
 
 A record only: nothing here moves money, and none of it goes to Gemini. Two separate parts, because money lent is not spending.
 
-- **Spending** (`#/money`): a sentence such as "500 chai aur 1200 petrol kal" becomes expenses, read on the device by `shared/quick.ts`, which comes from the owner's Stash app. There is no other link to Stash. Monthly limits are in the profile settings.
-- **Khata** (`#/money/khata`): who owes whom. An entry is above zero for "I will get" and below zero for "I have to pay". `shared/money.ts` adds up balances and names each entry from the balance before it. Never store a balance.
+- **Spending** (`#/money`): a sentence such as "500 chai aur 1200 petrol kal" becomes expenses, read on the device by `shared/quick.ts`, which comes from the owner's Stash app. There is no other link to Stash. Monthly limits are in the profile settings. `limits.Everything` in the settings is the limit for the whole month; the other keys are kinds of spending.
+- **Khata** (`#/money/khata`): who owes whom. An entry is above zero for "I gave" and below zero for "I got". `shared/money.ts` adds up balances and names each entry from the balance before it. Never store a balance.
 - The rows are `people`, `entries` and `expenses`. Apps before 3.2 stop syncing when they receive a kind they don't know, so the server only sends these when the app says `v: 2`. An app that learns new kinds raises `SCHEMA` in `store.ts` and fetches everything once more. Do the same for the next new kind.
 
 ## Sums in notes

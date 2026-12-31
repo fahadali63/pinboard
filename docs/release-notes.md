@@ -1,4 +1,4 @@
-Save from any app, find things by what they are about, share lists, and swipe between screens that fill the display.
+A new Pinboard: a new look on every screen, your own picture, and it now reads Urdu written in English letters.
 
 | Your device | Download |
 | --- | --- |
@@ -13,6 +13,20 @@ Save from any app, find things by what they are about, share lists, and swipe be
 - Mac: open it once, then go to **System Settings, Privacy & Security** and choose **Open Anyway**.
 - Android: allow your browser to install apps when it asks.
 - Linux AppImage: make the file executable first.
+
+**New in 4.0**
+
+- Everything looks new, on phone, computer and the web, in light, dark and pure black. One big line on each screen tells you where you stand.
+- Your own picture: take a photo, choose one, pick from 12 avatars, build your own, or use letters. People in your shared lists see it. Nobody else does.
+- Type “Kal 6 baje ammi ko call” and it becomes a reminder for tomorrow at 6, even offline and without an account.
+- What is next sits on one dark card, with Done and Later.
+- The bell shows what you missed: late reminders, dates this week and quiet hours.
+- Money: one limit for the whole month, all limits in one place, and spending week by week.
+- Khata: “I gave” and “I got”, with everyone's balance in one list.
+- Each habit has its own page, with a dot for every day you did it.
+- All places, on the Board: kinds, folders, tags, archive and deleted notes in one list.
+- Notes and lists in Urdu run from right to left, with room for the script.
+- Less movement, for anyone who prefers things to stay still. It is in Settings, Look.
 
 **New in 3.2**
 

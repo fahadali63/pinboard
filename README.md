@@ -1,4 +1,4 @@
-<p align="center"><a href="https://pinboardai.vercel.app/?site"><img src="docs/readme/hero.webp" alt="Pinboard. Every to-do, one calm board. Notes, reminders and the dates you care about, on your phone, your computer and the web." width="100%"></a></p>
+<p align="center"><a href="https://pinboardai.vercel.app/?site"><img src="docs/readme/hero.webp" alt="Pinboard. Say it once. Stop carrying it. Notes, reminders, birthdays and money in one place, on your phone, your computer and the web." width="100%"></a></p>
 
 <h3 align="center">Get Pinboard</h3>
 
@@ -14,20 +14,18 @@
 
 <table>
   <tr>
-    <td width="50%"><img src="docs/readme/capture.webp" alt="Capture: say 'Remind me to call mum at 6 tomorrow' and check it before it is saved"></td>
-    <td width="50%"><img src="docs/readme/reminders.webp" alt="Reminders: today's list with a progress ring"></td>
+    <td width="50%"><img src="docs/readme/capture.webp" alt="Say it your way, in Urdu, English or both. Pinboard shows what it understood before it is saved"></td>
+    <td width="50%"><img src="docs/readme/notes.webp" alt="Everything in its own place: notes as coloured slips, sorted by what they are about"></td>
   </tr>
   <tr>
-    <td><img src="docs/readme/notes.webp" alt="Notes: a trip plan with a checklist"></td>
-    <td><img src="docs/readme/dates.webp" alt="Dates: a birthday in 5 days, with gift ideas and a message"></td>
+    <td><img src="docs/readme/money.webp" alt="Money you can see: what was spent this month, and how much is left"></td>
+    <td><img src="docs/readme/dates.webp" alt="Birthdays, days ahead: Ayesha turns 28 in 4 days, with a message and gift ideas"></td>
   </tr>
 </table>
 
-<p align="center"><img src="docs/readme/dark.webp" alt="The same board in dark mode on a computer and a phone" width="100%"></p>
+<p align="center"><img src="docs/readme/dark.webp" alt="Same board, bigger table: the Dashboard on a computer, and the Board in dark mode on a phone" width="100%"></p>
 
-<p align="center"><img src="docs/readme/features.webp" alt="Capture: type or say it, check it, then save. Notes: checklists, tables, photos, sound and ink. Scan: straightens the page and saves a PDF. Reminders: repeats, early alerts, lists and a schedule. Dates: countdowns, gift ideas and messages. Private notes: encrypted with a password only you know. Calendars: works with Google, Apple and Outlook. Offline: saved on your device first, always." width="100%"></p>
-
-<p align="center"><img src="docs/readme/steps.webp" alt="Calm in three steps. Put it in: type, talk, scan or draw. Check it once: see what Pinboard understood. Forget about it: it comes back at the right time." width="100%"></p>
+<p align="center"><img src="docs/readme/features.webp" alt="Lists you share with a link. A photo, avatar or drawing of your own. Scans saved as PDF. Habits. Khata, for who owes whom. Notes locked with your password. Google, Apple and Outlook calendars. Works offline." width="100%"></p>
 
 ## Opening it the first time
 
@@ -74,4 +72,4 @@ To publish a new version: change `version` in `package.json`, then **Actions, Re
 
 <p align="center"><a href="INSTRUCTIONS.md">Instructions</a> · <a href="CONTEXT.md">Context</a> · <a href="SECURITY.md">Security</a> · <a href="https://github.com/fahadali63/pinboard/issues">Report a problem</a></p>
 
-<p align="center"><sub>© 2026 Pinboard. All rights reserved. Bricolage Grotesque, Geist and Instrument Serif are used under the SIL Open Font License.</sub></p>
+<p align="center"><sub>© 2026 Pinboard. All rights reserved. Host Grotesk and Noto Nastaliq Urdu are used under the SIL Open Font License.</sub></p>

@@ -35,10 +35,15 @@ export function Pager({ at, on, bar, section, render }: { at: number; on: boolea
   useLayoutEffect(() => {
     const from = shown.current, hidden = covered.current || !on;
     covered.current = !on;
-    if (from === at) return;
-    shown.current = at;
     const el = box.current!;
-    if (Math.abs(el.scrollLeft / el.clientWidth - at) < .02) { setNear(at); return; } // a swipe brought us here
+    if (from === at) {
+      // A swipe can still be moving when a page opens on top, and end on the next screen underneath it.
+      if (on && hidden && Math.abs(el.scrollLeft / el.clientWidth - at) > .02) { target.current = null; place(at); setNear(at); mark(SPOT[at]); }
+      return;
+    }
+    shown.current = at;
+    // A swipe brought us here. A scroll that was still on its way somewhere else is stopped.
+    if (Math.abs(el.scrollLeft / el.clientWidth - at) < .02) { if (target.current !== null) { target.current = null; place(at); mark(SPOT[at]); } setNear(at); return; }
     if (Math.abs(at - from) > 1 || calm.matches || hidden) { target.current = null; place(at); setNear(at); mark(SPOT[at]); return; }
     target.current = at;
     el.scrollTo({ left: at * el.clientWidth, behavior: 'smooth' });
@@ -54,7 +59,7 @@ export function Pager({ at, on, bar, section, render }: { at: number; on: boolea
     mark(SPOT[a] + (SPOT[b] - SPOT[a]) * (x - a));
     if (i !== near) setNear(i);
     if (Math.abs(x - i) > .02) return;
-    if (target.current !== null) { if (i === target.current) target.current = null; return; }
+    if (target.current !== null) { if (i === target.current) { target.current = null; if (on && i !== shown.current) place(shown.current); } return; }
     if (on && i !== shown.current) { shown.current = i; go(TABS[i], { replace: true }); }
   };
   const money = on && TABS[at].startsWith('money') ? TABS[at] : null;

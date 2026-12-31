@@ -170,7 +170,7 @@ function Side({ section }: { section: string }) {
   const tags = [...new Set(live.flatMap((n) => n.labels))].slice(0, 6);
   const name = s.profile.display_name || s.session?.user.name;
   // Schedule and Habits live in Reminders, and have their own place here.
-  const at = section === 'reminders' && (sub === 'schedule' || sub === 'habits') ? sub : section;
+  const at = section === 'reminders' && sub === 'schedule' ? 'schedule' : section === 'reminders' && sub?.startsWith('habit') ? 'habits' : section;
   const main: [string, string, string, IconName, number][] = [['board', 'board', 'Board', 'board', live.length], ['dashboard', 'dashboard', 'Dashboard', 'today', 0], ['reminders', 'reminders', 'Reminders', 'list', t.dueToday], ['schedule', 'reminders/schedule', 'Schedule', 'calendar', 0], ['dates', 'dates', 'Dates', 'cake', soon], ['habits', 'reminders/habits', 'Habits', 'target', habits], ['money', 'money', 'Money', 'wallet', 0]];
   const less = (to: string, l: string, lead: ReactNode, n = 0) => <Link key={to} to={to} className="less" aria-current={decodeURIComponent(here) === decodeURIComponent(to) ? 'true' : undefined}>{lead}<span className="ell">{l}</span>{n > 0 && <span className="n">{n}</span>}</Link>;
   return (
