@@ -286,3 +286,13 @@ dialog:focus { outline: 0; }
 .tools .ib.volt { color: var(--text); }
 .tl .hr { white-space: nowrap; font-size: 12px; }
 [data-theme=dark] .strip button[aria-pressed=true], [data-theme=dark] .strip button[aria-pressed=true] b { background: var(--text); color: var(--canvas); } [data-theme=dark] .strip button[aria-pressed=true].has i { background: var(--volt-700, #5f7a1c); }
+
+/* ── By meaning ── */
+.kindc { background: var(--paper); color: var(--on-paper); } .kindc .n { background: color-mix(in srgb, var(--on-paper) 12%, transparent); color: inherit; }
+.incoming { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(120px, 1fr); gap: 8px; overflow-x: auto; } .incoming img { width: 100%; height: 168px; object-fit: cover; border-radius: var(--lg); background: var(--surface-3); }
+
+/* ── Habits ── */
+.habit { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 10px 14px; align-items: center; padding: 14px 14px 12px 16px; border-radius: 24px; background: var(--surface); }
+.habit .tx { min-width: 0; text-align: left; } .habit .tx b { display: block; font-weight: 600; overflow-wrap: anywhere; } .habit .tx .small { display: flex; flex-wrap: wrap; gap: 2px 10px; color: var(--text-2); } .habit .fire { display: inline-flex; align-items: center; gap: 3px; font-weight: 600; color: var(--brand-text); }
+.habit .tick { grid-column: 2; grid-row: 1; display: grid; place-items: center; width: 48px; height: 48px; border-radius: 99px; box-shadow: inset 0 0 0 2px var(--line-2); color: var(--text-3); transition: transform var(--slow) var(--spring), background var(--fast); } .habit .tick:active { transform: scale(.86); } .habit .tick[aria-pressed=true] { background: var(--volt); color: var(--on-volt); box-shadow: none; }
+.habit ol { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(7, 1fr); gap: 6px; } .habit li button { display: grid; justify-items: center; gap: 4px; width: 100%; padding: 4px 0; font-size: 11px; line-height: 13px; color: var(--text-2); } .habit li i { width: 100%; height: 10px; border-radius: 9px; background: var(--surface-3); transition: background var(--base); } .habit li.off i { background: none; box-shadow: inset 0 0 0 1.5px var(--line); } .habit li.on i { background: var(--volt); } .habit li.td button { color: var(--text); font-weight: 600; }

@@ -21,7 +21,11 @@ import { Media, Ink, MathAndTags } from './extensions';
 import { InkPad } from './InkPad';
 import { Scanner, type ScanResult } from './Scanner';
 import type { InkAttrs } from './ink';
-import { ensureKey, remindAbout } from './helpers';
+import { ensureKey, openWithFinger, remindAbout } from './helpers';
+import { bio } from '../../lib/native';
+import { noteKind } from '../../lib/organize';
+import { kindOf } from '../../../shared/kinds';
+import { openKinds } from '../Kinds';
 
 export function NotePage({ id }: { id: string }) {
   const note = useStore((s) => s.notes.find((n) => n.id === id));
@@ -261,6 +265,7 @@ function Options({ note, onClose, onLock, doc, leave }: { note: Note; onClose: (
         <div className="seg" role="group" aria-label="Paper" style={{ marginTop: 14 }}>{(['plain', 'lined', 'grid', 'dotted'] as const).map((p) => <button key={p} aria-pressed={(note.paper || 'plain') === p} onClick={() => saveNote(note.id, { paper: p }, true)}>{p[0].toUpperCase() + p.slice(1)}</button>)}</div></div>
       <div className="card rows" style={{ paddingBlock: 4 }}>
         <Row icon="bell" title="Remind me about this" onClick={then(() => remindAbout(note))} />
+        {!note.locked && <Row icon="sparkle" title="What is this about?" value={kindOf(noteKind(note))?.label ?? 'Not sorted'} onClick={then(() => openKinds(note))} />}
         <Row icon="folder" title="Folder" value={folder?.name ?? 'None'} onClick={() => openMenu({ x: innerWidth, y: innerHeight / 3 }, [{ label: 'No folder', checked: !folder, run: () => saveNote(note.id, { folder_id: null }, true) }, ...folders.map((f): MenuItem => ({ label: f.name, icon: 'folder', checked: f.id === note.folder_id, run: () => saveNote(note.id, { folder_id: f.id }, true) }))])} />
         <div className="item"><span className="tile"><Icon name="lock" size={19} /></span><span className="tx"><b>Lock with password</b><span>Only you can open it</span></span><Switch on={note.locked} set={then(onLock)} label="Lock with password" /></div>
       </div>
@@ -283,6 +288,9 @@ function Locked({ note, wide, onOpen }: { note: Note; wide: boolean; onOpen: () 
   const [bad, setBad] = useState(false);
   const [busy, setBusy] = useState(false);
   useEffect(() => { if (!wait) return; const t = setTimeout(() => setWait(wait - 1), 1000); return () => clearTimeout(t); }, [wait]);
+  const [finger, setFinger] = useState(false);
+  const touch = async () => { if (await openWithFinger()) onOpen(); };
+  useEffect(() => { void bio.state().then((b) => { setFinger(b.saved); if (b.saved) void touch(); }); }, []);
   async function submit() {
     if (!check || busy || wait) return;
     setBusy(true);
@@ -302,6 +310,7 @@ function Locked({ note, wide, onOpen }: { note: Note; wide: boolean; onOpen: () 
         {check && <><input className={`input ${bad ? 'bad' : ''}`} type="password" autoFocus data-focus autoComplete="current-password" aria-label="Notes password" placeholder="Notes password" value={pw} onChange={(e) => { setPw(e.target.value); setBad(false); }} />
           {bad && <span className="hint bad" role="alert">{wait ? `Wrong password. Try again in ${wait} seconds.` : `Wrong password. ${tries} ${tries === 1 ? 'try' : 'tries'} left before a short wait.`}</span>}
           <button className="btn volt block" disabled={!pw || busy || !!wait}>{busy ? 'Opening…' : 'Unlock'}</button>
+          {finger && <button type="button" className="btn block" onClick={() => void touch()}><Icon name="fingerprint" size={20} />Use fingerprint or face</button>}
           <Link to="help" className="small muted">Forgot it? What you can do</Link></>}
       </form>
     </section>

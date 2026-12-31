@@ -10,6 +10,8 @@ export async function finish(s: Session) {
   await signIn(s);
   // The apps were waiting for this browser to sign in.
   const waiting = sessionStorage.getItem('pinboard.approve');
+  const list = sessionStorage.getItem('pinboard.join');
+  if (list) { sessionStorage.removeItem('pinboard.join'); go(`join/${list}`, { replace: true }); return; }
   if (waiting) { sessionStorage.removeItem('pinboard.approve'); location.hash = `link=${waiting}`; return; }
   go(state().profile.settings.notifyAsked ? 'board' : 'notifications', { replace: true });
 }

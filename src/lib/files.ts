@@ -14,6 +14,9 @@ export async function saveFile(blob: Blob, name: string, kind: 'scan' | 'image' 
   return { id, mime, size: blob.size };
 }
 
+/** A file that already has an id, from a backup. */
+export const putFile = (f: FileRec) => tx(['files', 'uploads'], 'readwrite', (o) => { o('files').put(f); o('uploads').put(1, f.id); });
+
 /** The file from this device, or from the account (then kept here for next time). */
 export async function readFile(id: string): Promise<FileRec> {
   const here = await get<FileRec>('files', id);

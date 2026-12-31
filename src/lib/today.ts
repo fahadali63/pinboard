@@ -14,13 +14,14 @@ export const byDue = (a: Reminder, b: Reminder) => (a.due_at ?? '9').localeCompa
 /** What was finished on each day of this week, Monday first. */
 export function doneByDay(reminders: Reminder[], now = new Date()) {
   const monday = weekStart(now);
-  const done = reminders.filter((r) => !r.parent_id && r.completed_at).map((r) => dayDiff(new Date(r.completed_at!), monday));
+  const done = reminders.filter((r) => !r.parent_id && !r.habit && r.completed_at).map((r) => dayDiff(new Date(r.completed_at!), monday));
   return Array.from({ length: 7 }, (_, i) => { const day = addDays(monday, i); return { day, count: done.filter((n) => n === i).length, ahead: dayDiff(day, now) }; });
 }
 
 /** Subtasks belong to their reminder and are never counted. `open` is `dueToday`, `later` and `undated` together. */
 export function summary(reminders: Reminder[], now = new Date()) {
-  const top = reminders.filter((r) => !r.parent_id);
+  // Habits have their own place, with streaks.
+  const top = reminders.filter((r) => !r.parent_id && !r.habit);
   const open = top.filter((r) => !r.completed_at).sort(byDue);
   const overdue = open.filter((r) => isOverdue(r, now));
   const today = open.filter((r) => isToday(r.due_at, now) && !isOverdue(r, now));
@@ -40,7 +41,7 @@ export function onDay(reminders: Reminder[], day: Date, tz: string) {
   const from = startOfDay(day), to = addDays(from, 1);
   const out: { r: Reminder; at: Date }[] = [];
   for (const r of reminders) {
-    if (r.parent_id || !r.due_at) continue;
+    if (r.parent_id || r.habit || !r.due_at) continue;
     let d: Date | null = new Date(r.due_at);
     if (!r.completed_at && r.repeat && r.repeat.freq !== 'hourly' && d < from) d = nextDue(r.due_at, r.repeat, tz, new Date(from.getTime() - 1));
     if (d && d >= from && d < to) out.push({ r, at: d });

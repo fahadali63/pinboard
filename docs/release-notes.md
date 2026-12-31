@@ -1,4 +1,4 @@
-On a phone, Pinboard now feels like an app: swipe between screens that fill the display.
+Save from any app, find things by what they are about, share lists, and swipe between screens that fill the display.
 
 | Your device | Download |
 | --- | --- |
@@ -16,6 +16,14 @@ On a phone, Pinboard now feels like an app: swipe between screens that fill the 
 
 **New in 3.2**
 
+- Share to Pinboard: send a link, photo, PDF or text from any Android app. You see what it is and where it goes before it is saved. On a computer, drop a file or paste.
+- Sorted by meaning: Recipes, Money, Places and trips, Health and more, whatever a thing is made of. Hold a note to change its place.
+- Shared lists: invite people to a reminder list with a link. Needs an account.
+- Habits with streaks, on the Dashboard and in Reminders.
+- An Android home screen widget with what's next.
+- Templates for meetings, trips, recipes, budgets and more, in the + sheet.
+- Restore from a backup. Exports now include photos, scans and recordings.
+- Android: open locked notes with your fingerprint or face.
 - On a phone, swipe left or right to move between Board, Dashboard, Reminders, Dates and Settings.
 - Each screen fits the display. The top and the bar stay put, and only long lists move.
 - A fresh look for every main screen, with its own colour, and a Dashboard that shows the day and the week at a glance.

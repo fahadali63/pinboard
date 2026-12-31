@@ -8,16 +8,18 @@ import { Sticker, Wave } from './art';
 import { render, isDark, type InkAttrs } from './notes/ink';
 import { remindAbout } from './notes/helpers';
 import { useDays, useToday } from './data';
+import { KindPage, openKinds } from './Kinds';
+import { countKinds, noteKind } from '../lib/organize';
+import { kindOf } from '../../shared/kinds';
+import type { IconName } from './art';
 
 export const firstName = (n: string | null | undefined) => (n ?? '').trim().split(/\s+/)[0] ?? '';
-const SHAPES: { test: (n: Note) => boolean; label: string }[] = [
-  { test: (n) => !!n.preview?.checklist, label: 'Checklists' }, { test: (n) => !!n.preview?.scanPages, label: 'Scans' }, { test: (n) => !!n.preview?.audio, label: 'Recordings' }, { test: (n) => !!n.preview?.ink, label: 'Drawings' },
-];
 
 export function Board({ root }: { root?: boolean }) {
   const { path } = useStore((s) => s.route);
   if (root) return <Home />;
   const [, kind, arg] = path;
+  if (kind === 'kind') return <KindPage id={arg} />;
   if (kind === 'archive') return <Shelf title="Archive" kind="archive" />;
   if (kind === 'trash') return <Shelf title="Recently Deleted" kind="trash" />;
   return <Home folder={kind === 'folder' ? arg : undefined} tag={kind === 'tag' ? arg : undefined} />;
@@ -30,10 +32,10 @@ function Home({ folder, tag }: { folder?: string; tag?: string }) {
   const name = useStore((s) => s.profile.display_name);
   const view = useStore((s) => s.profile.settings.notesView ?? 'grid');
   const loading = useStore((s) => s.firstSync);
-  const [shape, setShape] = useState<string | null>(null);
   const t = useToday();
   const live = useMemo(() => liveNotes(notes), [notes]);
-  const shown = live.filter((n) => (!folder || n.folder_id === folder) && (!tag || n.labels.includes(tag)) && (!shape || SHAPES.find((s) => s.label === shape)!.test(n)));
+  const shown = live.filter((n) => (!folder || n.folder_id === folder) && (!tag || n.labels.includes(tag)));
+  const { kinds, unsorted } = useMemo(() => countKinds(live), [live]);
   const here = folders.find((f) => f.id === folder);
   const plain = !folder && !tag;
   // On a phone the pin on the card says it, so pinned notes just come first.
@@ -53,9 +55,10 @@ function Home({ folder, tag }: { folder?: string; tag?: string }) {
       {loading && !live.length ? <Skeleton /> : !live.length ? <Body><EmptyBoard /></Body> : <>
         <div className="row gap8">
           <div className="chips grow">
-            {plain && <button className="chip" aria-pressed={!shape} onClick={() => setShape(null)}>All <span className="n">{live.length}</span></button>}
-            {plain && !wide && folders.map((f) => <button key={f.id} className="chip" onClick={() => go(`board/folder/${f.id}`)}>{f.name}</button>)}
-            {SHAPES.filter((s) => live.some(s.test)).map((s) => <button key={s.label} className="chip" aria-pressed={shape === s.label} onClick={() => setShape(shape === s.label ? null : s.label)}>{s.label}</button>)}
+            {plain && <button className="chip" aria-pressed={true}>All <span className="n">{live.length}</span></button>}
+            {plain && kinds.map(({ kind, count }) => <button key={kind.id} className={`chip kindc paper-${kind.color}`} onClick={() => go(`board/kind/${kind.id}`)}><Icon name={kind.icon as IconName} size={16} />{kind.label}<span className="n">{count}</span></button>)}
+            {plain && !wide && !!kinds.length && unsorted > 0 && <button className="chip" onClick={() => go('board/kind/other')}><Icon name="inbox" size={16} />Not sorted<span className="n">{unsorted}</span></button>}
+            {plain && !wide && folders.map((f) => <button key={f.id} className="chip" onClick={() => go(`board/folder/${f.id}`)}><Icon name="folder" size={16} />{f.name}</button>)}
           </div>
           <IB icon={view === 'grid' ? 'list' : 'board'} label={view === 'grid' ? 'Show as a list' : 'Show as cards'} onClick={() => setView(view === 'grid' ? 'list' : 'grid')} />
           {wide && <button className="btn ink" onClick={newNote}><Icon name="plus" size={18} />New note</button>}
@@ -133,7 +136,7 @@ function Hero({ wide, t, pinned }: { wide: boolean; t: ReturnType<typeof useToda
 
 // ── Cards ──
 
-function Cards({ notes, list }: { notes: Note[]; list?: boolean }) {
+export function Cards({ notes, list }: { notes: Note[]; list?: boolean }) {
   const box = useRef<HTMLDivElement>(null);
   const [n, setN] = useState(innerWidth < 900 ? 2 : 3);
   useEffect(() => { const ro = new ResizeObserver(([e]) => { const w = e.contentRect.width; setN(w < 280 ? 1 : w < 640 ? 2 : w < 980 ? 3 : 4); }); ro.observe(box.current!); return () => ro.disconnect(); }, []);
@@ -171,7 +174,7 @@ function Card({ n, list }: { n: Note; list?: boolean }) {
         {p?.ink && <InkThumb ink={p.ink as InkAttrs} />}
         {!!p?.attachments && !p.scanThumb && <div className="meta"><Icon name="clip" size={16} />{plural(p.attachments, 'file')}</div>}
       </>}
-      <div className="stamp">{noteStamp(n.updated_at)}</div>
+      <div className="stamp">{[kindOf(noteKind(n))?.label, noteStamp(n.updated_at)].filter(Boolean).join(' · ')}</div>
     </div>
   );
 }
@@ -189,6 +192,7 @@ function InkThumb({ ink }: { ink: InkAttrs }) {
 const noteMenu = (n: Note): MenuItem[] => [
   { icon: 'pin', label: n.pinned ? 'Unpin' : 'Pin', run: () => saveNote(n.id, { pinned: !n.pinned }, true) },
   { icon: 'bell', label: 'Remind me about this', run: () => remindAbout(n) },
+  ...(n.locked ? [] : [{ icon: 'sparkle', label: 'What is this about?', run: () => openKinds(n) } as MenuItem]),
   { icon: 'folder', label: 'Move to folder', run: () => setTimeout(() => openMenu({ x: innerWidth / 2 + 115, y: innerHeight / 3 }, [{ label: 'No folder', checked: !n.folder_id, run: () => saveNote(n.id, { folder_id: null }, true) }, ...useStore.getState().folders.map((f): MenuItem => ({ icon: 'folder', label: f.name, checked: f.id === n.folder_id, run: () => saveNote(n.id, { folder_id: f.id }, true) })), 'line', { icon: 'plus', label: 'New folder', run: async () => { const v = await prompt({ title: 'New folder', placeholder: 'Name', ok: 'Create' }); if (v) saveNote(n.id, { folder_id: createFolder(v).id }, true); } }], true)) },
   { icon: 'archive', label: n.archived ? 'Move back to Board' : 'Archive', run: () => { saveNote(n.id, { archived: !n.archived, pinned: false }, true); toast(n.archived ? 'Back on your Board.' : 'Archived.', { label: 'Undo', run: () => saveNote(n.id, { archived: n.archived, pinned: n.pinned }, true) }); } },
   'line', { icon: 'trash', label: 'Delete', danger: true, run: () => trashNotes([n.id]) },

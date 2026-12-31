@@ -39,7 +39,7 @@ before(async () => {
   });
   await new Promise<void>((r) => smtp.listen(0, '127.0.0.1', r));
   process.env.SMTP_PORT = String((smtp.address() as { port: number }).port);
-  for (const n of ['auth', 'sync', 'files', 'me', 'push', 'calendar-feed', 'reminder-action', 'control', 'assist', 'google']) fn[n] = (await import(`../server/functions/${n}.ts`)).default;
+  for (const n of ['auth', 'sync', 'files', 'me', 'push', 'calendar-feed', 'reminder-action', 'control', 'assist', 'google', 'share', 'organize']) fn[n] = (await import(`../server/functions/${n}.ts`)).default;
 });
 after(async () => {
   if (skip) return;
@@ -292,4 +292,79 @@ test('the router finds every address and guards the reminder job', { skip }, asy
   assert.equal((await get('/api/dispatch')).status, 401);
   assert.equal((await get('/api/dispatch', { authorization: 'Bearer cron-secret-cron-secreT' })).status, 401);
   assert.equal((await get('/api/dispatch', { authorization: 'Bearer cron-secret-cron-secret' })).status, 200);
+});
+
+test('a shared list: everyone sees changes, private things stay private', { skip }, async () => {
+  const people = []; for (const n of ['ann', 'ben', 'cal']) people.push(await signIn(`${n}@share.com`));
+  const [ann, ben, cal] = people.map((p) => p.token);
+  const cur = new Map<string, number>();
+  const sync = async (t: string, changes: object[] = []) => { const r = await call('sync', '/api/sync', { since: 0, changes }, t); assert.equal(r.status, 200); cur.set(t, r.data.cursor); return r.data.rows as { t: string; id: string; deleted?: boolean; data?: Record<string, any> }[]; };
+  const at = '2026-01-01T00:00:00.000Z';
+  const rem = (id: string, list_id: string, x: object = {}) => ({ t: 'reminders', id, op: 'set', patch: { title: id, list_id, note_id: null, parent_id: null, due_at: null, completed_at: null, created_at: at, ...x } });
+  const find = (rows: Awaited<ReturnType<typeof sync>>, id: string) => rows.find((r) => r.id === id);
+  const live = async (t: string, id: string) => { const r = find(await sync(t), id); return r && !r.deleted ? r.data! : null; };
+
+  await sync(ann, [{ t: 'lists', id: 'food', op: 'set', patch: { name: 'Food', color: 'green', sort: 0, created_at: at, shared: { owner: 'x', members: [] } } }, { t: 'lists', id: 'mine', op: 'set', patch: { name: 'Mine', color: 'blue', sort: 1, created_at: at } }, rem('milk', 'food', { note_id: 'secret-note' }), rem('diary', 'mine')]);
+  assert.equal((await live(ann, 'food'))!.shared, undefined, 'a device cannot say who shares a list');
+  await sync(ben, [{ t: 'lists', id: 'bens', op: 'set', patch: { name: 'Bens', color: 'blue', sort: 0, created_at: at } }, rem('clash', 'bens')]);
+
+  // Inviting
+  assert.equal((await call('share', '/api/share', { list: 'food' }, ben)).status, 404);
+  const old = (await call('share', '/api/share', { list: 'food' }, ann)).data.token;
+  const token = (await call('share', '/api/share', { list: 'food' }, ann)).data.token;
+  assert.equal((await call('share', '/api/share', { look: old }, ben)).status, 404, 'a new link replaces the old one');
+  const look = (await call('share', '/api/share', { look: token }, ben)).data;
+  assert.deepEqual([look.name, look.by, look.inside], ['Food', 'ann', false]);
+  assert.equal((await call('share', '/api/share', { join: token })).status, 401);
+  assert.equal((await call('share', '/api/share', { join: token }, ben)).status, 200);
+  assert.equal((await call('share', '/api/share', { join: token }, ben)).status, 200, 'joining twice is fine');
+  await call('share', '/api/share', { join: token }, cal);
+  assert.equal((await live(ben, 'food'))!.shared.members.length, 3);
+  assert.equal((await live(ben, 'milk'))!.title, 'milk');
+  assert.equal((await live(ben, 'milk'))!.note_id, null, 'a private note is not mentioned');
+  assert.equal(await live(ben, 'diary'), null);
+  assert.equal((await call('share', '/api/share', { list: 'food' }, ben)).status, 403);
+
+  // Changes go both ways, field by field
+  await sync(ben, [{ t: 'reminders', id: 'milk', op: 'set', patch: { completed_at: at } }, rem('eggs', 'food'), { t: 'lists', id: 'food', op: 'set', patch: { name: 'Groceries', sort: 9 } }]);
+  await sync(ann, [{ t: 'reminders', id: 'milk', op: 'set', patch: { title: 'Milk, 2 litres' } }]);
+  for (const t of [ann, ben, cal]) { const m = await live(t, 'milk'); assert.deepEqual([m!.title, m!.completed_at], ['Milk, 2 litres', at]); assert.ok(await live(t, 'eggs')); assert.equal((await live(t, 'food'))!.name, 'Groceries'); }
+  assert.equal((await live(ann, 'food'))!.sort, 0, 'the order of lists is personal');
+  assert.equal((await live(ann, 'milk'))!.note_id, 'secret-note');
+
+  // A row someone keeps in their own list cannot be reached through a shared one
+  await sync(ann, [rem('clash', 'food', { title: 'overwritten' })]);
+  assert.deepEqual([(await live(ben, 'clash'))!.title, (await live(cal, 'clash'))!.title], ['clash', 'overwritten']);
+  await sync(ann, [{ t: 'reminders', id: 'clash', op: 'del' }]);
+  assert.ok(await live(ben, 'clash')); assert.equal(await live(cal, 'clash'), null);
+
+  // Moving in and out, and deleting
+  await sync(ann, [{ t: 'reminders', id: 'diary', op: 'set', patch: { list_id: 'food' } }]);
+  assert.equal((await live(cal, 'diary'))!.title, 'diary');
+  await sync(ann, [{ t: 'reminders', id: 'diary', op: 'set', patch: { list_id: 'mine' } }]);
+  assert.equal(await live(cal, 'diary'), null); assert.ok(await live(ann, 'diary'));
+  await sync(cal, [{ t: 'reminders', id: 'eggs', op: 'del' }]);
+  assert.equal(await live(ann, 'eggs'), null);
+
+  // Someone deleting the list on their device leaves it; the others keep everything
+  await sync(cal, [{ t: 'reminders', id: 'milk', op: 'del' }, { t: 'lists', id: 'food', op: 'del' }]);
+  assert.ok(await live(ann, 'milk')); assert.ok(await live(ben, 'milk')); assert.equal((await live(ann, 'food'))!.shared.members.length, 2);
+  await sync(ann, [rem('tea', 'food')]);
+  assert.equal(await live(cal, 'tea'), null);
+
+  // The owner takes someone out, then ends it for everyone
+  assert.equal((await call('share', '/api/share', { leave: 'food', member: 'whoever' }, ben)).status, 403);
+  await call('share', '/api/share', { join: token }, cal);
+  await call('share', '/api/share', { leave: 'food', member: people[2].id }, ann);
+  assert.equal(await live(cal, 'food'), null); assert.equal(await live(cal, 'tea'), null); assert.ok(await live(ben, 'tea'));
+  await call('share', '/api/share', { leave: 'food' }, ann);
+  assert.equal(await live(ben, 'food'), null); assert.equal(await live(ben, 'tea'), null); assert.ok(await live(ben, 'clash'));
+  assert.equal((await live(ann, 'food'))!.shared, null); assert.ok(await live(ann, 'tea'));
+  assert.equal((await call('share', '/api/share', { join: token }, ben)).status, 404);
+
+  // An account that goes leaves the list with the others
+  const again = (await call('share', '/api/share', { list: 'food' }, ann)).data.token;
+  await call('share', '/api/share', { join: again }, ben);
+  await call('me', '/api/me', undefined, ann, 'DELETE');
+  assert.ok(await live(ben, 'tea')); assert.equal((await live(ben, 'food'))!.shared, null);
 });

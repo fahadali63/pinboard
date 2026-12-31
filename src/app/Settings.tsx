@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import type { ProfileSettings } from '../../shared/types';
 import { guessTimezone } from '../../shared/time';
 import { docToPlain } from '../../shared/doc';
@@ -7,7 +7,9 @@ import { connectGoogle, disconnectGoogle, useGoogle } from '../lib/google';
 import { feedUrl, googleAddUrl, refreshCalendars, setFeed, testCalendar, webcalUrl } from '../lib/calendar';
 import { createPassword, decryptNote, encryptNote, forgetKey, isUnlocked, unlock } from '../lib/crypto';
 import { download } from '../lib/device';
+import { applyRestore, makeBackup, parseBackup, planRestore, type LockCheck } from '../lib/backup';
 import { localFiles } from '../lib/files';
+import { bio } from '../lib/native';
 import { toMarkdown } from '../lib/markdown';
 import { alertReach, alertState, disableAlerts, enableAlerts, type AlertState } from '../lib/notify';
 import { desktop, deviceWord, isAndroid, isMac, isNative, SITE, VERSION } from '../lib/platform';
@@ -113,6 +115,16 @@ function Password() {
   const check = useStore((s) => s.profile.settings.lockCheck);
   const locked = useStore((s) => s.notes.filter((n) => n.locked).length);
   const [open, setOpen] = useState(isUnlocked());
+  const [finger, setFinger] = useState({ ready: false, saved: false });
+  useEffect(() => { void bio.state().then(setFinger); }, []);
+  const setTouch = async (on: boolean) => {
+    if (!on) { await bio.clear(); setFinger({ ...finger, saved: false }); return; }
+    const p = await prompt({ title: 'Notes password', text: 'Type it once. After that your fingerprint or face opens locked notes on this phone.', secret: true, ok: 'Turn on' });
+    if (!p) return;
+    if (!(await unlock(p, check!))) { toast('Wrong password.'); return; }
+    setOpen(true);
+    try { await bio.save(p); setFinger({ ...finger, saved: true }); toast('Fingerprint unlock is on.', undefined, 'check'); } catch { toast('That was not turned on. Try again.'); }
+  };
   async function change() {
     const old = await prompt({ title: 'Current notes password', secret: true, ok: 'Next' });
     if (!old) return;
@@ -127,10 +139,11 @@ function Password() {
     // The new password and every re-encrypted note are saved together.
     const changes = await Promise.all(rows.map(async (r) => ({ t: 'notes' as const, id: r.id, patch: { cipher: await encryptNote(r.data) } })));
     write([{ t: 'profile', id: 'me', patch: { settings: { ...state().profile.settings, lockCheck } } }, ...changes]);
+    if (finger.saved) { await bio.clear(); setFinger({ ...finger, saved: false }); }
     toast('Password changed.', undefined, 'check'); setOpen(true);
   }
   return <Page title="Notes password"><div className="empty" style={{ paddingBottom: 6 }}><Sticker badge="lock" pin={false} /><h2 className="h2">{check ? 'Your notes password is set' : 'Lock what is private'}</h2><p>{check ? `${plural(locked, 'note')} locked with it.` : 'One password for all your locked notes. Make it once, then lock any note from its menu.'}</p></div>
-    <div style={{ maxWidth: 460, width: '100%', margin: '0 auto' }} className="col gap12">{check ? <Card><Row icon="key" title="Change password" onClick={() => void change()} />{open && <Row icon="lock" title="Lock all now" sub="Asks for the password again" onClick={() => { forgetKey(); setOpen(false); toast('Locked.', undefined, 'check'); }} />}</Card> : <button className="btn volt" onClick={async () => { if (await ensureKey()) { setOpen(true); toast('Password set.', undefined, 'check'); } }}>Make a password</button>}<Banner tone="warn" icon="triangle-alert">Nobody can reset it, not even us. If you forget it, the notes stay locked for good.</Banner></div></Page>;
+    <div style={{ maxWidth: 460, width: '100%', margin: '0 auto' }} className="col gap12">{check ? <Card><Row icon="key" title="Change password" onClick={() => void change()} />{finger.ready && <Row icon="fingerprint" title="Fingerprint or face" sub="Opens locked notes on this phone" end={<Switch label="Fingerprint or face" on={finger.saved} set={(v) => void setTouch(v)} />} />}{open && <Row icon="lock" title="Lock all now" sub="Asks for the password again" onClick={() => { forgetKey(); setOpen(false); toast('Locked.', undefined, 'check'); }} />}</Card> : <button className="btn volt" onClick={async () => { if (await ensureKey()) { setOpen(true); toast('Password set.', undefined, 'check'); } }}>Make a password</button>}<Banner tone="warn" icon="triangle-alert">Nobody can reset it, not even us. If you forget it, the notes stay locked for good.</Banner></div></Page>;
 }
 
 function GoogleCard() {
@@ -179,13 +192,51 @@ function Data() {
   useEffect(() => { if (s.session && !s.expired) void me().then(setInfo); void localFiles().then((f) => { const o: Record<string, number> = {}; for (const x of f) o[x.kind] = (o[x.kind] ?? 0) + x.size; setLocal(o); }); }, []);
   const used = info ? info.storage.used as Record<string, number> : local;
   const total = Object.values(used).reduce((a, b) => a + b, 0), limit = info?.storage.limit;
+  const [busy, setBusy] = useState<'export' | 'restore' | null>(null);
+  const picker = useRef<HTMLInputElement>(null);
   const kinds = [['scan', 'Scans', 'var(--volt)'], ['image', 'Photos', 'var(--list-peach)'], ['audio', 'Recordings', 'var(--list-lilac)'], ['file', 'Files', 'var(--list-blue)']] as const;
   async function exportAll(kind: 'json' | 'md') {
     let notes = state().notes.filter((n) => !n.trashed_at);
     if (notes.some((n) => n.locked) && await confirm({ title: 'Include locked notes?', text: 'They would be readable in the file.', ok: 'Include', cancel: 'Leave out' }) && await ensureKey()) notes = await Promise.all(notes.map(async (n) => (n.locked && n.cipher ? { ...n, content: (await decryptNote<{ content: NonNullable<typeof n.content> }>(n.cipher)).content } : n)));
     const day = new Date().toISOString().slice(0, 10);
-    if (kind === 'json') await download(new Blob([JSON.stringify({ app: 'pinboard', exported_at: new Date().toISOString(), notes: notes.map((n) => ({ ...n, plain: n.locked && n.content ? docToPlain(n.content) : n.plain })), folders: s.folders, reminders: s.reminders, lists: s.lists, dates: s.dates }, null, 2)], { type: 'application/json' }), `pinboard-${day}.json`);
+    if (kind === 'json') {
+      setBusy('export');
+      try {
+        const { blob, left } = await makeBackup(notes.map((n) => ({ ...n, plain: n.locked && n.content ? docToPlain(n.content) : n.plain })));
+        await download(blob, `pinboard-${day}.json`);
+        if (left) toast(`${plural(left, 'file')} did not fit or could not be fetched, and ${left === 1 ? 'is' : 'are'} not in the backup.`);
+      } catch (e) { toast((e as Error).message); } finally { setBusy(null); }
+    }
     else await download(new Blob([notes.map((n) => (n.content ? toMarkdown(n.content) : `# ${n.title}\n\n(Locked)\n`)).join('\n\n---\n\n')], { type: 'text/markdown' }), `pinboard-notes-${day}.md`);
+  }
+  async function restore(file: File) {
+    setBusy('restore');
+    try {
+      if (file.size > 400_000_000) throw new Error('That file is too big to open here.');
+      const b = parseBackup(await file.text());
+      const plan = planRestore(b);
+      if (!plan.put.length) { toast('Everything in that file is already here.', undefined, 'check'); return; }
+      const n = plan.added, parts = [n.notes && plural(n.notes, 'note'), n.reminders && plural(n.reminders, 'reminder'), n.dates && plural(n.dates, 'date')].filter(Boolean).join(', ');
+      const text = [parts ? `Adds ${parts}.` : '', plan.updated ? `Brings back a newer version of ${plural(plan.updated, 'thing')}.` : '', plan.same ? `${plan.same} already here stay as they are.` : '', 'Nothing here is deleted.'].filter(Boolean).join(' ');
+      if (!(await confirm({ title: 'Restore this backup?', text, ok: 'Restore' }))) return;
+      // Locked notes open with the password they were locked with. If this device has another one, they are locked again with it.
+      const theirs = b.settings?.lockCheck as LockCheck | null | undefined, mine = state().profile.settings.lockCheck;
+      if (plan.locked.length && theirs && JSON.stringify(theirs) !== JSON.stringify(mine)) {
+        if (!mine) saveSettings({ lockCheck: { salt: String(theirs.salt), iv: String(theirs.iv), data: String(theirs.data) } });
+        else {
+          const drop = () => { plan.put = plan.put.filter((p) => !plan.locked.includes(p)); toast(`${plural(plan.locked.length, 'locked note')} left out: they have a different password.`); };
+          const p = await prompt({ title: 'Password of the backup', text: 'Its locked notes were locked with another notes password.', secret: true, ok: 'Next' });
+          if (!p || !(await unlock(p, theirs))) drop();
+          else {
+            const open = await Promise.all(plan.locked.map((x) => decryptNote(x.patch.cipher as string)));
+            forgetKey();
+            if (!(await ensureKey())) drop(); else await Promise.all(plan.locked.map(async (x, i) => { x.patch.cipher = await encryptNote(open[i]); }));
+          }
+        }
+      }
+      const undo = await applyRestore(plan);
+      toast('Your backup is restored.', { label: 'Undo', run: undo }, 'check');
+    } catch (e) { toast((e as Error).message); } finally { setBusy(null); }
   }
   async function erase() {
     if (s.session) {
@@ -198,7 +249,7 @@ function Data() {
     <Page title="Your data"><div className={wide ? 'grid2' : 'col gap16'}><div className="col gap16">
       <div className="card big"><div className="sect"><b className="h3">Files</b><span className="small muted">{fmtSize(total)}{limit ? ` of ${fmtSize(limit)}` : ` on this ${deviceWord}`}</span></div><div style={{ display: 'flex', gap: 3, height: 12, marginTop: 14, borderRadius: 9, overflow: 'hidden', background: 'var(--surface-3)' }}>{kinds.map(([k, , c]) => used[k] ? <i key={k} style={{ width: `${Math.max(1.5, (used[k] / (limit ?? total)) * 100)}%`, background: c }} /> : null)}</div><div className="row gap16 wrap small" style={{ marginTop: 14 }}>{kinds.map(([k, l, c]) => <span key={k} className="row gap8"><i className="dotc" style={{ color: c }} />{l}<span className="muted">{used[k] ? fmtSize(used[k]) : '0'}</span></span>)}</div></div>
       <Card><Row icon="cloud" title="Automatic backup" sub={s.session ? syncedText(s) : 'Off. Sign in to turn it on'} {...(s.session ? {} : { to: 'signin' })} />{!!s.waiting && <Row icon="spin" title={`${plural(s.waiting, 'change')} waiting`} sub={waitingNames().slice(0, 2).join(', ')} onClick={() => void sync()} />}</Card></div>
-      <div className="col gap16"><Card><Row icon="download" title="Export everything" sub="One file with all your data (JSON)" onClick={() => void exportAll('json')} /><Row icon="doc" title="Export notes" sub="Readable in any text editor (Markdown)" onClick={() => void exportAll('md')} /></Card>
+      <div className="col gap16"><Card><Row icon="download" title="Export everything" sub={busy === 'export' ? 'Packing your board…' : 'One file with your notes, photos, scans, reminders and dates'} onClick={() => !busy && void exportAll('json')} /><Row icon="undo" title="Restore from a backup" sub={busy === 'restore' ? 'Opening it…' : 'Choose a file made with Export everything'} onClick={() => !busy && picker.current?.click()} /><Row icon="doc" title="Export notes" sub="Readable in any text editor (Markdown)" onClick={() => void exportAll('md')} /></Card><input ref={picker} type="file" accept=".json,application/json" hidden aria-label="Backup file" onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) void restore(f); }} />
         <div className="over dangertext">Danger zone</div><Card><Row icon="trash" bad title={s.session ? 'Delete account' : 'Erase this board'} sub="Cannot be undone" onClick={() => void erase()} /></Card></div></div></Page>
   );
 }
@@ -226,9 +277,13 @@ const FAQ: [string, string][] = [
   ['Does it work offline?', 'Yes. Everything opens and saves on your device first. Changes go to your account when you are connected again.'],
   ['Why did an alert not arrive?', 'Check Settings, Notifications. In a browser without an account, alerts need the tab open. The Android app rings with the app closed. The desktop app rings while it sits in the tray.'],
   ['What can I say to Capture?', '“Remind me to call mum at 6 tomorrow”, “Add milk to Groceries”, “Water plants every Sunday at 8”, “Ayesha\'s birthday is 4 January”, “What is due this week?”. You see what it understood before it saves.'],
+  ['How does Pinboard know what a note is about?', 'It reads the words and links in it, on your device, and puts it under a heading such as Recipes, Money or Places and trips. A photo of a bill and a typed bill end up together. If it is wrong, hold the note, choose “What is this about?” and pick another.'],
+  ['How do I save things from other apps?', 'In the Android app, tap Share in any app and choose Pinboard. You see what it is and where it goes before it is saved. On a computer, drop a file on Pinboard or paste.'],
+  ['How do I share a list?', 'Reminders, Lists, open the list and tap the people icon. Send the invitation link. Whoever joins can add, tick off and delete in that list, and sees nothing else of yours. Both of you need an account.'],
   ['How do sums in notes work?', 'Type 12 x 450 = and the answer appears. Press Tab to put it in the note. You can name values too: rent = 900, then rent x 12 =.'],
   ['I forgot my notes password', 'It is never sent to us, so it cannot be reset. If the note is open on another device where you already unlocked it, remove the lock there. Otherwise the locked text cannot be recovered.'],
   ['Who can read my notes?', 'You. Synced notes are stored in the database of the Pinboard you signed in to, so its owner runs that server. Locked notes are encrypted on your device first and cannot be read there. Smart Capture, scan reading and smart search send that text to Google Gemini.'],
+  ['How do I keep a backup?', 'Settings, Your data, Export everything. The file holds your notes, photos, scans, reminders and dates. Restore from a backup, on the same page, brings it back and never deletes anything.'],
   ['How do I get deleted notes back?', 'Board menu, Recently Deleted. Notes stay there for 30 days.'],
 ];
 export function Help({ only }: { only?: boolean }) {
@@ -249,7 +304,8 @@ export function Privacy() {
   return <Page title="Privacy" to={state().started ? 'settings' : 'welcome'}><div className="card big doc selectable" style={{ maxWidth: 720 }}><p>Short version: your board is yours. No ads, no tracking, nothing sold.</p>
     <h2>Without an account</h2><p>Everything stays on this device. Nothing is sent anywhere.</p>
     <h2>With an account</h2><ul><li>Your email, notes, reminders, dates, settings and files are stored so your devices stay the same.</li><li>Notes you lock are encrypted on your device with your notes password before they leave it. Their titles and attached files are not.</li><li>Push alerts pass through your browser maker's service, encrypted.</li></ul>
-    <h2>Google Gemini</h2><p>When you are signed in, what you say or type into Capture, the scans and recordings you ask it to read, and the text of your unlocked notes used for smart search are sent to Google Gemini. Locked notes are never sent.</p>
+    <h2>Google Gemini</h2><p>When you are signed in, what you say or type into Capture, the scans and recordings you ask it to read, and the text of your unlocked notes used for smart search are sent to Google Gemini. So is a photo or PDF you share to Pinboard, to say what it is, and notes you ask it to sort. Locked notes are never sent.</p>
+    <h2>Shared lists</h2><p>People in a shared list see the list, everything in it and your name. They see nothing else. A note linked to a reminder is not shared with it.</p>
     <h2>Your Google account</h2><p>Only if you connect it. Pinboard then shows your calendar events, your Google Tasks, and the sender, subject and date of email that is starred or important. It can tick off tasks. It can't open the text of an email or change your calendar. The server keeps your Google sign-in, encrypted, and passes the rest on without storing it. None of it goes to Gemini, to advertisers or to anyone else. Disconnect at any time in Settings, Calendars.</p>
     <h2>Your browser's voice typing</h2><p>In a browser, voice typing uses the browser's own speech service, which may send sound to its maker.</p>
     <h2>Leaving</h2><p>Export everything or delete your account in <Link to="settings/data">Your data</Link>. Deleting removes your data and files from the server.</p></div></Page>;

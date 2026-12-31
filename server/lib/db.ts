@@ -20,7 +20,11 @@ export type FileDoc = { _id: string; user: string; id: string; name: string; mim
 export type PushDoc = { _id: string; user: string; endpoint: string; p256dh: string; auth: string; at: Date };
 export type VecDoc = { _id: string; user: string; kind: 'note' | 'reminder' | 'date'; id: string; hash: string; v: Binary };
 
+/** A shared list, by the list's id. `token` is the hash of the current invitation. */
+export type ShareDoc = { _id: string; owner: string; members: string[]; token?: string; until?: Date; at: Date };
+
 type Db = {
+  shares: Collection<ShareDoc>;
   users: Collection<UserDoc>;
   rows: Collection<RowDoc>;
   files: Collection<FileDoc>;
@@ -55,7 +59,7 @@ async function connect(): Promise<Db> {
     users: d.collection('users'), rows: d.collection('rows'), files: d.collection('files'), chunks: d.collection('chunks'),
     push: d.collection('push'), vectors: d.collection('vectors'), feeds: d.collection('feeds'), logins: d.collection('logins'),
     devices: d.collection('devices'), counters: d.collection('counters'), usage: d.collection('usage'), alerts: d.collection('alerts'),
-    google: d.collection('google'), states: d.collection('states'),
+    shares: d.collection('shares'), google: d.collection('google'), states: d.collection('states'),
   };
   // Creating an index that exists is a no-op, so there is no schema step to run by hand.
   const ttl = { expireAfterSeconds: 0 };
@@ -71,6 +75,8 @@ async function connect(): Promise<Db> {
     out.feeds.createIndex({ user: 1 }),
     out.logins.createIndex({ until: 1 }, ttl),
     out.logins.createIndex({ link: 1 }),
+    out.shares.createIndex({ members: 1 }),
+    out.shares.createIndex({ token: 1 }),
     out.devices.createIndex({ until: 1 }, ttl),
     out.states.createIndex({ until: 1 }, ttl),
     out.counters.createIndex({ until: 1 }, ttl),

@@ -55,6 +55,42 @@ Below 900 px wide, the app is a row of screens that fill the display: Board, Das
 - Neighbouring screens are drawn early and marked `inert`. A screen must not act on the address unless it is the one in front.
 - Everything else, such as a note or a settings page, opens on top, and the screen underneath keeps its place.
 
+## Sorted by meaning
+
+Every note and reminder belongs to a kind, such as Recipes, Money or Places and trips: what it is about, not what it is made of. A photo of a bill, a typed bill and a bill reminder sit together at `#/board/kind/money`.
+
+- `shared/kinds.ts` reads it from words and links, on the device. `src/lib/organize.ts` remembers the answer. Nothing is stored, so better rules help old notes too.
+- A note's `kind` is only saved when the person or Gemini said so. `none` means the person said it fits nothing. Without a clear winner a note is "Not sorted", which is better than the wrong place.
+- Locked notes are never sorted: the place would say what is inside.
+- With an account, "Sort these for me" asks Gemini about the unclear ones (`/api/organize`), only when tapped.
+
+## Things from outside
+
+Shared from another Android app, shared to the installed web app, dropped on the window or pasted: all open the same sheet, `src/app/ShareIn.tsx`. It names the thing, suggests a kind, offers a reminder when it finds a day, and saves on a yes.
+
+- Android: `PinboardPlugin.java` copies the files into the app's cache. It only takes `content://` addresses, never ones of our own.
+- Web: `public/sw.js` answers `POST /app/share` itself, so what was shared never reaches the server.
+- With an account, `/api/vision` in `understand` mode reads the first photo or PDF. Photos are made smaller first.
+
+The same plugin feeds the home screen widget (`PinboardWidget.java`) and keeps the notes password behind the fingerprint reader. The password is sealed by a key in the phone's secure hardware, and a new fingerprint on the phone makes that key useless.
+
+## Shared lists
+
+Everyone in a shared list has their own copy of its rows. `server/lib/share.ts` writes each change to the others' copies, so sync, alerts and offline use work as for any list.
+
+- Invitations are links that last 7 days. Joining needs an account, and `ALLOWED_EMAILS` still decides who can have one.
+- The order of lists and links to private notes are never passed on. A row someone keeps in a list of their own is never touched.
+- Deleting a list you did not make means leaving it. Ending it as its maker takes it from everyone else.
+- `shared` on a list is set by the server only.
+
+## Habits
+
+A habit is a reminder with `habit: true`, a repeat and a `log` of days. It is left out of every to-do count and belongs to no list, so it is never shared by accident. Apps older than 3.2 show it as an ordinary repeating reminder.
+
+## Backups
+
+"Export everything" writes one JSON file with the files inside, up to 150 MB of them. `src/lib/backup.ts` reads it back: every field is checked, newer things on the device stay, and nothing is deleted.
+
 ## Dashboard
 
 What is due, coming up, open and done, with up next, today's schedule and the week. It reads only what is on the device, so it needs no account and no connection. The Board stays the opening page. On a computer the Dashboard is in the side menu; on a phone it is the second screen.
@@ -74,6 +110,7 @@ MongoDB holds everything for signed-in people. Collections and indexes are made 
 - `rows` has every note, reminder, date, folder and list, one document each, with the owner and a revision number. `/api/sync` sends changes and returns what is newer.
 - `users`, `logins`, `devices`: accounts, waiting sign-in codes, and sign-ins from the apps.
 - `files`: details of photos, scans and recordings. The bytes are in `chunks`. A free Atlas cluster holds 512 MB in all.
+- `shares`: who is in a shared list, and its current invitation, hashed.
 - `google`, `states`: Google sign-ins, encrypted, and connections waiting to finish.
 - `push`, `alerts`, `feeds`, `vectors`, `usage`, `counters`: browser alerts, what was sent, calendar links, search, and limits.
 

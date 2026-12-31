@@ -3,7 +3,8 @@
 import { create } from 'zustand';
 import type { Folder, KeepDate, Note, Profile, ProfileSettings, Reminder, ReminderList, SyncRow, Table } from '../../shared/types';
 import { nextDue } from '../../shared/recur';
-import { guessTimezone } from '../../shared/time';
+import { tick } from '../../shared/habits';
+import { guessTimezone, localParts, ymdOf } from '../../shared/time';
 import { textToDoc } from '../../shared/doc';
 import * as idb from './idb';
 import type { OpRec, RowRec } from './idb';
@@ -37,6 +38,8 @@ type State = Data & {
   capture: Seed | false;
   search: boolean;
   tool: Tool | null;
+  /** Something shared to Pinboard, waiting for a yes. */
+  incoming: import('./incoming').Incoming | null;
   toasts: Toast[];
   update: (() => void) | null;
 };
@@ -53,7 +56,7 @@ export const useStore = create<State>(() => ({
   ready: false, started: started(), session: getSession(), expired: false, config: null,
   folders: [], notes: [], reminders: [], lists: [], dates: [], profile: emptyProfile(),
   online: navigator.onLine, syncing: false, firstSync: false, syncError: null, lastSync: null, waiting: 0,
-  route: parseRoute(), capture: false, search: false, tool: null, toasts: [], update: null,
+  route: parseRoute(), capture: false, search: false, tool: null, incoming: null, toasts: [], update: null,
 }));
 const set = useStore.setState;
 export const state = useStore.getState;
@@ -419,6 +422,7 @@ async function clearDevice() {
   await idb.wipe();
   owner = null; cursor = 0; revs.clear(); pending = new Map(); inflight = new Map(); again = false;
   forgetKey();
+  void import('./native').then((m) => m.bio.clear());
   set({ folders: [], notes: [], reminders: [], lists: [], dates: [], profile: emptyProfile(), lastSync: null, syncError: null, waiting: 0 });
   seed();
 }
@@ -522,11 +526,22 @@ export function createReminder(init: Partial<Reminder>): Reminder {
   write([{ t: 'reminders', id, patch, whole: true }]);
   return row;
 }
-export const saveReminder = (id: string, patch: Partial<Reminder>) => write([{ t: 'reminders', id, patch: { ...patch, updated_at: now() } }]);
+export const saveReminder = (id: string, patch: Partial<Reminder>) => write([
+  { t: 'reminders', id, patch: { ...patch, updated_at: now() } },
+  // Subtasks go to the new list with their reminder.
+  ...('list_id' in patch ? state().reminders.filter((r) => r.parent_id === id).map((r): Change => ({ t: 'reminders', id: r.id, patch: { list_id: patch.list_id } })) : []),
+]);
+export const todayYmd = () => ymdOf(localParts(new Date(), tzNow()));
+/** Ticks or unticks a habit for a day. */
+export function toggleHabit(id: string, day = todayYmd()) {
+  const h = state().reminders.find((x) => x.id === id);
+  if (h) saveReminder(id, tick(h, todayYmd(), tzNow(), day));
+}
 
 export function toggleReminder(id: string, quiet = false) {
   const r = state().reminders.find((x) => x.id === id);
   if (!r) return;
+  if (r.habit) { if (!quiet || !r.log?.includes(todayYmd())) toggleHabit(id); return; }
   const at = now();
   if (r.completed_at) { saveReminder(id, { completed_at: null }); return; }
   const next = r.repeat && r.due_at ? nextDue(r.due_at, r.repeat, tzNow()) : null;
@@ -570,7 +585,7 @@ export function deleteList(id: string) {
   const rems = state().reminders.filter((r) => r.list_id === id);
   if (!list) return;
   write([...rems.map((r): Change => ({ t: 'reminders', id: r.id, patch: null })), { t: 'lists', id, patch: null }]);
-  const { id: _id, ...l } = list;
+  const { id: _id, shared: _s, ...l } = list;
   toast(`${list.name} deleted.`, { label: 'Undo', run: () => write([{ t: 'lists', id, patch: l, whole: true }, ...rems.map(({ id: rid, ...patch }): Change => ({ t: 'reminders', id: rid, patch, whole: true }))]) });
 }
 

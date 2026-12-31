@@ -28,11 +28,15 @@ export type Note = {
   files?: string[];
   paper: string;
   preview: import('./doc.ts').NotePreview | null;
+  /** What it is about, when the person or Gemini said so. Without it the app reads it from the words. */
+  kind?: string | null;
   created_at: string;
   updated_at: string;
 };
 
-export type ReminderList = { id: string; name: string; color: string; sort: number; created_at: string };
+/** Set by the server on a list that several people use. */
+export type Sharing = { owner: string; members: { id: string; name: string }[] };
+export type ReminderList = { id: string; name: string; color: string; sort: number; created_at: string; shared?: Sharing | null };
 
 export type Reminder = {
   id: string;
@@ -51,6 +55,9 @@ export type Reminder = {
   url: string | null;
   completed_at: string | null;
   source: 'app' | 'voice';
+  /** A habit: repeats, keeps the days it was done in `log`, and stays out of the to-do counts. */
+  habit?: boolean;
+  log?: string[];
   sort: number;
   created_at: string;
   updated_at: string;

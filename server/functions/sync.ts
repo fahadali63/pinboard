@@ -5,6 +5,7 @@ import type { AnyBulkWriteOperation } from 'mongodb';
 import { db, nextRev, type RowDoc } from '../lib/db.ts';
 import { handler, json, requireUser } from '../lib/env.ts';
 import { removeFiles } from '../lib/files.ts';
+import { spreading } from '../lib/share.ts';
 import { TABLES, type Change } from '../../shared/types.ts';
 
 const ID = /^[A-Za-z0-9_-]{1,64}$/;
@@ -20,7 +21,9 @@ export function cleanChanges(input: unknown): Change[] | null {
     if (c.op === 'del') { if (c.t !== 'profile') out.push({ t: c.t, id: c.id, op: 'del' }); continue; }
     if (c.op !== 'set' || !c.patch || typeof c.patch !== 'object' || Array.isArray(c.patch)) return null;
     if (!Object.keys(c.patch).every((k) => FIELD.test(k))) return null;
-    out.push({ t: c.t, id: c.id, op: 'set', patch: c.patch });
+    // Who is in a shared list is decided in share.ts, not by a device.
+    const { shared: _s, ...patch } = c.patch;
+    out.push({ t: c.t, id: c.id, op: 'set', patch: c.t === 'lists' ? patch : c.patch });
   }
   return out;
 }
@@ -36,6 +39,7 @@ export default handler(async (req) => {
   const d = await db();
 
   if (changes.length) {
+    const spread = await spreading(user.id, changes);
     let rev = await nextRev(user.id, changes.length);
     const at = new Date();
     const ops: AnyBulkWriteOperation<RowDoc>[] = [];
@@ -58,6 +62,7 @@ export default handler(async (req) => {
       ops.push({ updateOne: { filter: whole ? { _id } : { _id, deleted: { $ne: true } }, update: { $set: set, ...(whole ? { $setOnInsert: { user: user.id, t: c.t, id: c.id } } : {}) }, upsert: whole } });
     }
     await d.rows.bulkWrite(ops, { ordered: true });
+    await spread();
   }
 
   // Two devices can save at the same moment and finish out of order. Rows written in the last minute

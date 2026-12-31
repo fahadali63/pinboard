@@ -13,11 +13,20 @@ self.addEventListener('install', (e) => {
     if ((await caches.keys()).some((k) => k.startsWith('pinboard-shell-'))) await self.skipWaiting();
   })());
 });
-self.addEventListener('activate', (e) => e.waitUntil(caches.keys().then((keys) => Promise.all(keys.filter((k) => k !== CACHE).map((k) => caches.delete(k)))).then(() => self.clients.claim())));
+self.addEventListener('activate', (e) => e.waitUntil(caches.keys().then((keys) => Promise.all(keys.filter((k) => k !== CACHE && k !== 'pinboard-shared').map((k) => caches.delete(k)))).then(() => self.clients.claim())));
 self.addEventListener('message', (e) => { if (e.data === 'activate') self.skipWaiting(); });
 
 self.addEventListener('fetch', (e) => {
   const url = new URL(e.request.url);
+  // Shared from another app: kept here until the app opens and asks for it. It never goes to the server.
+  if (e.request.method === 'POST' && url.origin === location.origin && url.pathname === '/app/share') {
+    e.respondWith((async () => {
+      const c = await caches.open('pinboard-shared');
+      await c.put('/shared', new Response(await e.request.formData()));
+      return Response.redirect('/app/#/shared', 303);
+    })());
+    return;
+  }
   if (e.request.method !== 'GET' || url.origin !== location.origin || url.pathname.startsWith('/api/') || url.pathname.startsWith('/cal/')) return;
   const keep = (key, r) => { if (r.ok) { const copy = r.clone(); caches.open(CACHE).then((c) => c.put(key, copy)); } return r; };
   if (e.request.mode === 'navigate') {

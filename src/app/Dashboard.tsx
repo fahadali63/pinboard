@@ -11,6 +11,8 @@ import { Sticker } from './art';
 import { TopBar } from './Board';
 import { calendarEvs, dateEvs, Item, reminderEvs, Timeline, type Ev } from './Reminders';
 import { useDays, useToday } from './data';
+import { HabitList, useHabits } from './Habits';
+import { plannedOn } from '../../shared/habits';
 
 type Today = ReturnType<typeof useToday>;
 const TRY = ['Call mum at 6', 'Pay rent on the 1st every month', 'Water the plants every Sunday'];
@@ -36,7 +38,7 @@ export function Dashboard() {
           <Stats t={t} />
           <div className="dash2">
             <div className="col gap24"><UpNext t={t} />{g?.parts.includes('tasks') && <Tasks g={g} />}<section className="col gap8"><Head title="Today's schedule" to="reminders/schedule" link="Open Schedule" />{evs.length ? <Timeline evs={evs} today /> : <p className="card muted">Nothing on today.</p>}{g?.failed.includes('calendar') && <p className="hint" role="status">Google Calendar couldn't load. It tries again in a few minutes.</p>}</section></div>
-            <div className="col gap16"><Progress t={t} /><Week t={t} />{g?.parts.includes('mail') && <Mail g={g} />}{g?.ready && !g.connected && <Connect g={g} />}</div>
+            <div className="col gap16"><Progress t={t} /><section className="col gap8"><Head title="Habits" to="reminders/habits" link="Open Habits" /><HabitList /></section><Week t={t} />{g?.parts.includes('mail') && <Mail g={g} />}{g?.ready && !g.connected && <Connect g={g} />}</div>
           </div>
         </>}
       </Body>
@@ -50,7 +52,8 @@ function Phone({ t, evs, g }: { t: Today; evs: Ev[]; g: ReturnType<typeof useGoo
   const part = t.total ? t.done.length / t.total : 0;
   const max = Math.max(1, ...t.week.map((d) => d.count));
   const list = [...t.overdue, ...t.open.filter((r) => !t.overdue.includes(r))].slice(0, 20);
-  const views: [string, string, number][] = [['next', 'Up next', t.open.length], ['day', 'Schedule', evs.length]];
+  const today = toDateInput(new Date()), left = useHabits().filter((h) => plannedOn(h.repeat, today) && !h.log?.includes(today)).length;
+  const views: [string, string, number][] = [['next', 'Up next', t.open.length], ['habits', 'Habits', left], ['day', 'Schedule', evs.length]];
   if (g?.parts.includes('tasks')) views.push(['tasks', 'Google Tasks', g.tasks.length]);
   if (g?.parts.includes('mail')) views.push(['mail', 'Email', g.mail.length]);
   if (g?.ready && !g.connected) views.push(['google', 'Google', 0]);
@@ -67,6 +70,7 @@ function Phone({ t, evs, g }: { t: Today; evs: Ev[]; g: ReturnType<typeof useGoo
       <div className="chips" role="group" aria-label="Show">{views.map(([k, l, n]) => <button key={k} className="chip" aria-pressed={on === k} onClick={() => setView(k)}>{l}{n > 0 && <span className="n">{n}</span>}</button>)}</div>
       <Pane key={on}>
         {on === 'next' && (list.length ? list.map((r) => <Item key={r.id} r={r} />) : <p className="card muted">Nothing left to do. Tap + when something comes up.</p>)}
+        {on === 'habits' && <HabitList />}
         {on === 'day' && <>{evs.length ? <Timeline evs={evs} today /> : <p className="card muted">Nothing on today.</p>}{g?.failed.includes('calendar') && <p className="hint" role="status">Google Calendar couldn't load. It tries again in a few minutes.</p>}</>}
         {on === 'tasks' && g && <Tasks g={g} />}
         {on === 'mail' && g && <Mail g={g} />}

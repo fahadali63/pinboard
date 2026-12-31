@@ -33,6 +33,32 @@ try {
   await page.evaluate(() => { location.hash = '#/reminders'; });
   await page.getByText('Stretch').first().waitFor();
   await sleep(800); shot('reminders');
+
+  // Shared from another app: text first, then a photo. Both have to be seen and saved.
+  adb('shell', `am start -W -a android.intent.action.SEND -t text/plain -n ${ID}/.MainActivity --es android.intent.extra.TEXT 'Karahi recipe: tomatoes, garlic, ginger, chicken'`);
+  await page.getByText('Save to Pinboard').waitFor();
+  await page.getByText('About a recipe', { exact: false }).waitFor();
+  await sleep(800); shot('share-text');
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await page.getByText('Saved in Recipes').waitFor();
+  adb('push', 'shots/android-board.png', '/sdcard/Pictures/bill.png');
+  adb('shell', 'content', 'call', '--method', 'scan_volume', '--uri', 'content://media', '--arg', 'external_primary');
+  await sleep(1500);
+  const id = /_id=(\d+)/.exec(adb('shell', 'content', 'query', '--uri', 'content://media/external/images/media', '--projection', '_id').toString())?.[1];
+  if (!id) throw new Error('The test photo did not reach the gallery.');
+  adb('shell', `am start -W -a android.intent.action.SEND -t image/png -n ${ID}/.MainActivity --eu android.intent.extra.STREAM content://media/external/images/media/${id} --grant-read-uri-permission`);
+  await page.locator('.incoming img').waitFor();
+  await sleep(1200); shot('share-photo');
+  await page.getByRole('button', { name: 'Money', exact: true }).click();
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await page.getByText('Saved in Money').waitFor();
+  await page.locator('img.thumb').first().waitFor();
+  await sleep(800); shot('money');
+  if (!adb('shell', 'dumpsys', 'appwidget').toString().includes(`${ID}/.PinboardWidget`)) throw new Error('The widget is not offered.');
+  const next = adb('shell', 'run-as', ID, 'cat', 'shared_prefs/widget.xml').toString();
+  if (!/Stretch/.test(next)) throw new Error(`The widget does not know what is next: ${next}`);
+  adb('shell', `am start -W -a open.add -n ${ID}/.MainActivity --es app.netlify.pinboardai.OPEN add`);
+  await page.getByRole('heading', { name: 'Capture' }).waitFor();
 } catch (e) { shot('failed'); console.log(await page.evaluate(() => document.body.innerText)); throw e; }
 
 const alarms = adb('shell', 'dumpsys', 'alarm').toString();

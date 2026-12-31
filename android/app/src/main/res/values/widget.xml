@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="widget_next">Up next</string>
+    <string name="widget_add">Add anything</string>
+    <string name="widget_empty">Nothing planned. Tap + to add something.</string>
+    <string name="widget_today">Today</string>
+    <string name="widget_tomorrow">Tomorrow</string>
+    <string name="widget_about">Your next three reminders, and a button to add anything.</string>
+    <color name="widget_text">#FAFAF7</color>
+    <color name="widget_soft">#B5B9AE</color>
+    <color name="widget_volt">#CBEE5B</color>
+    <color name="widget_late">#FF8D7E</color>
+    <style name="WidgetRow">
+        <item name="android:layout_width">match_parent</item>
+        <item name="android:layout_height">wrap_content</item>
+        <item name="android:gravity">center_vertical</item>
+        <item name="android:minHeight">30dp</item>
+        <item name="android:orientation">horizontal</item>
+    </style>
+    <style name="WidgetTitle">
+        <item name="android:layout_width">0dp</item>
+        <item name="android:layout_height">wrap_content</item>
+        <item name="android:layout_weight">1</item>
+        <item name="android:ellipsize">end</item>
+        <item name="android:maxLines">1</item>
+        <item name="android:textColor">@color/widget_text</item>
+        <item name="android:textSize">15sp</item>
+    </style>
+    <style name="WidgetWhen">
+        <item name="android:layout_width">wrap_content</item>
+        <item name="android:layout_height">wrap_content</item>
+        <item name="android:maxLines">1</item>
+        <item name="android:paddingStart">10dp</item>
+        <item name="android:paddingEnd">6dp</item>
+        <item name="android:textColor">@color/widget_volt</item>
+        <item name="android:textSize">13sp</item>
+    </style>
+</resources>

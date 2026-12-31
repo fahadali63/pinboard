@@ -9,6 +9,8 @@ import { Check, confirm, Icon, IB, Link, openMenu, Paged, Pane, prompt, Ring, Ro
 import { Sticker } from './art';
 import { useDays, useToday, ymdDate, type Coming } from './data';
 import { TopBar } from './Board';
+import { HabitEdit, Habits, useHabits } from './Habits';
+import { sharedWith, ShareList } from './Together';
 
 export function Reminders({ tab }: { tab?: string }) {
   const wide = useWide();
@@ -21,7 +23,8 @@ export function Reminders({ tab }: { tab?: string }) {
   const [, view = 'today', arg] = tab ? ['', tab] : route.path;
   const close = () => go(here, { replace: true });
   useEffect(() => { if (id && !r) close(); }, [id, !r]);
-  const body = view === 'lists' ? <Lists /> : view === 'schedule' ? <Schedule wide={wide} /> : view === 'done' ? <Done wide={wide} /> : <ListView key={view + arg} view={view} arg={arg} wide={wide} open={id} />;
+  const body = view === 'lists' ? <Lists /> : view === 'schedule' ? <Schedule wide={wide} /> : view === 'done' ? <Done wide={wide} /> : view === 'habits' ? <Habits /> : <ListView key={view + arg} view={view} arg={arg} wide={wide} open={id} />;
+  if (r?.habit) return <>{body}<HabitEdit key={r.id} h={r} onClose={close} /></>;
   if (wide && r) return <div className="withside"><div>{body}</div><aside className="panel" aria-label="Reminder details"><Details r={r} onClose={close} panel /></aside></div>;
   return <>{body}{r && !wide && <Sheet onClose={close} head={<></>}><Details r={r} onClose={close} /></Sheet>}</>;
 }
@@ -76,6 +79,8 @@ function ListView({ view, arg, wide, open }: { view: string; arg?: string; wide:
   const lists = useStore((s) => s.lists);
   const reminders = useStore((s) => s.reminders);
   const [hide, setHide] = useState(false);
+  const [sharing, setSharing] = useState(false);
+  const me = useStore((s) => s.session?.user.id);
   const list = lists.find((l) => l.id === arg);
   const today = view === 'today';
   const mine = view === 'flagged' ? t.open.filter((r) => r.flagged) : view === 'list' ? t.open.filter((r) => r.list_id === arg) : t.open;
@@ -83,16 +88,19 @@ function ListView({ view, arg, wide, open }: { view: string; arg?: string; wide:
   const title = today ? 'Today' : view === 'flagged' ? 'Flagged' : view === 'all' ? 'All' : list?.name ?? 'List';
   const late = today ? t.overdue : mine.filter((r) => isOverdue(r)), rest = today ? t.today : mine.filter((r) => !isOverdue(r));
   const init = today ? { due_at: at(0, new Date().getHours() < 20 ? `${new Date().getHours() + 1}:00` : '21:00') } : view === 'flagged' ? { flagged: true } : view === 'list' ? { list_id: arg } : {};
-  const menu = list && <IB icon="more" label="List options" tone={wide ? '' : 'soft'} onClick={(e) => openMenu(e, listMenu(list.id, list.name, list.color))} />;
+  const people = sharedWith(list, me);
+  const menu = list && <><IB icon="users" label={people ? 'People in this list' : 'Share this list'} tone={wide ? '' : 'soft'} onClick={() => setSharing(true)} /><IB icon="more" label="List options" tone={wide ? '' : 'soft'} onClick={(e) => openMenu(e, listMenu(list, me))} /></>;
   const count = late.length + rest.length;
   const Body = today && !wide ? Pane : Fragment;
   return (
     <div className="in">
-      {wide ? <div className="phead"><div><h1 className="h-xl">{title}</h1><p>{today ? `${longDay()}. ` : ''}{today ? (t.total ? `${t.done.length} of ${t.total} done.` : 'Nothing due.') : `${plural(count, 'reminder')}`}</p></div>
+      {wide ? <div className="phead"><div><h1 className="h-xl">{title}</h1><p>{today ? `${longDay()}. ` : ''}{today ? (t.total ? `${t.done.length} of ${t.total} done.` : 'Nothing due.') : `${plural(count, 'reminder')}${people ? `. ${people}` : ''}`}</p></div>
         <div className="row gap8">{menu}{today && !!t.done.length && <button className="btn line" onClick={() => setHide(!hide)}>{hide ? 'Show done' : 'Hide done'}</button>}<button className="btn volt" onClick={() => addHere(init)}><Icon name="plus" size={18} />New reminder</button></div></div>
         : today ? <><TopBar sub={longDay()} title="Reminders" /><Tabs on="" /></> : <div className="mhead"><IB icon="chevron-left" label="Back" onClick={() => go('reminders/lists')} /><h1 className="h2 grow ell" style={{ color: list ? undefined : undefined }}>{title}</h1>{menu}<IB icon="plus" label="New reminder" tone="volt" onClick={() => addHere(init)} /></div>}
       {today && !wide && t.total > 0 && t.dueToday > 0 && <div className="tally"><Ring value={t.done.length / t.total} size={64} stroke={9}><b className="num" style={{ fontSize: 15 }}>{Math.round((t.done.length / t.total) * 100)}%</b></Ring>{([['Due', t.today.length], ['Done', t.done.length], ['Overdue', t.overdue.length]] as const).map(([l, n]) => <span key={l} className={l === 'Overdue' && n ? 'dangertext' : ''}><b className="num">{n}</b>{l}</span>)}</div>}
       {today && wide && t.total > 0 && <div className="card big row gap24" style={{ borderRadius: 32 }}><Ring value={t.done.length / t.total} size={112} stroke={12}><b className="num" style={{ fontSize: 23 }}>{Math.round((t.done.length / t.total) * 100)}%</b></Ring><ul className="grow small">{([['calendar', 'Due today', t.today.length], ['check', 'Done', t.done.length], ['clock', 'Overdue', t.overdue.length]] as const).map(([i, l, n]) => <li key={l} className="row" style={{ padding: '4px 0' }}><Icon name={i} size={16} /><span className="grow muted">{l}</span><b style={{ fontSize: 15 }}>{n}</b></li>)}</ul></div>}
+      {!wide && people && <p className="small muted row gap8" style={{ padding: '0 4px' }}><Icon name="users" size={15} />{people}</p>}
+      {sharing && list && <ShareList list={list} onClose={() => setSharing(false)} />}
       <Body>{!!late.length && <><h2 className="small dangertext" style={{ fontWeight: 600, padding: '2px 4px 0' }}>Overdue</h2>{late.map((r) => <Item key={r.id} r={r} open={open === r.id} hideList={view === 'list'} />)}</>}
       {!!rest.length && <>{!!late.length && <h2 className="small muted" style={{ fontWeight: 600, padding: '4px 4px 0' }}>{today ? 'Today' : 'Next'}</h2>}{rest.map((r) => <Item key={r.id} r={r} now={today && t.next?.id === r.id && open !== r.id} open={open === r.id} hideList={view === 'list'} />)}</>}
       {!count && (today && t.done.length ? <AllClear t={t} /> : <div className="empty" style={{ flex: 1, minHeight: 300 }}><Sticker badge={view === 'flagged' ? 'flag' : 'check'} tone="volt" pin={false} /><h2 className="h2">{today ? 'Nothing due today.' : 'Nothing here yet.'}</h2><p>{today ? 'Try “remind me to call mum at 6”.' : 'Add the first one and it stays in this list.'}</p><button className="btn volt" onClick={() => (today ? openCapture() : addHere(init))}>Add a reminder</button></div>)}
@@ -108,16 +116,18 @@ function AllClear({ t }: { t: ReturnType<typeof useToday> }) {
 
 async function newList() { const v = await prompt({ title: 'New list', placeholder: 'Name', ok: 'Create' }); if (v) go(`reminders/list/${createList(v, LIST_COLORS[useStore.getState().lists.length % LIST_COLORS.length]).id}`); }
 export { newList };
-const listMenu = (id: string, name: string, color: string): MenuItem[] => [
+const listMenu = ({ id, name, color, shared }: ReminderList, me?: string): MenuItem[] => [
   { icon: 'pencil', label: 'Rename', run: async () => { const v = await prompt({ title: 'Rename list', value: name }); if (v) saveList(id, { name: v }); } },
   { over: 'Colour' }, ...LIST_COLORS.map((c): MenuItem => ({ label: c[0].toUpperCase() + c.slice(1), color: listColor(c), checked: listColor(color) === listColor(c), run: () => saveList(id, { color: c }) })), 'line',
-  { icon: 'trash', label: 'Delete list', danger: true, run: async () => { if (await confirm({ title: `Delete ${name}?`, text: 'The reminders in it are deleted too.', ok: 'Delete', danger: true })) { deleteList(id); go('reminders/lists'); } } },
+  { icon: 'trash', label: shared && shared.owner !== me ? 'Leave list' : 'Delete list', danger: true, run: async () => { if (await confirm(shared && shared.owner !== me ? { title: `Leave ${name}?`, text: 'It goes from your Pinboard. The others keep it.', ok: 'Leave', danger: true } : { title: `Delete ${name}?`, text: shared ? 'The list and everything in it go from everyone who shares it.' : 'The reminders in it are deleted too.', ok: 'Delete', danger: true })) { deleteList(id); go('reminders/lists'); } } },
 ];
 
 function Lists() {
   const wide = useWide();
   const lists = sorted(useStore((s) => s.lists));
   const t = useToday();
+  const habits = useHabits().length;
+  const me = useStore((s) => s.session?.user.id);
   const sched = t.open.filter((r) => r.due_at).length;
   const Body = wide ? Fragment : Pane;
   return (
@@ -128,8 +138,9 @@ function Lists() {
         {([['reminders', 'calendar', 'Today', t.dueToday, 'ink'], ['reminders/schedule', 'clock', 'Scheduled', sched, ''], ['reminders/flagged', 'flag', 'Flagged', t.open.filter((r) => r.flagged).length, 'volt'], ['reminders/all', 'list', 'All', t.open.length, '']] as const).map(([to, i, l, n, c]) => <Link key={l} to={to} className={`stat ${c}`}><span className="row" style={{ justifyContent: 'space-between' }}><span className="tile round" style={c === 'ink' ? { background: 'var(--contrast-2)', color: 'var(--volt)' } : c === 'volt' ? { background: '#141612', color: 'var(--volt)' } : undefined}><Icon name={i} size={18} /></span><span className="num">{n}</span></span><b style={{ fontWeight: 500 }}>{l}</b></Link>)}
       </div>
       <Link to="reminders/done" className="card row" ><span className="tile round"><Icon name="check" size={18} /></span><b className="grow" style={{ fontWeight: 500 }}>Done</b><span className="muted">{t.weekDone} this week</span><Icon name="chevron-right" size={18} /></Link>
+      <Link to="reminders/habits" className="card row"><span className="tile round"><Icon name="flame" size={18} /></span><b className="grow" style={{ fontWeight: 500 }}>Habits</b><span className="muted">{habits || 'Start one'}</span><Icon name="chevron-right" size={18} /></Link>
       <h2 className="h3" style={{ padding: '4px 4px 0' }}>My lists</h2>
-      {!!lists.length && <div className="card rows" style={{ paddingBlock: 4 }}>{lists.map((l) => <Row key={l.id} to={`reminders/list/${l.id}`} title={<span className="row"><i className="dotc" style={{ color: listColor(l.color), width: 12, height: 12 }} />{l.name}</span>} value={t.open.filter((r) => r.list_id === l.id).length} />)}</div>}
+      {!!lists.length && <div className="card rows" style={{ paddingBlock: 4 }}>{lists.map((l) => <Row key={l.id} to={`reminders/list/${l.id}`} title={<span className="row"><i className="dotc" style={{ color: listColor(l.color), width: 12, height: 12 }} />{l.name}{l.shared && <Icon name="users" size={15} />}</span>} sub={sharedWith(l, me) || undefined} value={t.open.filter((r) => r.list_id === l.id).length} />)}</div>}
       <button className="card dash row" style={{ background: 'none', justifyContent: 'center', color: 'var(--text-2)' }} onClick={newList}><Icon name="plus" size={18} />New list</button>
       </Body>
     </div>

@@ -5,11 +5,16 @@ import { VERSION, isAndroid, isMac, deviceWord } from '../lib/platform';
 import { initials, listColor, plural } from '../lib/format';
 import { startAlerts } from '../lib/notify';
 import { Hosts, Icon, IB, Link, Row, useWide, confirm } from './ui';
-import { Logo, Mark, Sticker } from './art';
+import { Logo, Mark, Sticker, type IconName } from './art';
 import { AddBar, addFolder, Board, mainMenu } from './Board';
 import { newList, Reminders } from './Reminders';
 import { Dates } from './Dates';
 import { Pager, TABS } from './Pager';
+import { ShareIn } from './ShareIn';
+import { Join } from './Together';
+import { countKinds } from '../lib/organize';
+import { listenIncoming, takeShared } from '../lib/incoming';
+import { startNative } from '../lib/native';
 import { Dashboard, GoogleBack } from './Dashboard';
 import { Capture, Search } from './Capture';
 import { About, Control, Help, PAGES, Privacy, Settings } from './Settings';
@@ -19,7 +24,7 @@ import { openMenu } from './ui';
 
 const NotePage = lazy(() => import('./notes/NotePage').then((m) => ({ default: m.NotePage })));
 const GATE = ['welcome', 'tour', 'start', 'signin', 'notifications'];
-const OPEN = [...GATE, 'help', 'faq', 'about', 'privacy', 'setup'];
+const OPEN = [...GATE, 'join', 'help', 'faq', 'about', 'privacy', 'setup'];
 
 function useTheme() {
   const theme = useStore((s) => s.profile.settings.theme);
@@ -48,15 +53,17 @@ function useTheme() {
 
 export function App() {
   useTheme();
-  const { ready, started, route, capture, search, firstSync, expired } = useStore();
+  const { ready, started, route, capture, search, firstSync, expired, incoming } = useStore();
   const [splash, setSplash] = useState(true);
   useEffect(() => { if (ready) { const t = setTimeout(() => setSplash(false), 420); void startAlerts(); if (isAndroid) void import('@capacitor/splash-screen').then((m) => m.SplashScreen.hide()); return () => clearTimeout(t); } }, [ready]);
+  useEffect(() => { if (ready) { startNative(); listenIncoming(); } }, [ready]);
   useKeys();
   useAndroidBack();
   const page = route.path[0] ?? '';
   useEffect(() => {
     if (!ready) return;
     if (page.startsWith('signin=') || page.startsWith('link=')) return;
+    if (page === 'shared') { go('board', { replace: true }); void takeShared().catch(() => toast("Couldn't open what was shared. Try again.")); return; }
     if (page === 'new') { go('board', { replace: true }); if (route.path[1] === 'note') newNote(); else if (route.path[1] === 'reminder') openCapture({ text: '' }); else openCapture(); return; }
     if (!started && !OPEN.includes(page)) go('welcome', { replace: true });
     else if (started && (!page || page === 'welcome' || page === 'tour' || page === 'start')) go('board', { replace: true });
@@ -66,6 +73,7 @@ export function App() {
   if (ready) {
     if (page.startsWith('signin=')) view = <LinkSignIn token={page.slice(7)} />;
     else if (page.startsWith('link=')) view = <Approve hash={page.slice(5)} />;
+    else if (page === 'join') view = <Join token={route.path[1] ?? ''} />;
     else if (page === 'signin') view = <SignIn />;
     else if (page === 'notifications') view = <TurnOn />;
     else if (page === 'sync') view = <NotSynced />;
@@ -78,6 +86,7 @@ export function App() {
     <div className="app">{view}</div>
     {ready && started && capture !== false && <Capture seed={capture} />}
     {ready && started && search && <Search />}
+    {ready && started && incoming && <ShareIn x={incoming} />}
     {expired && started && page !== 'signin' && !page.startsWith('signin=') && <SignedOut />}
     <Hosts />
     {splash && <div className={`splash ${ready ? 'bye' : ''}`}><Mark size={92} on="dark" /><span style={{ font: '700 38px/1 var(--display)', letterSpacing: '-.03em' }}>pinboard<span style={{ color: 'var(--volt)' }}>.</span></span>{firstSync && <div className="dots"><div><i /><i /><i /></div>Syncing your board</div>}</div>}
@@ -150,6 +159,7 @@ function Side({ section }: { section: string }) {
   const here = path.join('/');
   const is = (to: string) => (here === to ? 'true' as const : undefined);
   const live = liveNotes(s.notes);
+  const { kinds, unsorted } = countKinds(live);
   const tags = [...new Map(live.flatMap((n) => n.labels).map((l) => [l, 0])).keys()].slice(0, 8);
   const name = s.profile.display_name || s.session?.user.name;
   const mod = isMac ? '⌘' : 'Ctrl';
@@ -158,9 +168,9 @@ function Side({ section }: { section: string }) {
       <Logo size={26} on="dark" />
       <button className="sfind" onClick={openSearch}><Icon name="search" size={18} />Search<span className="kbd">{mod} K</span></button>
       {([['board', 'Board', 'board', live.length], ['dashboard', 'Dashboard', 'activity', 0], ['reminders', 'Reminders', 'bell', t.dueToday], ['dates', 'Dates', 'gift', soon]] as const).map(([k, l, i, n]) => <Link key={k} to={k} aria-current={section === k ? 'page' : undefined}><Icon name={i} size={19} />{l}{n > 0 && <span className="n">{n}</span>}</Link>)}
-      {section === 'board' && <><div className="over">Folders<button aria-label="New folder" title="New folder" onClick={addFolder}><Icon name="plus" size={15} /></button></div>{sorted(s.folders).map((f) => <Link key={f.id} to={`board/folder/${f.id}`} aria-current={is(`board/folder/${f.id}`)}><Icon name="folder" size={18} /><span className="ell">{f.name}</span><span className="n">{live.filter((n) => n.folder_id === f.id).length}</span></Link>)}{!s.folders.length && <span className="small" style={{ padding: '0 12px', color: '#8d9287' }}>None yet</span>}
+      {section === 'board' && <>{!!kinds.length && <><div className="over">About</div>{kinds.map(({ kind, count }) => <Link key={kind.id} to={`board/kind/${kind.id}`} aria-current={is(`board/kind/${kind.id}`)}><Icon name={kind.icon as IconName} size={18} /><span className="ell">{kind.label}</span><span className="n">{count}</span></Link>)}{unsorted > 0 && <Link to="board/kind/other" aria-current={is('board/kind/other')}><Icon name="inbox" size={18} /><span className="ell">Not sorted</span><span className="n">{unsorted}</span></Link>}</>}<div className="over">Folders<button aria-label="New folder" title="New folder" onClick={addFolder}><Icon name="plus" size={15} /></button></div>{sorted(s.folders).map((f) => <Link key={f.id} to={`board/folder/${f.id}`} aria-current={is(`board/folder/${f.id}`)}><Icon name="folder" size={18} /><span className="ell">{f.name}</span><span className="n">{live.filter((n) => n.folder_id === f.id).length}</span></Link>)}{!s.folders.length && <span className="small" style={{ padding: '0 12px', color: '#8d9287' }}>None yet</span>}
         {!!tags.length && <><div className="over">Tags</div>{tags.map((l) => <Link key={l} to={`board/tag/${encodeURIComponent(l)}`} aria-current={is(`board/tag/${l}`)}><Icon name="tag" size={18} />{l}</Link>)}</>}</>}
-      {section === 'reminders' && <><div className="over">Smart lists</div>{([['reminders', 'Today', 'calendar', t.dueToday], ['reminders/schedule', 'Schedule', 'clock', 0], ['reminders/flagged', 'Flagged', 'flag', t.open.filter((r) => r.flagged).length], ['reminders/all', 'All', 'list', t.open.length], ['reminders/done', 'Done', 'circle-check', 0]] as const).map(([to, l, i, n]) => <Link key={to} to={to} aria-current={is(to)}><Icon name={i} size={18} />{l}{n > 0 && <span className="n">{n}</span>}</Link>)}
+      {section === 'reminders' && <><div className="over">Smart lists</div>{([['reminders', 'Today', 'calendar', t.dueToday], ['reminders/schedule', 'Schedule', 'clock', 0], ['reminders/flagged', 'Flagged', 'flag', t.open.filter((r) => r.flagged).length], ['reminders/all', 'All', 'list', t.open.length], ['reminders/done', 'Done', 'circle-check', 0], ['reminders/habits', 'Habits', 'flame', 0]] as const).map(([to, l, i, n]) => <Link key={to} to={to} aria-current={is(to)}><Icon name={i} size={18} />{l}{n > 0 && <span className="n">{n}</span>}</Link>)}
         <div className="over">Lists<button aria-label="New list" title="New list" onClick={newList}><Icon name="plus" size={15} /></button></div>{sorted(s.lists).map((l) => <Link key={l.id} to={`reminders/list/${l.id}`} aria-current={is(`reminders/list/${l.id}`)}><i className="dotc" style={{ color: listColor(l.color), width: 10, height: 10, margin: '0 4px' }} /><span className="ell">{l.name}</span><span className="n">{t.open.filter((r) => r.list_id === l.id).length}</span></Link>)}</>}
       {section === 'dates' && <><div className="over">In Dates</div>{([['dates', 'Coming up', 'calendar'], ['dates/ideas', 'Ideas', 'gift'], ['dates/messages', 'Messages', 'chat'], ['dates/setup', 'Set up', 'settings']] as const).map(([to, l, i]) => <Link key={to} to={to} aria-current={is(to)}><Icon name={i} size={18} />{l}</Link>)}</>}
       {section === 'settings' && <><div className="over">Settings</div>{PAGES.map(([k, l, i]) => <Link key={k} to={`settings/${k}`} aria-current={is(`settings/${k}`) ?? (here === 'settings' && k === 'account' ? 'true' : undefined)}><Icon name={i} size={18} />{l}</Link>)}<Link to="help" aria-current={is('help')}><Icon name="help" size={18} />Help</Link><Link to="about" aria-current={is('about')}><Icon name="info" size={18} />About</Link></>}
