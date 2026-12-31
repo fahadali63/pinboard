@@ -49,7 +49,8 @@ try {
   console.log(adb('shell', `am start -W -a android.intent.action.SEND -t image/png -n ${ID}/.MainActivity --eu android.intent.extra.STREAM content://media/external/images/media/${id} 2>&1`).toString());
   await page.locator('.incoming img').waitFor();
   await sleep(1200); shot('share-photo');
-  await page.getByRole('button', { name: 'Money', exact: true }).click();
+  // The file is called bill.png, so Money is chosen already.
+  await page.getByText('About money').waitFor();
   await page.getByRole('button', { name: 'Save', exact: true }).click();
   await page.getByText('Saved in Money').waitFor();
   await page.locator('img.thumb').first().waitFor();
