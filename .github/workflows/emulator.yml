@@ -1,4 +1,4 @@
-# Temporary: does the emulator stop more often with the new look? Old and new code, four times each.
+# Temporary: which part of the new look stops the emulator? One ingredient left out at a time.
 name: Emulator check
 on:
   push:
@@ -13,12 +13,21 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        code: [old, new]
-        n: [1, 2, 3, 4]
+        without: [gradients, masks, movement, shadows, fonts, all]
+        n: [1, 2, 3]
     steps:
       - uses: actions/checkout@v4
-        with:
-          ref: ${{ matrix.code == 'old' && '64713cafc538a7d78a1710ad6315e9182f8310d8' || github.sha }}
+      - name: Leave one ingredient out
+        run: |
+          gradients='.hero, .hello .dark, .gate2 .side2, .listen { background-image: none !important; background-color: #111113 !important; }'
+          masks='.tab .pane, .chips, .row > * { mask-image: none !important; -webkit-mask-image: none !important; }'
+          movement='*, *::before, *::after, ::backdrop { animation: none !important; transition: none !important; }'
+          shadows='*, *::before, *::after { box-shadow: none !important; }'
+          fonts='* { font-family: Roboto, sans-serif !important; letter-spacing: 0 !important; }'
+          all="$gradients $masks $movement $shadows $fonts"
+          printf '\n%s\n' "${!W}" >> src/app/app.css; tail -1 src/app/app.css | cut -c1-120
+        env:
+          W: ${{ matrix.without }}
       - uses: actions/setup-node@v4
         with: { node-version: 24, cache: npm }
       - uses: actions/setup-java@v4
@@ -39,4 +48,4 @@ jobs:
           disable-animations: true
           script: node scripts/smoke-android.mjs android/app/build/outputs/apk/debug/app-debug.apk
       - if: always()
-        run: sudo dmesg | grep -iE "segfault|oom|killed|qemu|trap" | tail -5; free -m; ls shots
+        run: sudo dmesg | grep -iE "segfault|oom|killed|qemu|trap" | tail -5; sudo dmesg | tail -4; ls shots
