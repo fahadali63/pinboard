@@ -23,6 +23,8 @@ A new Pinboard: a new look on every screen, your own picture, and it now reads U
 - The bell shows what you missed: late reminders, dates this week and quiet hours.
 - Money: one limit for the whole month, all limits in one place, and spending week by week.
 - Khata: “I gave” and “I got”, with everyone's balance in one list.
+- On a computer, drag a photo, a PDF or a link onto the window to save it.
+- Settling up, and keeping an answer in a note, can both be undone.
 - Each habit has its own page, with a dot for every day you did it.
 - All places, on the Board: kinds, folders, tags, archive and deleted notes in one list.
 - Notes and lists in Urdu run from right to left, with room for the script.

@@ -163,6 +163,7 @@ An email code or link, or Google. The Android and desktop apps can also finish i
 
 ## Things that have caught us out
 
+- **No `mask-image` on a scrolling list.** A fade made that way stopped the Android emulator's graphics on every run. `.tab::after` paints the same fade over the list instead.
 - **Never `await` a Capacitor plugin.** A plugin answers to any method name, `then` included, so the wait never ends. Await the module and take the plugin from it, as `src/lib/notify.ts` does.
 - The app id `app.netlify.pinboardai` has nothing to do with hosting. Never change it: Android would install a second app instead of updating the first.
 - `web-push` has no default export. Use `import * as webpush`.

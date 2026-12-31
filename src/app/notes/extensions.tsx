@@ -180,6 +180,12 @@ function keep(view: EditorView, hit: Hit) {
   const text = `${gap}${hit.value}`;
   const tr = state.tr.insert(hit.end, state.schema.text(text, state.doc.resolve(hit.end).marks()));
   view.dispatch(tr.setSelection(TextSelection.create(tr.doc, hit.end + text.length)));
+  toast('Answer kept in your note', { label: 'Undo', run: () => {
+    if (view.isDestroyed) return;
+    const { doc } = view.state, to = hit.end + text.length;
+    if (to <= doc.content.size && doc.textBetween(hit.end, to) === text) view.dispatch(view.state.tr.delete(hit.end, to));
+    else toast('The note has changed since, so the answer stays.', undefined, 'info');
+  } });
 }
 /** The answer under a tap: on it, or in the empty space next to it on the same line. */
 function touched(view: EditorView, e: MouseEvent): Hit | null {

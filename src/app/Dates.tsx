@@ -41,7 +41,7 @@ function Home() {
   const [filter, setFilter] = useState<'all' | 'mine' | 'special'>('all');
   const next = days.find((d) => d.item.key) ?? days[0];
   const shown = days.filter((d) => filter === 'all' || d.item.kind === filter);
-  const [a, b] = !next ? ['No dates', 'yet.'] : [next.days === 0 ? 'Today' : next.days === 1 ? '1 day' : `${next.days} days`, next.days === 0 ? `is ${next.item.title}.` : `to ${next.item.kind === 'mine' && whose(next.item.title) ? `${whose(next.item.title)}'s day` : next.item.title}.`];
+  const [a, b] = !next ? ['No dates', 'to remember yet.'] : [next.days === 0 ? 'Today' : next.days === 1 ? '1 day' : `${next.days} days`, next.days === 0 ? `is ${next.item.title}.` : `to ${next.item.kind === 'mine' && whose(next.item.title) ? `${whose(next.item.title)}'s day` : next.item.title}.`];
   const hint = next && (next.item.kind === 'mine' ? (next.item.src as KeepDate).notes : next.item.idea);
   const turns = next && /^Turns/.test(milestoneLabel(next.item, next.occ) ?? '') ? milestoneLabel(next.item, next.occ)! : '';
   const hero = next && <section className="hero" aria-label="Next date"><button className="row words" onClick={() => go(`dates/day/${next.item.id}`)}><Face c={next} size={52} /><span className="grow"><span className="over">{full(next)}{next.days > 1 ? `, in ${next.days} days` : next.days === 1 ? ', tomorrow' : ', today'}</span><span className="h-m">{turns ? `${whose(next.item.title) ?? next.item.title} ${turns.toLowerCase()}` : next.item.title}</span></span></button>

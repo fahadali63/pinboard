@@ -93,6 +93,7 @@ export function App() {
     {ready && started && capture !== false && <Capture seed={capture} />}
     {ready && started && search && <Search />}
     {ready && started && incoming && <ShareIn x={incoming} />}
+    {ready && started && <Drop />}
     {expired && started && page !== 'signin' && !page.startsWith('signin=') && <SignedOut />}
     {ready && started && <><Missed /><AskKind /><NewList /></>}
     <Hosts />
@@ -254,3 +255,5 @@ function useAndroidBack() {
     return () => { void off.then((l) => l.remove()); };
   }, []);
 }
+
+const Drop = () => (useStore((x) => x.dropping) ? <div className="dropit" role="status"><Icon name="download" size={56} /><b className="d-m">Drop it here.</b><span>A photo, a PDF or a link. You see what it is before it's saved.</span></div> : null);

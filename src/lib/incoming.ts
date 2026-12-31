@@ -26,8 +26,28 @@ let on = false;
 export function listenIncoming() {
   if (on) return;
   on = true;
-  addEventListener('dragover', (e: DragEvent) => { if (e.dataTransfer?.types.includes('Files')) e.preventDefault(); });
-  addEventListener('drop', (e: DragEvent) => { if (e.defaultPrevented || !e.dataTransfer?.files.length) return; e.preventDefault(); if (!busy()) bring([...e.dataTransfer.files]); });
+  // Something dragged from inside the app, such as one of its own links, is not something new.
+  let own = false, quiet = 0;
+  const over = (dropping: boolean) => { if (state().dropping !== dropping) setState({ dropping }); };
+  const wanted = (e: DragEvent) => !own && (e.dataTransfer?.types.includes('Files') || (!busy() && e.dataTransfer?.types.includes('text/uri-list')));
+  addEventListener('dragstart', () => { own = true; });
+  addEventListener('dragend', () => { own = false; });
+  addEventListener('dragover', (e: DragEvent) => {
+    if (!wanted(e)) return;
+    e.preventDefault();
+    if (busy()) return;
+    over(true);
+    // The browser says nothing when a drag leaves the window, but it repeats this event while it stays.
+    clearTimeout(quiet); quiet = window.setTimeout(() => over(false), 700);
+  });
+  addEventListener('drop', (e: DragEvent) => {
+    clearTimeout(quiet); over(false);
+    if (e.defaultPrevented || !wanted(e)) return;
+    e.preventDefault();
+    if (busy()) return;
+    const files = [...(e.dataTransfer?.files ?? [])];
+    if (files.length) bring(files); else bring([], (e.dataTransfer?.getData('text/uri-list') ?? '').split(/\r?\n/).filter((l) => l && !l.startsWith('#')).join('\n'));
+  });
   addEventListener('paste', (e: ClipboardEvent) => {
     if (busy() || (e.target as HTMLElement).closest?.('input, textarea, [contenteditable]')) return;
     const files = [...(e.clipboardData?.files ?? [])], text = e.clipboardData?.getData('text/plain') ?? '';
