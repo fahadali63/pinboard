@@ -41,6 +41,7 @@ type State = Data & {
   tool: Tool | null;
   /** Something shared to Pinboard, waiting for a yes. */
   incoming: import('./incoming').Incoming | null;
+  makingList: boolean;
   toasts: Toast[];
   update: (() => void) | null;
 };
@@ -58,7 +59,7 @@ export const useStore = create<State>(() => ({
   ready: false, started: started(), session: getSession(), expired: false, config: null,
   ...blank(),
   online: navigator.onLine, syncing: false, firstSync: false, syncError: null, lastSync: null, waiting: 0,
-  route: parseRoute(), capture: false, search: false, tool: null, incoming: null, toasts: [], update: null,
+  route: parseRoute(), capture: false, search: false, tool: null, incoming: null, makingList: false, toasts: [], update: null,
 }));
 const set = useStore.setState;
 export const state = useStore.getState;

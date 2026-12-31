@@ -2,6 +2,7 @@
 // for any other list. What one person changes is written to the others' copies here.
 import type { AnyBulkWriteOperation } from 'mongodb';
 import { db, nextRev, profileOf, type RowDoc, type ShareDoc } from './db.ts';
+import { readAvatar } from '../../shared/avatar.ts';
 import type { Change, Sharing } from '../../shared/types.ts';
 
 export const MAX_PEOPLE = 10;
@@ -33,7 +34,7 @@ const whole = (user: string, t: 'lists' | 'reminders', id: string, data: Record<
 export async function spreading(user: string, changes: Change[]): Promise<() => Promise<void>> {
   const nothing = async () => undefined;
   const touched = changes.filter((c) => c.t === 'reminders' || c.t === 'lists');
-  if (!touched.length) return nothing;
+  if (!touched.length) return changes.some((c) => c.t === 'profile') ? () => introduce(user) : nothing;
   const d = await db();
   const shares = new Map((await d.shares.find({ members: user }).toArray()).map((s) => [s._id, s]));
   if (!shares.size) return nothing;
@@ -75,16 +76,29 @@ export async function spreading(user: string, changes: Change[]): Promise<() => 
     for (const [who, ops] of work) await put(who, ops);
     for (const id of left) await removeMember(id, user);
     for (const id of ended) await stop(id);
+    if (changes.some((c) => c.t === 'profile')) await introduce(user);
   };
 }
 
-const nameOf = async (id: string) => {
+/** What the others in a list see of someone. */
+const cardOf = async (id: string) => {
   const [u, p] = await Promise.all([(await db()).users.findOne({ _id: id }), profileOf(id)]);
-  return p.name || u?.name || u?.email.split('@')[0] || 'Someone';
+  return { id, name: p.name || u?.name || u?.email.split('@')[0] || 'Someone', avatar: readAvatar(p.settings.avatar) };
 };
+/** After a change of name or picture, the lists this person shares show the new one. */
+async function introduce(user: string) {
+  const d = await db(), shares = await d.shares.find({ members: user }).toArray();
+  if (!shares.length) return;
+  const now = JSON.stringify(await cardOf(user));
+  for (const s of shares) {
+    const row = await d.rows.findOne({ _id: key(user, 'lists', s._id) }, { projection: { 'data.shared': 1 } });
+    const was = (row?.data?.shared as Sharing | null | undefined)?.members.find((m) => m.id === user);
+    if (was && JSON.stringify({ id: was.id, name: was.name, avatar: was.avatar ?? null }) !== now) await announce(s);
+  }
+}
 /** Everyone's copy of the list says who is in it. */
 async function announce(s: ShareDoc) {
-  const members = await Promise.all(s.members.map(async (id) => ({ id, name: await nameOf(id) })));
+  const members = await Promise.all(s.members.map(cardOf));
   const shared: Sharing | null = s.members.length > 1 ? { owner: s.owner, members } : null;
   for (const m of s.members) await put(m, [patchRow(m, 'lists', s._id, { shared })]);
 }
@@ -130,4 +144,4 @@ export async function forget(user: string) {
     for (const m of s.members) if (m !== user) await put(m, [patchRow(m, 'lists', s._id, { shared: null })]);
   }
 }
-export { nameOf };
+export { cardOf };

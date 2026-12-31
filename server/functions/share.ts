@@ -4,7 +4,7 @@
 // POST /api/share { leave: list, member? }   leaves; the owner can take someone out, or end sharing
 import { db } from '../lib/db.ts';
 import { handler, hit, json, randomToken, requireUser, sha256 } from '../lib/env.ts';
-import { join, MAX_PEOPLE, nameOf, removeMember, stop } from '../lib/share.ts';
+import { cardOf, join, MAX_PEOPLE, removeMember, stop } from '../lib/share.ts';
 
 const DAYS = 7;
 const ID = /^[A-Za-z0-9_-]{1,64}$/;
@@ -36,7 +36,7 @@ export default handler(async (req) => {
     const row = s && await rows.findOne({ _id: `${s.owner}:lists:${s._id}`, deleted: { $ne: true } });
     if (!s || !row) return json({ error: 'This invitation has ended. Ask for a new link.', code: 'ended' }, 404);
     const inside = s.members.includes(user.id);
-    if (b.look) return json({ list: s._id, name: row.data.name, by: await nameOf(s.owner), people: s.members.length, inside });
+    if (b.look) { const by = await cardOf(s.owner); return json({ list: s._id, name: row.data.name, by: by.name, avatar: by.avatar, people: s.members.length, inside }); }
     if (!inside && !(await join(s, user.id))) return json({ error: `This list already has ${MAX_PEOPLE} people.` }, 409);
     return json({ list: s._id, name: row.data.name });
   }

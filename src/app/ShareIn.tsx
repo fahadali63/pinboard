@@ -120,7 +120,7 @@ export function ShareIn({ x }: { x: Incoming }) {
       } else {
         const doc: Doc = { type: 'doc', content: [{ type: 'heading', attrs: { level: 1 }, content: [{ type: 'text', text: name }] }, ...(words() ? nodes(words()) : []), ...list] };
         const plain = docToPlain(doc);
-        const n = createNote({ folder_id: null, title: name, content: doc, plain, labels: hashtags(plain), preview: notePreview(doc), files: ids, kind: kind ?? (mine.current.kind ? 'none' : null), color: kindOf(kind)?.color ?? null });
+        const n = createNote({ folder_id: null, title: name, content: doc, plain, labels: hashtags(plain), preview: notePreview(doc), files: ids, kind: kind ?? (mine.current.kind ? 'none' : null) });
         noteId = n.id; undo = () => purgeNote(n.id);
       }
       const r = remind && when ? createReminder({ title: name, due_at: when.at.toISOString(), all_day: when.allDay, note_id: noteId, url: linksIn(x.text)[0] ?? null }) : null;
@@ -136,18 +136,18 @@ export function ShareIn({ x }: { x: Incoming }) {
   };
   const url = linksIn(x.text)[0];
   return (
-    <Sheet onClose={close} title="Save to Pinboard" className="high">
-      {!!x.files.length && <div className="incoming">{x.files.map((f, i) => (pics[i] ? <img key={i} src={pics[i]!} alt={f.name} /> : <span key={i} className="card row"><span className="tile"><Icon name={f.type.startsWith('audio/') ? 'mic' : 'doc'} size={18} /></span><span className="grow" style={{ minWidth: 0 }}><b className="ell" style={{ display: 'block', fontWeight: 500 }}>{f.name}</b><span className="small muted">{fmtSize(f.size)}</span></span></span>))}</div>}
+    <Sheet onClose={close} title="Pin this?" className="high">
+      {!!x.files.length && <div className="incoming">{x.files.map((f, i) => (pics[i] ? <img key={i} src={pics[i]!} alt={f.name} /> : <span key={i} className="card row"><Icon name={f.type.startsWith('audio/') ? 'mic' : 'doc'} size={22} /><span className="grow" style={{ minWidth: 0 }}><b className="ell" style={{ display: 'block', fontWeight: 500 }}>{f.name}</b><span className="small muted">{fmtSize(f.size)}</span></span></span>))}</div>}
       {!!x.skipped && <Banner tone="warn">{plural(x.skipped, 'file')} left out. Files can be up to 25 MB, ten at a time.</Banner>}
       {!!x.text.trim() && <div className="card selectable" style={{ maxHeight: 132, overflow: 'auto', whiteSpace: 'pre-line', overflowWrap: 'anywhere' }}>{url && <span className="small muted row gap8" style={{ marginBottom: 4 }}><Icon name="link" size={14} />{host(url)}</span>}{x.text.trim().slice(0, 1200)}</div>}
       <Field label="Name">{(id) => <input id={id} className="input" value={title} maxLength={120} onChange={(e) => { mine.current.title = true; setTitle(e.target.value); }} />}</Field>
       <div className="col gap8" role="group" aria-label="What is it?">
-        <div className="sect"><span className="over">{kind ? `About ${kindOf(kind)!.one}` : 'What is it?'}</span>{busy === 'read' && <span className="small muted row gap8" role="status"><span className="spin" style={{ width: 14, height: 14 }} />Reading it</span>}</div>
-        <div className="chips" style={{ flexWrap: 'wrap' }}>{KINDS.map((k) => <button key={k.id} className="chip sm" aria-pressed={kind === k.id} onClick={() => { mine.current.kind = true; setKind(kind === k.id ? null : k.id); }}><Icon name={k.icon as IconName} size={15} />{k.label}</button>)}</div>
+        <div className="sect"><h3 className="h-s">{kind ? `About ${kindOf(kind)!.one}` : 'What is it?'}</h3>{busy === 'read' && <span className="small muted row gap8" role="status"><span className="spin" />Reading it</span>}</div>
+        <div className="chips many">{KINDS.map((k) => <button key={k.id} className="chip sm" aria-pressed={kind === k.id} onClick={() => { mine.current.kind = true; setKind(kind === k.id ? null : k.id); }}><Icon name={k.icon as IconName} size={15} />{k.label}</button>)}</div>
         {!kind && !busy && <p className="hint">{couldNot ? "Couldn't read the picture this time. " : x.files.length && !cloud && !body ? 'Sign in and Pinboard can read photos for you. ' : ''}Pick one, or leave it and it goes on your Board.</p>}
       </div>
-      {when && <div className="card item" style={{ minHeight: 0, padding: '12px 16px' }}><span className="tile brand"><Icon name="bell" size={18} /></span><span className="tx"><b>Remind me too</b><span>{fmtWhen(when.at, when.allDay)}</span></span><Switch on={remind} set={setRemind} label="Remind me too" /></div>}
-      <div className="two"><button className="btn" disabled={busy === 'save'} onClick={pickNote}>Add to a note</button><button className="btn volt" data-focus disabled={busy === 'save'} onClick={() => void save()}>{busy === 'save' ? 'Saving…' : 'Save'}</button></div>
+      {when && <div className="group"><div className="item"><Icon name="bell" size={22} /><span className="tx"><b>Remind me too</b><span>{fmtWhen(when.at, when.allDay)}</span></span><Switch on={remind} set={setRemind} label="Remind me too" /></div></div>}
+      <button className="btn pin" data-focus disabled={busy === 'save'} onClick={() => void save()}>{busy === 'save' ? <><span className="spin" />Pinning</> : 'Pin it'}</button><button className="btn" disabled={busy === 'save'} onClick={pickNote}>Add to a note instead</button>
     </Sheet>
   );
 }

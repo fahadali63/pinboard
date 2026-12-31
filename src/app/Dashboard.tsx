@@ -1,21 +1,21 @@
-import { Fragment, useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import type { GoogleData } from '../../shared/google';
-import { go, openCapture, state, toast, tzNow, useStore } from '../lib/store';
-import { listNames } from '../lib/actions';
-import { useCalendarEvents } from '../lib/calendar';
+import { plannedOn } from '../../shared/habits';
+import { go, liveNotes, openCapture, state, toast, toggleReminder, useStore } from '../lib/store';
+import { useCalendarEvents, type CalEvent } from '../lib/calendar';
 import { connectGoogle, finishGoogle, tickTask, useGoogle } from '../lib/google';
-import { longDay, noteStamp, plural, relDay, toDateInput } from '../lib/format';
-import { asTodo } from '../lib/today';
-import { Check, Icon, Link, Pane, Ring, useWide } from './ui';
-import { Sticker } from './art';
-import { TopBar } from './Board';
-import { calendarEvs, dateEvs, Item, reminderEvs, Timeline, type Ev } from './Reminders';
+import { dayDiff, longDay, noteStamp, plural, relDay, timeOf, toDateInput } from '../lib/format';
+import { weekStart } from '../lib/today';
+import { Bars, Check, Empty, Head, Headline, Icon, IB, Link, openMenu, Pane, urdu, useWide } from './ui';
+import { Cards, TopBar, WideHead } from './Board';
+import { busy, calendarEvs, dateEvs, DayButton, Item, laterMenu, reminderEvs, Timeline } from './Reminders';
 import { useDays, useToday } from './data';
 import { HabitList, useHabits } from './Habits';
-import { plannedOn } from '../../shared/habits';
 
 type Today = ReturnType<typeof useToday>;
 const TRY = ['Call mum at 6', 'Pay rent on the 1st every month', 'Water the plants every Sunday'];
+export const leftToday = (t: Today): [string, string] => (!t.total ? ['Nothing due', 'today.'] : t.dueToday ? [plural(t.dueToday, 'thing'), 'left today.'] : ['All done', 'for today.']);
+export const SoFar = ({ t }: { t: Today }) => t.total ? <div className="sofar"><Bars done={t.done.length} of={t.total} /><span className="t">{t.done.length} of {t.total} done</span></div> : null;
 
 export function Dashboard() {
   const wide = useWide();
@@ -23,133 +23,84 @@ export function Dashboard() {
   const reminders = useStore((s) => s.reminders);
   const lists = useStore((s) => s.lists);
   const loading = useStore((s) => s.firstSync);
+  const notes = useStore((s) => s.notes);
   const g = useGoogle();
   const now = new Date();
-  const evs = [...dateEvs(useDays(), now), ...calendarEvs(useCalendarEvents().events, now), ...reminderEvs(reminders, lists, now)];
+  const days = useDays(), cal = useCalendarEvents().events;
+  const evs = [...dateEvs(days, now), ...calendarEvs(cal, now), ...reminderEvs(reminders, lists, now)];
   const fresh = !reminders.length && !evs.length && !g?.tasks.length && !g?.mail.length;
-  if (!wide && !fresh) return <Phone t={t} evs={evs} g={g} />;
-  const Body = wide ? Fragment : Pane;
-  return (
-    <div className="in">
-      {wide ? <div className="phead"><div><h1 className="h-xl">Dashboard</h1><p>{longDay()}</p></div></div> : <TopBar sub={longDay()} title="Dashboard" />}
-      <Body>
-      {fresh && loading ? <div className="two" role="status" aria-label="Loading">{[0, 1, 2, 3].map((i) => <div key={i} className="sk" style={{ height: 108, borderRadius: 24 }} />)}</div>
-        : fresh ? <><Fresh />{g?.ready && !g.connected && <Connect g={g} />}</> : <>
-          <Stats t={t} />
-          <div className="dash2">
-            <div className="col gap24"><UpNext t={t} />{g?.parts.includes('tasks') && <Tasks g={g} />}<section className="col gap8"><Head title="Today's schedule" to="reminders/schedule" link="Open Schedule" />{evs.length ? <Timeline evs={evs} today /> : <p className="card muted">Nothing on today.</p>}{g?.failed.includes('calendar') && <p className="hint" role="status">Google Calendar couldn't load. It tries again in a few minutes.</p>}</section></div>
-            <div className="col gap16"><Progress t={t} /><section className="col gap8"><Head title="Habits" to="reminders/habits" link="Open Habits" /><HabitList /></section><Week t={t} />{g?.parts.includes('mail') && <Mail g={g} />}{g?.ready && !g.connected && <Connect g={g} />}</div>
-          </div>
-        </>}
-      </Body>
-    </div>
-  );
-}
-
-/** On a phone the whole day fits one screen: today and the week, four counts, and one list at a time below. */
-function Phone({ t, evs, g }: { t: Today; evs: Ev[]; g: ReturnType<typeof useGoogle> }) {
+  const today = toDateInput(now), left = useHabits().filter((h) => plannedOn(h.repeat, today) && !h.log?.includes(today)).length;
   const [view, setView] = useState('next');
-  const part = t.total ? t.done.length / t.total : 0;
-  const max = Math.max(1, ...t.week.map((d) => d.count));
-  const list = [...t.overdue, ...t.open.filter((r) => !t.overdue.includes(r))].slice(0, 20);
-  const today = toDateInput(new Date()), left = useHabits().filter((h) => plannedOn(h.repeat, today) && !h.log?.includes(today)).length;
-  const views: [string, string, number][] = [['next', 'Up next', t.open.length], ['habits', 'Habits', left], ['day', 'Schedule', evs.length]];
-  if (g?.parts.includes('tasks')) views.push(['tasks', 'Google Tasks', g.tasks.length]);
-  if (g?.parts.includes('mail')) views.push(['mail', 'Email', g.mail.length]);
-  if (g?.ready && !g.connected) views.push(['google', 'Google', 0]);
-  const on = views.some(([k]) => k === view) ? view : 'next';
+  const [a, b] = fresh ? (loading ? ['Looking at', 'your day.'] : ['Nothing yet.', 'A good start.']) as [string, string] : leftToday(t);
+  const list = [...t.overdue, ...t.open.filter((r) => !t.overdue.includes(r))].filter((r) => r.id !== t.next?.id);
+  const off = g?.failed.includes('calendar') && <p className="hint" role="status">Google Calendar couldn't load. It tries again in a few minutes.</p>;
+  const day = evs.length ? <Timeline evs={evs} today /> : <p className="card muted">Nothing on today.</p>;
+  const body = fresh && (loading ? <><div className="sk" style={{ height: 160 }} role="status" aria-label="Loading" /><div className="sk" style={{ height: 220 }} /></> : <><Fresh />{g?.ready && !g.connected && <Connect g={g} />}</>);
+
+  if (!wide) {
+    const views: [string, string, number][] = [['next', 'Up next', list.length], ['habits', 'Habits', left], ['day', 'Schedule', evs.length]];
+    if (g?.parts.includes('tasks')) views.push(['tasks', 'Google Tasks', g.tasks.length]);
+    if (g?.parts.includes('mail')) views.push(['mail', 'Email', g.mail.length]);
+    if (g?.ready && !g.connected) views.push(['google', 'Google', 0]);
+    const on = views.some(([k]) => k === view) ? view : 'next';
+    return <div className="in"><TopBar title="Dashboard" sub={longDay()} /><Headline a={a} b={b} />
+      {body ? <Pane>{body}</Pane> : <><SoFar t={t} /><Next t={t} />
+        <div className="chips" role="group" aria-label="Show">{views.map(([k, l, n]) => <button key={k} className="chip" aria-pressed={on === k} onClick={() => setView(k)}>{l}{n > 0 && <span className="n">{n}</span>}</button>)}</div>
+        <Pane key={on}>
+          {on === 'next' && (list.length ? <Tickable>{list.slice(0, 20).map((r) => <Item key={r.id} r={r} />)}</Tickable> : <p className="card muted">Nothing else to do. Tap + when something comes up.</p>)}
+          {on === 'habits' && <HabitList />}
+          {on === 'day' && <><Week days={days} cal={cal} />{day}{off}</>}
+          {on === 'tasks' && g && <Tasks g={g} />}
+          {on === 'mail' && g && <Mail g={g} />}
+          {on === 'google' && g && <Connect g={g} />}
+        </Pane></>}
+    </div>;
+  }
+  const board = liveNotes(notes).slice(0, 4);
   return (
-    <div className="in">
-      <TopBar sub={longDay()} title="Dashboard" />
-      <section className="today" aria-label="Today and this week">
-        <Ring value={part} size={104} stroke={12} track="rgb(255 255 255 / .16)"><b className="num" style={{ fontSize: 24 }}>{Math.round(part * 100)}%</b></Ring>
-        <div className="grow"><h2 className="h3">{!t.total ? 'Nothing due today' : t.dueToday ? `${t.done.length} of ${t.total} done` : 'All done today'}</h2>
-          <ol>{t.week.map((d) => <li key={+d.day} className={d.ahead === 0 ? 'td' : ''}><span className="sr">{longDay(d.day)}: {d.ahead > 0 ? 'still to come' : `${d.count} done`}</span><i aria-hidden="true" style={{ height: `${Math.max(12, (d.count / max) * 100)}%` }} className={d.count ? 'has' : ''} /><span aria-hidden="true">{d.day.toLocaleDateString(undefined, { weekday: 'narrow' })}</span></li>)}</ol></div>
-      </section>
-      <div className="four">{([['reminders', t.dueToday, 'Today', 'yellow'], ['reminders/schedule', t.later.length, 'Coming', 'blue'], ['reminders/all', t.open.length, 'Open', 'lilac'], ['reminders/done', t.done.length, 'Done', 'green']] as const).map(([to, n, l, c]) => <Link key={l} to={to} className={`paper-${c}`}><b className="num">{n}</b><span>{l}</span></Link>)}</div>
-      <div className="chips" role="group" aria-label="Show">{views.map(([k, l, n]) => <button key={k} className="chip" aria-pressed={on === k} onClick={() => setView(k)}>{l}{n > 0 && <span className="n">{n}</span>}</button>)}</div>
-      <Pane key={on}>
-        {on === 'next' && (list.length ? list.map((r) => <Item key={r.id} r={r} />) : <p className="card muted">Nothing left to do. Tap + when something comes up.</p>)}
-        {on === 'habits' && <HabitList />}
-        {on === 'day' && <>{evs.length ? <Timeline evs={evs} today /> : <p className="card muted">Nothing on today.</p>}{g?.failed.includes('calendar') && <p className="hint" role="status">Google Calendar couldn't load. It tries again in a few minutes.</p>}</>}
-        {on === 'tasks' && g && <Tasks g={g} />}
-        {on === 'mail' && g && <Mail g={g} />}
-        {on === 'google' && g && <Connect g={g} />}
-      </Pane>
+    <div className="in"><WideHead over={longDay()} a={a} b={b} end={!fresh && <SoFar t={t} />} />
+      {body || <><div className="grid2">
+        <div className="col"><Next t={t} /><Head title="Up next" end={<Link to="reminders/all" className="more">All {t.open.length}</Link>} />{list.length ? <Tickable>{list.slice(0, 5).map((r) => <Item key={r.id} r={r} />)}</Tickable> : <p className="card muted">Nothing else to do.</p>}{g?.parts.includes('tasks') && <Tasks g={g} />}
+          <Head title="Today, hour by hour" end={<Link to="reminders/schedule" className="more">Open Schedule</Link>} />{day}{off}</div>
+        <div className="col"><Week days={days} cal={cal} /><Head title="Habits" end={<Link to="reminders/habits" className="more">All</Link>} /><HabitList />{t.weekDone > 0 && <Done t={t} />}{g?.parts.includes('mail') && <Mail g={g} />}{g?.ready && !g.connected && <Connect g={g} />}</div></div>
+        {!!board.length && <><Head title="On your board" end={<Link to="board" className="more">See all</Link>} /><Cards notes={board} /></>}</>}
     </div>
   );
 }
 
-const Head = ({ title, to, link }: { title: string; to: string; link: string }) => <div className="sect" style={{ padding: '0 4px' }}><h2 className="h3">{title}</h2><Link to={to} className="chip sm" aria-label={link}>See all</Link></div>;
-
-function Stats({ t }: { t: Today }) {
-  const all = [
-    ['reminders', 'To do today', t.dueToday, t.overdue.length ? `${t.overdue.length} overdue` : 'None overdue', t.overdue.length > 0],
-    ['reminders/schedule', 'Coming up', t.later.length, `${t.soon} in the next 7 days`, false],
-    ['reminders/all', 'Open', t.open.length, `${t.undated} without a date`, false],
-    ['reminders/done', 'Done today', t.done.length, `${t.weekDone} this week`, false],
-  ] as const;
-  return <div className="stats4">{all.map(([to, l, n, sub, bad]) => <Link key={l} to={to} className="stat"><b style={{ fontWeight: 500 }}>{l}</b><span><span className="num" style={{ display: 'block' }}>{n}</span><span className={`l ${bad ? 'dangertext' : ''}`}>{sub}</span></span></Link>)}</div>;
+/** What comes next, on the one dark card. */
+export function Next({ t }: { t: Today }) {
+  const next = t.next, at = next && new Date(next.due_at!), mins = at ? Math.round((at.getTime() - Date.now()) / 60e3) : 0;
+  if (!next || !at) return null;
+  const soon = mins < 1 ? 'Now' : mins < 60 ? `in ${mins} min` : mins < 720 ? `in ${plural(Math.round(mins / 60), 'hour')}` : relDay(at) === 'Today' ? 'Today' : relDay(at);
+  return <section className="hero" aria-label="Next"><div className="row"><button className="grow words" onClick={() => go(`reminders?open=${next.id}`)}><span className="over">Next, {timeOf(at)}</span><span className="h-m" lang={urdu(next.title)}>{next.title}</span></button><span className="soon">{soon}</span></div>
+    <div className="two"><button className="btn pin" onClick={() => toggleReminder(next.id)}><Icon name="check" size={18} />Done</button><button className="btn white" onClick={(e) => openMenu(e, laterMenu(next))}><Icon name="clock" size={18} />Later</button></div></section>;
 }
 
-/** Opens Capture with what was typed, so it is shown before it is saved. */
-function QuickAdd() {
-  const [v, setV] = useState('');
-  const add = () => {
-    if (!v.trim()) return;
-    openCapture({ text: asTodo(v, { tz: tzNow(), defaultTime: state().profile.settings.defaultTime, lists: listNames() }) });
-    setV('');
-  };
-  return <form className="addbar" onSubmit={(e) => { e.preventDefault(); add(); }}><input aria-label="Add a to-do" placeholder="Add a to-do" value={v} onChange={(e) => setV(e.target.value)} /><button className="ib ink" aria-label="Add to-do" disabled={!v.trim()}><Icon name="plus" /></button></form>;
-}
-
-function UpNext({ t }: { t: Today }) {
+/** A ticked row leaves the list. The keyboard keeps its place instead of dropping back to the top of the page. */
+export function Tickable({ children }: { children: ReactNode }) {
   const box = useRef<HTMLDivElement>(null);
   const ticked = useRef<number | null>(null);
-  const list = [...t.overdue, ...t.open.filter((r) => !t.overdue.includes(r))].slice(0, 5);
-  // A ticked row leaves the list. Keep the keyboard's place instead of dropping back to the top of the page.
   useEffect(() => {
     const at = ticked.current;
     ticked.current = null;
     if (at === null || document.activeElement !== document.body) return;
     const checks = box.current!.querySelectorAll<HTMLElement>('.check');
     (checks[Math.min(at, checks.length - 1)] ?? box.current)?.focus({ preventScroll: true });
-  }, [t.open]);
-  return (
-    <section className="col gap8">
-      <Head title="Up next" to="reminders/all" link="See all open reminders" />
-      <QuickAdd />
-      <div ref={box} tabIndex={-1} className="col gap8" style={{ outline: 0 }} onClickCapture={(e) => { const c = (e.target as HTMLElement).closest('.check'); if (c) ticked.current = [...box.current!.querySelectorAll('.check')].indexOf(c); }}>
-        {list.map((r) => <Item key={r.id} r={r} />)}
-        {!list.length && <p className="card muted">Nothing left to do. Add something above when it comes up.</p>}
-      </div>
-      {t.open.length > list.length && <span className="small muted" style={{ padding: '0 4px' }}>and {t.open.length - list.length} more</span>}
-    </section>
-  );
+  });
+  return <div ref={box} tabIndex={-1} className="group" style={{ outline: 0 }} onClickCapture={(e) => { const c = (e.target as HTMLElement).closest('.check'); if (c) ticked.current = [...box.current!.querySelectorAll('.check')].indexOf(c); }}>{children}</div>;
 }
 
-function Progress({ t }: { t: Today }) {
-  const part = t.total ? t.done.length / t.total : 0;
-  return (
-    <section className="prog" aria-label="Today's progress">
-      <Ring value={part} size={112} stroke={12}><b className="num" style={{ fontSize: 24 }}>{Math.round(part * 100)}%</b></Ring>
-      <div className="grow"><h2 className="h3">Today's progress</h2><p className="small muted" style={{ marginTop: 4 }}>{!t.total ? 'Nothing due today.' : t.dueToday ? `${t.done.length} of ${t.total} done.` : `All ${t.total} done.`}</p></div>
-    </section>
-  );
+/** This week, with a dot on days that hold something. Opens that day in Schedule. */
+function Week({ days, cal }: { days: ReturnType<typeof useDays>; cal: CalEvent[] }) {
+  const reminders = useStore((s) => s.reminders), monday = weekStart();
+  return <div className="strip" role="group" aria-label="This week">{Array.from({ length: 7 }, (_, i) => new Date(monday.getFullYear(), monday.getMonth(), monday.getDate() + i)).map((d) => <DayButton key={+d} d={d} on={dayDiff(d) === 0} has={busy(reminders, days, cal, d)} run={() => go(`reminders/schedule?day=${toDateInput(d)}`)} />)}</div>;
 }
-
-function Week({ t }: { t: Today }) {
+function Done({ t }: { t: Today }) {
   const max = Math.max(1, ...t.week.map((d) => d.count));
   return (
-    <section className="weekc">
-      <h2 className="h3">Done this week</h2>
-      <p className="small">{t.weekDone ? `${plural(t.weekDone, 'to-do')} finished since Monday.` : 'Tick something off and it shows up here.'}</p>
-      <ol>{t.week.map((d) => <li key={+d.day} className={d.ahead === 0 ? 'td' : ''} title={d.ahead > 0 ? undefined : `${longDay(d.day)}: ${d.count} done`}>
-        <span className="sr">{longDay(d.day)}{d.ahead === 0 ? ', today' : ''}: {d.ahead > 0 ? 'still to come' : `${d.count} done`}</span>
-        <span className="bar" aria-hidden="true">{d.ahead <= 0 && <b>{d.count}</b>}<i style={{ height: `${(d.count / max) * 100}px` }} /></span>
-        <span aria-hidden="true">{d.day.toLocaleDateString(undefined, { weekday: 'short' })}</span>
-      </li>)}</ol>
-    </section>
+    <section className="card big col gap16"><div className="sect"><h2 className="h-s">Done this week</h2><span className="small muted">{plural(t.weekDone, 'thing')}</span></div>
+      <ol className="chart">{t.week.map((d) => <li key={+d.day} className={`${d.ahead === 0 ? 'on' : ''} ${d.count ? 'has' : ''}`}><span className="sr">{longDay(d.day)}{d.ahead === 0 ? ', today' : ''}: {d.ahead > 0 ? 'still to come' : `${d.count} done`}</span><span className="col" aria-hidden="true">{d.count > 0 && <b>{d.count}</b>}<i style={{ height: `${(d.count / max) * 96}px` }} /></span><span aria-hidden="true">{d.day.toLocaleDateString(undefined, { weekday: 'narrow' })}</span></li>)}</ol></section>
   );
 }
 
@@ -160,31 +111,22 @@ function Tasks({ g }: { g: GoogleData }) {
   const [all, setAll] = useState(false);
   const today = toDateInput(new Date());
   const list = all ? g.tasks : g.tasks.slice(0, 5);
-  return (
-    <section className="col gap8">
-      <div className="sect" style={{ padding: '0 4px' }}><h2 className="h3">Google Tasks</h2>{g.tasks.length > 5 && <button className="chip sm" aria-expanded={all} onClick={() => setAll(!all)}>{all ? 'Show fewer' : `Show all ${g.tasks.length}`}</button>}</div>
-      {list.map((t) => { const late = !!t.due && t.due < today; return <div key={t.list + t.id} className={`rem ${late ? 'late' : ''}`}><Check on={false} late={late} toggle={() => void tickTask(t)} label={`Complete ${t.title}`} /><span className="t"><b>{t.title}</b><span className="m">{t.due && <span className="when">{relDay(new Date(`${t.due}T12:00`))}</span>}<span className="tag"><span className="ell">{t.listName}</span></span></span></span></div>; })}
-      {!list.length && <p className="card muted">{g.failed.includes('tasks') ? "Google Tasks couldn't load. It tries again in a few minutes." : 'No open tasks.'}</p>}
-    </section>
-  );
+  return <>
+    <Head title="Google Tasks" end={g.tasks.length > 5 && <button className="more" aria-expanded={all} onClick={() => setAll(!all)}>{all ? 'Show fewer' : `All ${g.tasks.length}`}</button>} />
+    {list.length ? <div className="group">{list.map((t) => { const late = !!t.due && t.due < today; return <div key={t.list + t.id} className={`rem ${late ? 'late' : ''}`}><Check on={false} toggle={() => void tickTask(t)} label={`Complete ${t.title}`} /><span className="t"><b>{t.title}</b><span className="m">{t.due && <span className="when">{relDay(new Date(`${t.due}T12:00`))}</span>}<span className="ell">{t.listName}</span></span></span></div>; })}</div>
+      : <p className="card muted">{g.failed.includes('tasks') ? "Google Tasks couldn't load. It tries again in a few minutes." : 'No open tasks.'}</p>}
+  </>;
 }
 function Mail({ g }: { g: GoogleData }) {
-  return (
-    <section className="card big">
-      <h2 className="h3">Email to look at</h2><p className="small muted" style={{ marginTop: 4 }}>Starred, or important and unread.</p>
-      <div className="rows" style={{ marginTop: 6 }}>{g.mail.slice(0, 6).map((m) => <a key={m.id} className="item" href={`https://mail.google.com/mail/?authuser=${encodeURIComponent(g.email ?? '')}#all/${encodeURIComponent(m.thread)}`} target="_blank" rel="noopener noreferrer"><span className="tx"><b className="ell">{m.subject}</b><span className="ell">{m.from}</span></span><span className="val">{m.starred && <span className="sr">Starred, </span>}{noteStamp(m.at)}</span><span className="sr">Opens Gmail</span></a>)}</div>
-      {!g.mail.length && <p className="muted" style={{ marginTop: 12 }}>{g.failed.includes('mail') ? "Gmail couldn't load. It tries again in a few minutes." : 'Nothing waiting for you.'}</p>}
-    </section>
-  );
+  return <>
+    <Head title="Email to look at" />
+    {g.mail.length ? <div className="group">{g.mail.slice(0, 6).map((m) => <div key={m.id} className="item"><span className="tile paper-peach"><Icon name="mail" size={21} /></span><a className="tx" style={{ textDecoration: 'none' }} href={`https://mail.google.com/mail/?authuser=${encodeURIComponent(g.email ?? '')}#all/${encodeURIComponent(m.thread)}`} target="_blank" rel="noopener noreferrer"><b className="ell">{m.from}</b><span className="ell">{m.subject}</span><span className="sr">{m.starred ? 'Starred. ' : ''}Opens Gmail</span></a><span className="val">{noteStamp(m.at)}</span><IB icon="plus" label={`Make a reminder from ${m.subject}`} tone="bare" size="sm" onClick={() => openCapture({ text: `Remind me to reply to ${m.from}: ${m.subject}` })} /></div>)}</div>
+      : <p className="card muted">{g.failed.includes('mail') ? "Gmail couldn't load. It tries again in a few minutes." : 'Nothing waiting for you.'}</p>}
+    <p className="hint">Starred, or important and unread. Pinboard sees who wrote and the subject, never the text.</p>
+  </>;
 }
 function Connect({ g }: { g: GoogleData }) {
-  return (
-    <section className="card big col gap12">
-      <div className="row"><span className="tile brand"><Icon name={g.ended ? 'circle-alert' : 'calendar'} size={18} /></span><h2 className="h3">{g.ended ? 'Connect Google again' : 'Add your Google'}</h2></div>
-      <p className="small muted">{g.ended ? 'Google ended the connection. This happens now and then.' : 'See your calendar, Google Tasks and email that needs you, right here. You choose which.'}</p>
-      <button className="btn line" onClick={() => void connectGoogle().catch((e: Error) => toast(e.message))}>{g.ended ? 'Connect again' : 'Connect Google'}</button>
-    </section>
-  );
+  return <section className="card big col gap12"><h2 className="h-s">{g.ended ? 'Connect Google again' : 'Add your Google'}</h2><p className="small muted">{g.ended ? 'Google ended the connection. This happens now and then.' : 'See your calendar, Google Tasks and email that needs you, right here. You choose which.'}</p><button className="btn" onClick={() => void connectGoogle().catch((e: Error) => toast(e.message))}>{g.ended ? 'Connect again' : 'Connect Google'}</button></section>;
 }
 
 /** Where Google sends the browser back to. */
@@ -204,14 +146,5 @@ export function GoogleBack() {
 }
 
 function Fresh() {
-  return (
-    <div className="empty" style={{ flex: 1, minHeight: 420, gap: 16 }}>
-      <Sticker badge="check" tone="volt" pin={false} />
-      <h2 className="h1">Your day, in one place</h2>
-      <p>Add your first to-do. What's due, what's next and what you've finished will show up here.</p>
-      <div style={{ width: 'min(440px, 100%)' }}><QuickAdd /></div>
-      <div className="row gap8 wrap" style={{ justifyContent: 'center' }}>{TRY.map((x) => <button key={x} className="chip line" onClick={() => openCapture({ text: x })}>{x}</button>)}</div>
-      <button className="btn quiet sm" onClick={() => go('dates')}>Or add a birthday in Dates</button>
-    </div>
-  );
+  return <Empty icon="today" title="A clean slate"><p>Try one of these. Tap it and see what Pinboard makes of it.</p><div className="chips many" style={{ justifyContent: 'center' }}>{TRY.map((x) => <button key={x} className="chip" onClick={() => openCapture({ text: x })}>{x}</button>)}</div><button className="btn pin" onClick={() => openCapture()}><Icon name="plus" />Add my own</button></Empty>;
 }

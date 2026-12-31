@@ -5,7 +5,7 @@ import { Icon, IB, Link, Paged } from './ui';
 
 /** In swiping order. Lists and Schedule sit between Reminders and Dates, as in the switch at the top of Reminders. */
 export const TABS = ['board', 'dashboard', 'reminders', 'reminders/lists', 'reminders/schedule', 'dates', 'money', 'money/khata', 'settings'];
-const NAV = [['board', 'Board', 'board'], ['dashboard', 'Dashboard', 'activity'], ['reminders', 'Reminders', 'bell'], ['dates', 'Dates', 'gift'], ['money', 'Money', 'wallet'], ['settings', 'Settings', 'settings']] as const;
+const NAV = [['board', 'Board', 'board'], ['dashboard', 'Dashboard', 'today'], ['reminders', 'Reminders', 'list'], ['dates', 'Dates', 'cake'], ['money', 'Money', 'wallet'], ['settings', 'Settings', 'settings']] as const;
 /** Which place in the bar each screen lights up. */
 const SPOT = TABS.map((t) => NAV.findIndex(([k]) => k === t.split('/')[0]));
 const calm = matchMedia('(prefers-reduced-motion: reduce)');
@@ -67,8 +67,8 @@ export function Pager({ at, on, bar, section, render }: { at: number; on: boolea
       </div>
     </Paged.Provider>
     {bar && <div className="mnav">
-      <nav ref={nav} aria-label="Main"><i className="lit" aria-hidden="true" />{NAV.map(([k, l, i]) => <Link key={k} to={k} className={lit === k ? 'on' : ''} aria-current={section === k ? 'page' : undefined} aria-label={l} title={l}><Icon name={i} size={21} /></Link>)}</nav>
-      <IB icon="plus" label={money ? (money === 'money' ? 'Add spending' : 'Add a person') : 'Add anything'} tone="volt plus" iconSize={24} onClick={() => (money ? go(`${money}?add`) : openCapture())} />
+      <nav ref={nav} aria-label="Main"><i className="lit" aria-hidden="true" />{NAV.map(([k, l, i]) => <Link key={k} to={k} className={lit === k ? 'on' : ''} aria-current={section === k ? 'page' : undefined} aria-label={l} title={l}><Icon name={i} size={24} /></Link>)}</nav>
+      <IB icon="plus" label={money ? (money === 'money' ? 'Add spending' : 'Add a person') : 'Add anything'} tone="pin plus" iconSize={26} onClick={() => (money ? go(`${money}?add`) : openCapture())} />
     </div>}
   </>;
 }

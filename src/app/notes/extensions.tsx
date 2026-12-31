@@ -48,22 +48,22 @@ function MediaView({ node, updateAttributes, deleteNode, selected }: NodeViewPro
       if (!text.trim()) toast('No text found.');
     } catch (e) { toast((e as Error).message); } finally { setBusy(false); }
   }
-  const label = a.kind === 'scan' ? `Scan${a.pages?.length ? ` · ${plural(a.pages.length, 'page')}` : ''}` : isAudio ? 'Recording' : isImage ? 'Photo' : 'File';
+  const label = a.kind === 'scan' ? `Scan${a.pages?.length ? `, ${plural(a.pages.length, 'page')}` : ''}` : isAudio ? 'Recording' : isImage ? 'Photo' : 'File';
   return (
     <NodeViewWrapper className={`media ${selected ? 'ProseMirror-selectednode' : ''}`} data-drag-handle contentEditable={false}>
       {isImage && url && <img src={url} alt={a.text ? a.text.slice(0, 120) : a.name} onClick={open} />}
       {!isImage && thumb && <img src={thumb} alt={`First page of ${a.name}`} onClick={open} />}
       {isAudio && url && <audio controls src={url} preload="metadata" />}
       <div className="f">
-        {!isImage && <span className="tile brand"><Icon name={isAudio ? 'mic' : a.kind === 'scan' ? 'scan' : 'doc'} /></span>}
-        <div className="grow"><b className="ell" style={{ display: 'block', fontWeight: 500 }}>{a.name || label}</b><span className="small muted">{missing ? 'Not on this device yet' : `${label} · ${fmtSize(a.size)}`}</span></div>
+        {!isImage && <Icon name={isAudio ? 'mic' : a.kind === 'scan' ? 'scan' : 'doc'} size={22} />}
+        <div className="grow"><b className="ell" style={{ display: 'block', fontWeight: 500 }}>{a.name || label}</b><span className="small muted">{missing ? 'Not on this device yet' : `${label}, ${fmtSize(a.size)}`}</span></div>
         <IB icon="download" label={`Save ${a.name || label}`} tone="bare" size="sm" onClick={async () => { try { await download((await readFile(a.path)).blob, a.name); } catch (e) { toast((e as Error).message); } }} />
         <IB icon="trash" label="Remove from note" tone="bare" size="sm" onClick={() => deleteNode()} />
       </div>
       {(a.text || (ai && (isImage || isAudio || a.mime === 'application/pdf'))) && <div className="acts">
-        {a.text ? <button className="chip sm" onClick={() => setShowText(!showText)}>{showText ? 'Hide text' : isAudio ? 'Transcript' : 'Show text'}</button>
-          : <button className="chip sm" disabled={busy} onClick={recognise}>{busy ? 'Reading…' : isAudio ? 'Transcribe' : 'Read text'}</button>}
-        {a.text && <button className="chip sm" onClick={() => { void navigator.clipboard.writeText(a.text); toast('Text copied.'); }}>Copy text</button>}
+        {a.text ? <button className="chip sm quiet" onClick={() => setShowText(!showText)}>{showText ? 'Hide text' : isAudio ? 'Transcript' : 'Show text'}</button>
+          : <button className="chip sm quiet" disabled={busy} onClick={recognise}>{busy ? 'Reading…' : isAudio ? 'Transcribe' : 'Read text'}</button>}
+        {a.text && <button className="chip sm quiet" onClick={() => { void navigator.clipboard.writeText(a.text); toast('Text copied.'); }}>Copy text</button>}
       </div>}
       {showText && a.text && <div className="ocr">{a.text}</div>}
     </NodeViewWrapper>
@@ -134,8 +134,10 @@ const mathKey = new PluginKey<{ deco: DecorationSet; hits: Hit[] }>('math');
 function compute(doc: PMNode) {
   // A line ends at the end of its paragraph or at a line break inside it, as in text pasted from a chat.
   const lines: { text: string; start: number; end: number }[] = [];
+  const decos: Decoration[] = [];
   doc.descendants((n, pos) => {
     if (!n.isTextblock || n.type.name === 'codeBlock') return !n.isTextblock;
+    if (/[\u0600-\u06ff]/.test(n.textContent)) decos.push(Decoration.node(pos, pos + n.nodeSize, { lang: 'ur' }));
     let line = { text: '', start: pos + 1, end: pos + 1 };
     n.forEach((c, at) => {
       if (c.type.name === 'hardBreak') { lines.push(line); line = { text: '', start: pos + 1 + at + c.nodeSize, end: pos + 1 + at + c.nodeSize }; }
@@ -145,7 +147,6 @@ function compute(doc: PMNode) {
     return false;
   });
   const results = evaluateLines(lines.map((b) => b.text));
-  const decos: Decoration[] = [];
   const hits: Hit[] = [];
   results.forEach((r, i) => {
     const b = lines[i];

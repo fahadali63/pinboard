@@ -9,12 +9,12 @@ const app = await _electron.launch({ executablePath: process.argv[2], args: ['--
 const page = await app.firstWindow();
 page.setDefaultTimeout(20000);
 await page.getByRole('button', { name: 'Use without an account' }).click();
-await page.getByRole('button', { name: 'Continue' }).click();
+await page.getByRole('button', { name: 'Use on this device' }).click();
 await page.waitForURL(/#\/board/);
 await page.keyboard.press(process.platform === 'darwin' ? 'Meta+j' : 'Control+j');
 await page.keyboard.type('Water the plants tomorrow at 9am');
 await page.keyboard.press('Enter');
-await page.getByRole('button', { name: /^Save/ }).first().click();
+await page.getByRole('button', { name: 'Pin it' }).click();
 await page.goto('app://pinboard/#/reminders/schedule');
 await page.getByText('Water the plants').first().waitFor();
 if (process.argv[3]) await page.screenshot({ path: process.argv[3] });

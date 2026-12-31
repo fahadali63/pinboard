@@ -295,7 +295,7 @@ test('the router finds every address and guards the reminder job', { skip }, asy
 });
 
 test('a shared list: everyone sees changes, private things stay private', { skip }, async () => {
-  const people = []; for (const n of ['ann', 'ben', 'cal']) people.push(await signIn(`${n}@share.com`));
+  const people: Awaited<ReturnType<typeof signIn>>[] = []; for (const n of ['ann', 'ben', 'cal']) people.push(await signIn(`${n}@share.com`));
   const [ann, ben, cal] = people.map((p) => p.token);
   const cur = new Map<string, number>();
   const sync = async (t: string, changes: object[] = []) => { const r = await call('sync', '/api/sync', { since: 0, changes }, t); assert.equal(r.status, 200); cur.set(t, r.data.cursor); return r.data.rows as { t: string; id: string; deleted?: boolean; data?: Record<string, any> }[]; };
@@ -351,6 +351,13 @@ test('a shared list: everyone sees changes, private things stay private', { skip
   assert.ok(await live(ann, 'milk')); assert.ok(await live(ben, 'milk')); assert.equal((await live(ann, 'food'))!.shared.members.length, 2);
   await sync(ann, [rem('tea', 'food')]);
   assert.equal(await live(cal, 'tea'), null);
+
+  // Names and pictures follow the person, in every copy. Anything that is not a picture is dropped.
+  const pic = { k: 'letters', text: 'B', color: 'blue' }, ben1 = async (t: string) => (await live(t, 'food'))!.shared.members.find((m: { id: string }) => m.id === people[1].id);
+  await sync(ben, [{ t: 'profile', id: 'me', op: 'set', patch: { display_name: 'Benny', settings: { avatar: pic, theme: 'dark' } } }]);
+  assert.deepEqual(await ben1(ann), { id: people[1].id, name: 'Benny', avatar: pic });
+  await sync(ben, [{ t: 'profile', id: 'me', op: 'set', patch: { settings: { avatar: { k: 'photo', src: 'https://tracker.example/x.png' } } } }]);
+  assert.equal((await ben1(ann)).avatar, null);
 
   // The owner takes someone out, then ends it for everyone
   assert.equal((await call('share', '/api/share', { leave: 'food', member: 'whoever' }, ben)).status, 403);

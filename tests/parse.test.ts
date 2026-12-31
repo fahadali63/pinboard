@@ -108,3 +108,15 @@ test('quiet hours and missed repeats', () => {
   assert.equal(inQuiet(q, 'UTC', new Date('2026-01-01T07:00Z')), false);
   assert.equal(latestDue('2026-12-10T04:00:00Z', { freq: 'daily' }, 'UTC', new Date('2026-12-14T03:00Z')).toISOString(), '2026-12-13T04:00:00.000Z');
 });
+
+test('Urdu in English letters is read on the device', () => {
+  assert.deepEqual(r('Kal 6 baje ammi ko call'), ['create_reminder', 'Call Ammi', '2026-12-15T18:00', false]);
+  assert.deepEqual(r('kal subah 9 baje dentist'), ['create_reminder', 'Dentist', '2026-12-15T09:00', false]);
+  assert.deepEqual(r('aaj raat 8 baje dawai'), ['create_reminder', 'Dawai', '2026-12-14T20:00', false]);
+  assert.deepEqual(r('parson 5 baje meeting'), ['create_reminder', 'Meeting', '2026-12-16T17:00', false]);
+  assert.deepEqual(r('kal bill jama karna hai'), ['create_reminder', 'Bill jama karna hai', '2026-12-15T09:00', true]);
+  assert.deepEqual(r('jumma ko 2 baje bank jana'), ['create_reminder', 'Bank jana', '2026-12-18T14:00', false]);
+  assert.equal(p('har roz 9 baje dawai')[0].repeat_freq, 'daily');
+  // Yesterday, a name and ordinary words stay as they are.
+  for (const s of ['Kal movie dekhi', 'Buy a peer review book', 'Sham and Kal are friends']) assert.deepEqual(p(s), [{ type: 'create_note', title: s, body: null }], s);
+});

@@ -14,9 +14,10 @@ import { decryptNote, encryptNote, isUnlocked, unlock } from '../../lib/crypto';
 import { download, shareText, startRecording } from '../../lib/device';
 import { deviceWord } from '../../lib/platform';
 import { toMarkdown } from '../../lib/markdown';
-import { fmtSize, noteStamp, PAPERS, paperOf, snippet } from '../../lib/format';
-import { Icon, IB, Link, Sheet, Switch, openMenu, useWide, confirm, Row, type MenuItem } from '../ui';
-import { Sticker } from '../art';
+import { fmtSize, noteStamp, PAPERS, snippet } from '../../lib/format';
+import { Empty, Head, Icon, IB, Link, Seg, Sheet, Switch, openMenu, useWide, confirm, Row, urdu, type MenuItem } from '../ui';
+import { Picture, type IconName } from '../art';
+import { slipOf } from '../Board';
 import { Media, Ink, MathAndTags } from './extensions';
 import { InkPad } from './InkPad';
 import { Scanner, type ScanResult } from './Scanner';
@@ -36,17 +37,19 @@ export function NotePage({ id }: { id: string }) {
 }
 
 function Missing() {
-  return <div className="page bare"><div className="in"><div className="empty" style={{ flex: 1 }}><Sticker a="var(--p-lilac)" badge="search" /><h1 className="h1">That note isn't here</h1><p>It may have been deleted, or the link is from another account.</p><div className="col gap8" style={{ width: 'min(340px,100%)', marginTop: 8 }}><button className="btn volt" onClick={() => go('board')}>Back to Board</button><button className="btn" onClick={() => go('board/trash')}>Look in Recently Deleted</button></div></div></div></div>;
+  return <div className="page bare"><div className="in"><Empty big icon="search" title="That note isn't here"><p>It may have been deleted, or the link is from another account.</p><button className="btn ink" onClick={() => go('board')}>Back to Board</button><button className="btn" onClick={() => go('board/trash')}>Look in Recently deleted</button></Empty></div></div>;
 }
 
 function NotesNav({ id }: { id: string }) {
   const notes = useStore((s) => s.notes);
+  const [pins, setPins] = useState(false);
   const cur = notes.find((n) => n.id === id);
-  const list = cur?.trashed_at ? notes.filter((n) => n.trashed_at) : cur?.archived ? notes.filter((n) => n.archived && !n.trashed_at) : liveNotes(notes);
+  const list = cur?.trashed_at ? notes.filter((n) => n.trashed_at) : cur?.archived ? notes.filter((n) => n.archived && !n.trashed_at) : liveNotes(notes), pinned = list.filter((n) => n.pinned);
   return (
     <nav className="nav2" aria-label="Notes">
-      <div className="sect" style={{ padding: '0 6px' }}><h2 className="h2">{cur?.trashed_at ? 'Deleted' : cur?.archived ? 'Archive' : 'All notes'}</h2><IB icon="plus" label="New note" tone="volt" size="sm" onClick={newNote} /></div>
-      <ul>{list.map((n) => <li key={n.id}><a href={`#/note/${n.id}`} aria-current={n.id === id ? 'page' : undefined} className={`paper-${paperOf(n.color)}`} onClick={(e) => { e.preventDefault(); go(`note/${n.id}`, { replace: true }); }}><b><i /><span className="ell" style={{ all: 'unset', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', flex: 1 }}>{n.title || 'Untitled'}</span>{n.pinned && <Icon name="pin" size={14} />}</b><span>{n.locked ? 'Locked' : snippet(n.plain) || 'No other text'}</span><small>{noteStamp(n.updated_at)}</small></a></li>)}</ul>
+      <div className="sect"><div className="row"><IB icon="chevron-left" label="Back to Board" onClick={() => go('board')} /><h2 className="h-t">{cur?.trashed_at ? 'Deleted' : cur?.archived ? 'Archive' : 'Notes'}</h2></div><IB icon="plus" label="New note" onClick={newNote} /></div>
+      {!!pinned.length && <div className="chips" role="group" aria-label="Show"><button className="chip" aria-pressed={!pins} onClick={() => setPins(false)}>All<span className="n">{list.length}</span></button><button className="chip" aria-pressed={pins} onClick={() => setPins(true)}>Pinned<span className="n">{pinned.length}</span></button></div>}
+      <ul className="group">{(pins && pinned.length ? pinned : list).map((n) => { const slip = slipOf(n); return <li key={n.id}><a href={`#/note/${n.id}`} aria-current={n.id === id ? 'page' : undefined} className="item" onClick={(e) => { e.preventDefault(); go(`note/${n.id}`, { replace: true }); }}><span className={`tile paper-${slip === 'white' ? 'none' : slip}`}><Icon name={n.locked ? 'lock' : (kindOf(noteKind(n))?.icon as IconName) ?? 'doc'} size={21} /></span><span className="tx"><b lang={urdu(n.title)}>{n.title || 'Untitled'}</b><span className="ell">{n.locked ? 'Locked' : snippet(n.plain) || noteStamp(n.updated_at)}</span></span>{n.pinned && <Icon name="pin" size={17} />}</a></li>; })}</ul>
     </nav>
   );
 }
@@ -199,18 +202,19 @@ export function NoteEditor({ note, wide }: { note: Note; wide: boolean }) {
   const leave = () => back(note.archived ? 'board/archive' : 'board');
   const tools = editor && <Tools editor={editor} rec={!!rec} secs={secs} onRecord={record} onDraw={draw} onScan={() => setScanning(true)} onFile={() => files.current?.click()} wide={wide} />;
   return (
-    <section className={`ed paper-${paperOf(note.color)}`} aria-label={note.title || 'New note'}>
+    <section className="ed" aria-label={note.title || 'New note'}>
       <div className="bar">
         {!wide && <IB icon="chevron-left" label="Back" onClick={leave} />}
-        {wide ? <>{!dead && tools}<span className="grow" /></> : <span className="grow">{noteStamp(note.updated_at)}</span>}
+        {wide ? <>{!dead && tools}<span className="grow" /></> : <span className="grow" />}
         {dead ? <><button className="btn ink sm" onClick={() => { saveNote(note.id, { trashed_at: null }, true); toast('Note restored.', undefined, 'check'); }}>Restore</button></> : <>
-          <IB icon="pin" label={note.pinned ? 'Unpin' : 'Pin to the top'} tone={note.pinned ? 'volt' : ''} on={note.pinned} onClick={() => saveNote(note.id, { pinned: !note.pinned }, true)} />
+          {!wide && <IB icon="undo" label="Undo" onClick={() => editor?.chain().focus().undo().run()} />}
+          <IB icon="pin" label={note.pinned ? 'Unpin' : 'Pin to the top'} on={note.pinned} onClick={() => saveNote(note.id, { pinned: !note.pinned }, true)} />
           {wide && <IB icon="bell" label="Remind me about this" onClick={() => remindAbout(note)} />}
           <IB icon="more" label="Note options" onClick={() => setOptions(true)} />
         </>}
       </div>
       <div className={`sheetpaper rule-${note.paper || 'plain'}`} onClick={(e) => { if (e.target === e.currentTarget && !dead) editor?.commands.focus('end'); }}>
-        {wide && <p className="stampline">{note.locked ? 'Locked · ' : ''}Edited {noteStamp(note.updated_at)}</p>}
+        <div className="about">{note.locked ? <span className="tag"><Icon name="lock" size={12} />Locked</span> : <button className="tag" disabled={dead} aria-label={`${kindOf(noteKind(note))?.label ?? 'Note'}. Change what this is about`} onClick={() => openKinds(note)}>{kindOf(noteKind(note))?.label ?? 'Note'}</button>}{note.pinned && <span className="tag pin">Pinned</span>}<span>Edited {noteStamp(note.updated_at)}</span></div>
         <EditorContent editor={editor} />
       </div>
       {!wide && !dead && tools}
@@ -246,36 +250,37 @@ function Tools({ editor: e, rec, secs, onRecord, onDraw, onScan, onFile, wide }:
       <IB icon="checklist" label="Checklist" on={on?.task} onClick={() => c().toggleTaskList().run()} />
       <IB icon="list" label="List" on={on?.bullet} onClick={() => c().toggleBulletList().run()} />
       <IB icon="table" label="Table" on={on?.table} onClick={(ev) => (on?.table ? openMenu(ev, table()) : c().insertTable({ rows: 3, cols: 3, withHeaderRow: true }).run())} />
-      <IB icon="clip" label="Photo or file" onClick={onFile} />
+      <IB icon="image" label="Photo or file" onClick={onFile} />
       <IB icon="scan" label="Scan a page" onClick={onScan} />
-      <IB icon="pencil" label="Draw or write by hand" onClick={onDraw} />
-      {rec ? <button className="chip sm" style={{ background: 'var(--danger)', color: '#1d0805' }} onClick={onRecord}><Icon name="stop" size={16} />{Math.floor(secs / 60)}:{String(secs % 60).padStart(2, '0')}</button> : <IB icon="mic" label="Record sound" onClick={onRecord} />}
-      {!wide && !rec && <IB icon="check" label="Hide keyboard" tone="volt" onClick={() => e.commands.blur()} />}
+      <IB icon="draw" label="Draw or write by hand" onClick={onDraw} />
+      {rec ? <button className="chip sm" style={{ background: 'var(--pin)', color: 'var(--on-pin)', boxShadow: 'none' }} onClick={onRecord}><Icon name="stop" size={16} />{Math.floor(secs / 60)}:{String(secs % 60).padStart(2, '0')}</button> : <IB icon="mic" label="Record sound" onClick={onRecord} />}
+      {!wide && !rec && <IB icon="check" label="Hide keyboard" onClick={() => e.commands.blur()} />}
     </div>
   );
 }
 
+const COLOR_NAMES: Record<string, string> = { white: 'White', yellow: 'Butter', green: 'Sage', blue: 'Mist', peach: 'Pink', lilac: 'Lilac', sand: 'Stone' };
 function Options({ note, onClose, onLock, doc, leave }: { note: Note; onClose: () => void; onLock: () => void; doc: () => Doc; leave: () => void }) {
   const folders = useStore((s) => s.folders);
   const folder = folders.find((f) => f.id === note.folder_id);
   const then = (fn: () => void) => () => { onClose(); fn(); };
   return (
-    <Sheet title="Note options" onClose={onClose} className="small">
-      <div className="card"><div className="papers" role="group" aria-label="Paper colour">{PAPERS.map((p) => <button key={p} className={`paper-${p}`} aria-pressed={paperOf(note.color) === p} aria-label={p} onClick={() => saveNote(note.id, { color: p === 'white' ? null : p }, true)}>{paperOf(note.color) === p && <Icon name="check" size={17} />}</button>)}</div>
-        <div className="seg" role="group" aria-label="Paper" style={{ marginTop: 14 }}>{(['plain', 'lined', 'grid', 'dotted'] as const).map((p) => <button key={p} aria-pressed={(note.paper || 'plain') === p} onClick={() => saveNote(note.id, { paper: p }, true)}>{p[0].toUpperCase() + p.slice(1)}</button>)}</div></div>
-      <div className="card rows" style={{ paddingBlock: 4 }}>
+    <Sheet title="This note" onClose={onClose} className="small">
+      <Head title="Colour" /><div className="papers" role="group" aria-label="Colour">{PAPERS.map((p) => <button key={p} className={`paper-${p}`} aria-pressed={slipOf(note) === p} aria-label={COLOR_NAMES[p]} onClick={() => saveNote(note.id, { color: p }, true)} />)}</div>
+      <Seg label="Paper" value={note.paper || 'plain'} set={(p) => saveNote(note.id, { paper: p }, true)} options={(['plain', 'lined', 'grid', 'dotted'] as const).map((p) => ({ v: p, l: p[0].toUpperCase() + p.slice(1) }))} />
+      <div className="group">
         <Row icon="bell" title="Remind me about this" onClick={then(() => remindAbout(note))} />
-        {!note.locked && <Row icon="sparkle" title="What is this about?" value={kindOf(noteKind(note))?.label ?? 'Not sorted'} onClick={then(() => openKinds(note))} />}
+        {!note.locked && <Row icon="tag" title="What is this about?" value={kindOf(noteKind(note))?.label ?? 'Not sorted'} onClick={then(() => openKinds(note))} />}
         <Row icon="folder" title="Folder" value={folder?.name ?? 'None'} onClick={() => openMenu({ x: innerWidth, y: innerHeight / 3 }, [{ label: 'No folder', checked: !folder, run: () => saveNote(note.id, { folder_id: null }, true) }, ...folders.map((f): MenuItem => ({ label: f.name, icon: 'folder', checked: f.id === note.folder_id, run: () => saveNote(note.id, { folder_id: f.id }, true) }))])} />
-        <div className="item"><span className="tile"><Icon name="lock" size={19} /></span><span className="tx"><b>Lock with password</b><span>Only you can open it</span></span><Switch on={note.locked} set={then(onLock)} label="Lock with password" /></div>
+        <div className="item"><Icon name="lock" size={22} /><span className="tx"><b>Lock with password</b><span>Only you can open it</span></span><Switch on={note.locked} set={then(onLock)} label="Lock with password" /></div>
       </div>
-      <div className="card rows" style={{ paddingBlock: 4 }}>
+      <div className="group">
         <Row icon="share" title="Share as text" onClick={then(async () => { if (await shareText(note.title, docToPlain(doc())) === 'copied') toast('Copied. Paste it anywhere.', undefined, 'check'); })} />
         <Row icon="download" title="Save as Markdown" onClick={then(() => void download(new Blob([toMarkdown(doc())], { type: 'text/markdown' }), `${note.title || 'Note'}.md`))} />
         {deviceWord === 'computer' && <Row icon="doc" title="Print or save as PDF" onClick={then(() => setTimeout(() => print(), 300))} />}
         <Row icon="archive" title={note.archived ? 'Move back to Board' : 'Archive'} onClick={then(() => { saveNote(note.id, { archived: !note.archived, pinned: false }, true); toast(note.archived ? 'Back on your Board.' : 'Archived.', { label: 'Undo', run: () => saveNote(note.id, { archived: note.archived }, true) }); leave(); })} />
-        <Row icon="trash" title="Delete" bad onClick={then(() => { leave(); trashNotes([note.id]); })} />
       </div>
+      <div className="group"><Row icon="trash" title="Delete" sub="You can get it back for 30 days" bad end={<></>} onClick={then(() => { leave(); trashNotes([note.id]); })} /></div>
     </Sheet>
   );
 }
@@ -300,18 +305,17 @@ function Locked({ note, wide, onOpen }: { note: Note; wide: boolean; onOpen: () 
     setBad(true); setPw('');
     if (tries <= 1) { setWait(20); setTries(3); } else setTries(tries - 1);
   }
+  const name = note.title || 'This note';
   return (
-    <section className={`ed paper-${paperOf(note.color)}`} style={{ background: 'var(--canvas)', color: 'var(--text)' }}>
-      <div className="bar">{!wide && <IB icon="chevron-left" label="Back" onClick={() => back()} />}<span className="grow h3">{note.title || 'Locked note'}</span><IB icon="more" label="Note options" onClick={(e) => openMenu(e, [{ icon: 'trash', label: 'Delete', danger: true, run: () => { back(); trashNotes([note.id]); } }])} /></div>
-      <form className="empty" style={{ flex: 1, maxWidth: 380, width: '100%', margin: '0 auto' }} onSubmit={(e) => { e.preventDefault(); void submit(); }}>
-        <Sticker b="var(--paper)" badge="lock" tone={bad ? 'bad' : 'ink'} pin={false} />
-        <h1 className="h1">This note is locked</h1>
-        <p>{check ? 'Enter your notes password. It never leaves this device.' : 'The notes password for this note was removed, so it cannot be opened.'}</p>
-        {check && <><input className={`input ${bad ? 'bad' : ''}`} type="password" autoFocus data-focus autoComplete="current-password" aria-label="Notes password" placeholder="Notes password" value={pw} onChange={(e) => { setPw(e.target.value); setBad(false); }} />
-          {bad && <span className="hint bad" role="alert">{wait ? `Wrong password. Try again in ${wait} seconds.` : `Wrong password. ${tries} ${tries === 1 ? 'try' : 'tries'} left before a short wait.`}</span>}
-          <button className="btn volt block" disabled={!pw || busy || !!wait}>{busy ? 'Opening…' : 'Unlock'}</button>
-          {finger && <button type="button" className="btn block" onClick={() => void touch()}><Icon name="fingerprint" size={20} />Use fingerprint or face</button>}
-          <Link to="help" className="small muted">Forgot it? What you can do</Link></>}
+    <section className="ed" style={{ background: wide ? undefined : 'var(--canvas)' }}>
+      <div className="bar">{!wide && <IB icon="chevron-left" label="Back" onClick={() => back()} />}<span className="grow" /><IB icon="more" label="Note options" onClick={(e) => openMenu(e, [{ icon: 'trash', label: 'Delete', danger: true, run: () => { back(); trashNotes([note.id]); } }])} /></div>
+      <form className="col gap16" style={{ flex: 1, justifyContent: 'center', maxWidth: 400, width: '100%', margin: '0 auto', padding: '0 20px 12vh', overflowY: 'auto' }} onSubmit={(e) => { e.preventDefault(); void submit(); }}>
+        <div className="empty"><Picture icon="lock" size={168} /><h1 className="h-m">{name} is locked</h1><p>{check ? 'Your notes password opens it. It never leaves this device.' : 'The notes password for this note was removed, so it cannot be opened.'}</p></div>
+        {check && <><div className="field"><label htmlFor="notepw">Notes password</label><input id="notepw" className={`input ${bad ? 'bad' : ''}`} type="password" autoFocus data-focus autoComplete="current-password" value={pw} onChange={(e) => { setPw(e.target.value); setBad(false); }} />
+          {bad && <span className="hint bad" role="alert">{wait ? `That didn't open it. Try again in ${wait} seconds.` : `That didn't open it. ${tries} ${tries === 1 ? 'try' : 'tries'} left, then a 20 second wait.`}</span>}</div>
+          <button className="btn ink block" disabled={!pw || busy || !!wait}>{busy ? <><span className="spin" />Opening</> : 'Open it'}</button>
+          {finger && <button type="button" className="btn line block" onClick={() => void touch()}><Icon name="fingerprint" />Use fingerprint or face</button>}
+          <Link to="help" className="btn block">Forgot it?</Link></>}
       </form>
     </section>
   );

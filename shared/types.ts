@@ -35,7 +35,7 @@ export type Note = {
 };
 
 /** Set by the server on a list that several people use. */
-export type Sharing = { owner: string; members: { id: string; name: string }[] };
+export type Sharing = { owner: string; members: { id: string; name: string; avatar?: import('./avatar.ts').Avatar | null }[] };
 export type ReminderList = { id: string; name: string; color: string; sort: number; created_at: string; shared?: Sharing | null };
 
 export type Reminder = {
@@ -86,6 +86,10 @@ export type DatesSettings = {
 };
 
 export type ProfileSettings = {
+  /** The picture people in shared lists see. Letters from the name when there is none. */
+  avatar?: import('./avatar.ts').Avatar | null;
+  /** Things fade instead of sliding. */
+  calm?: boolean;
   theme?: 'system' | 'light' | 'dark';
   /** Pure black dark theme for OLED screens. */
   amoled?: boolean;

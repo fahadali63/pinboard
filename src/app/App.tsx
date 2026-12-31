@@ -1,27 +1,30 @@
 import { SystemBars, SystemBarsStyle } from '@capacitor/core';
 import { Component, lazy, Suspense, useEffect, useRef, useState, type ReactNode } from 'react';
-import { go, openCapture, openSearch, newNote, setState, state, sync, useStore, waitingNames, back, sorted, continueWithoutAccount, toast, liveNotes } from '../lib/store';
+import { todayYmd, go, openCapture, openSearch, newNote, setState, state, sync, useStore, waitingNames, back, sorted, continueWithoutAccount, toast, liveNotes } from '../lib/store';
 import { VERSION, isAndroid, isMac, deviceWord } from '../lib/platform';
-import { initials, listColor, plural } from '../lib/format';
+import { listColor, plural } from '../lib/format';
 import { startAlerts } from '../lib/notify';
-import { Hosts, Icon, IB, Link, Row, useWide, confirm } from './ui';
-import { Logo, Mark, Sticker, type IconName } from './art';
-import { AddBar, addFolder, Board, mainMenu } from './Board';
-import { newList, Reminders } from './Reminders';
+import { Empty, Hosts, Icon, IB, Link, Row, useWide, confirm } from './ui';
+import { Logo, Mark, Picture, type IconName } from './art';
+import { Me } from './avatar';
+import { Bell, Missed } from './Missed';
+import { addFolder, Board } from './Board';
+import { newList, NewList, Reminders } from './Reminders';
 import { Dates } from './Dates';
 import { Money } from './Money';
 import { Pager, TABS } from './Pager';
+import { AskKind } from './Kinds';
 import { ShareIn } from './ShareIn';
 import { Join } from './Together';
-import { countKinds } from '../lib/organize';
 import { listenIncoming, takeShared } from '../lib/incoming';
 import { startNative } from '../lib/native';
 import { Dashboard, GoogleBack } from './Dashboard';
 import { Capture, Search } from './Capture';
-import { About, Control, Help, PAGES, Privacy, Settings } from './Settings';
+import { About, Control, Help, Privacy, Settings } from './Settings';
 import { Approve, LinkSignIn, SignIn, StartWithout, Tour, TurnOn, Welcome } from './Gate';
 import { useDays, useToday } from './data';
-import { openMenu } from './ui';
+import { useHabits } from './Habits';
+import { plannedOn } from '../../shared/habits';
 
 const NotePage = lazy(() => import('./notes/NotePage').then((m) => ({ default: m.NotePage })));
 const GATE = ['welcome', 'tour', 'start', 'signin', 'notifications'];
@@ -31,6 +34,7 @@ function useTheme() {
   const theme = useStore((s) => s.profile.settings.theme);
   const amoled = useStore((s) => s.profile.settings.amoled);
   const icon = useStore((s) => s.profile.settings.appIcon ?? 'ink');
+  const calm = useStore((s) => !!s.profile.settings.calm);
   const ready = useStore((s) => s.ready);
   useEffect(() => {
     if (!ready) return;
@@ -39,16 +43,17 @@ function useTheme() {
       const pref = theme ?? 'system', dark = pref === 'dark' || (pref === 'system' && mq.matches), el = document.documentElement;
       el.dataset.theme = dark ? 'dark' : 'light';
       if (amoled) el.dataset.amoled = 'on'; else delete el.dataset.amoled;
-      document.querySelector('meta[name=theme-color]')?.setAttribute('content', dark ? (amoled ? '#000000' : '#0c0e0b') : '#f4f5f0');
+      if (calm) el.dataset.calm = 'on'; else delete el.dataset.calm;
+      document.querySelector('meta[name=theme-color]')?.setAttribute('content', dark ? (amoled ? '#000000' : '#0b0b0d') : '#f6f6f7');
       window.pinboardDesktop?.setTheme(pref);
       if (isAndroid) void SystemBars.setStyle({ style: dark ? SystemBarsStyle.Dark : SystemBarsStyle.Light }).catch(() => undefined);
       // Read by theme.js before the first paint next time.
-      try { localStorage.setItem('pinboard.theme', JSON.stringify({ theme: pref, amoled: !!amoled })); } catch { /* ignore */ }
+      try { localStorage.setItem('pinboard.theme', JSON.stringify({ theme: pref, amoled: !!amoled, calm })); } catch { /* ignore */ }
     };
     put();
     mq.addEventListener('change', put);
     return () => mq.removeEventListener('change', put);
-  }, [theme, amoled, ready]);
+  }, [theme, amoled, calm, ready]);
   useEffect(() => { if (ready) document.querySelector('link[rel=icon]')?.setAttribute('href', `/icons/tab-${icon}.svg`); }, [icon, ready]);
 }
 
@@ -89,8 +94,9 @@ export function App() {
     {ready && started && search && <Search />}
     {ready && started && incoming && <ShareIn x={incoming} />}
     {expired && started && page !== 'signin' && !page.startsWith('signin=') && <SignedOut />}
+    {ready && started && <><Missed /><AskKind /><NewList /></>}
     <Hosts />
-    {splash && <div className={`splash ${ready ? 'bye' : ''}`}><Mark size={92} on="dark" /><span style={{ font: '700 38px/1 var(--display)', letterSpacing: '-.03em' }}>pinboard<span style={{ color: 'var(--volt)' }}>.</span></span>{firstSync && <div className="dots"><div><i /><i /><i /></div>Syncing your board</div>}</div>}
+    {splash && <div className={`splash ${ready ? 'bye' : ''}`}><Mark size={104} on="dark" /><b>pinboard</b>{firstSync && <div className="wait"><span className="spin" />Getting your board</div>}</div>}
   </>;
 }
 
@@ -110,7 +116,7 @@ function Main({ page }: { page: string }) {
     case 'about': return <About />;
     case 'privacy': return <Privacy />;
     case 'board': case '': return <Board key={id} />;
-    default: return <div className="in"><div className="empty" style={{ flex: 1, minHeight: 420 }}><Sticker a="var(--p-lilac)" badge="search" /><h1 className="h1">That page isn't here</h1><p>The link may be old.</p><button className="btn volt" onClick={() => go('board')}>Back to Board</button></div></div>;
+    default: return <div className="in"><Empty big icon="search" title="That page isn't here"><p>The link may be old.</p><button className="btn ink" onClick={() => go('board')}>Back to Board</button></Empty></div>;
   }
 }
 
@@ -146,50 +152,45 @@ function screen(tab: string) {
 /** One line at the top when something needs saying: offline, not synced, a new version. */
 function Notice() {
   const { online, session, syncError, waiting, update, expired } = useStore();
-  const pill = (icon: 'wifi-off' | 'circle-alert' | 'sparkle', text: string, run: () => void, end: string) => <button className="offline" style={{ marginBottom: 12, maxWidth: 720, marginInline: 'auto' }} onClick={run}><Icon name={icon} size={18} /><span className="grow">{text}</span><span style={{ color: 'var(--volt)', fontWeight: 500 }}>{end}</span></button>;
-  if (update) return pill('sparkle', 'A new Pinboard is ready.', update, 'Update');
+  const pill = (icon: 'wifi-off' | 'circle-alert' | 'gift', text: string, run: () => void, end: string) => <button className="notice" onClick={run}><Icon name={icon} /><span className="grow">{text}</span><span style={{ textDecoration: 'underline', textUnderlineOffset: 3 }}>{end}</span></button>;
+  if (update) return pill('gift', 'A new Pinboard is ready.', update, 'Update');
   if (!session || expired) return null;
-  if (!online) return pill('wifi-off', 'Offline. Changes are saved here.', () => go('offline'), 'Details');
+  if (!online) return pill('wifi-off', "You're offline. Everything is saved here.", () => go('offline'), 'Details');
   if (syncError && waiting > 0) return pill('circle-alert', "Couldn't sync the last changes.", () => go('sync'), 'Look');
   return null;
 }
 
 function Side({ section }: { section: string }) {
   const s = useStore();
-  const { path } = s.route;
+  const here = s.route.path.join('/'), sub = s.route.path[1];
   const t = useToday();
   const soon = useDays().filter((d) => d.days <= 30 && d.item.kind === 'mine').length;
-  const here = path.join('/');
-  const is = (to: string) => (here === to ? 'true' as const : undefined);
+  const today = todayYmd(), habits = useHabits().filter((h) => plannedOn(h.repeat, today) && !h.log?.includes(today)).length;
   const live = liveNotes(s.notes);
-  const { kinds, unsorted } = countKinds(live);
-  const tags = [...new Map(live.flatMap((n) => n.labels).map((l) => [l, 0])).keys()].slice(0, 8);
+  const tags = [...new Set(live.flatMap((n) => n.labels))].slice(0, 6);
   const name = s.profile.display_name || s.session?.user.name;
-  const mod = isMac ? '⌘' : 'Ctrl';
+  // Schedule and Habits live in Reminders, and have their own place here.
+  const at = section === 'reminders' && (sub === 'schedule' || sub === 'habits') ? sub : section;
+  const main: [string, string, string, IconName, number][] = [['board', 'board', 'Board', 'board', live.length], ['dashboard', 'dashboard', 'Dashboard', 'today', 0], ['reminders', 'reminders', 'Reminders', 'list', t.dueToday], ['schedule', 'reminders/schedule', 'Schedule', 'calendar', 0], ['dates', 'dates', 'Dates', 'cake', soon], ['habits', 'reminders/habits', 'Habits', 'target', habits], ['money', 'money', 'Money', 'wallet', 0]];
+  const less = (to: string, l: string, lead: ReactNode, n = 0) => <Link key={to} to={to} className="less" aria-current={decodeURIComponent(here) === decodeURIComponent(to) ? 'true' : undefined}>{lead}<span className="ell">{l}</span>{n > 0 && <span className="n">{n}</span>}</Link>;
   return (
     <nav className="side" aria-label="Main">
-      <Logo size={26} on="dark" />
-      <button className="sfind" onClick={openSearch}><Icon name="search" size={18} />Search<span className="kbd">{mod} K</span></button>
-      {([['board', 'Board', 'board', live.length], ['dashboard', 'Dashboard', 'activity', 0], ['reminders', 'Reminders', 'bell', t.dueToday], ['dates', 'Dates', 'gift', soon], ['money', 'Money', 'wallet', 0]] as const).map(([k, l, i, n]) => <Link key={k} to={k} aria-current={section === k ? 'page' : undefined}><Icon name={i} size={19} />{l}{n > 0 && <span className="n">{n}</span>}</Link>)}
-      {section === 'board' && <>{!!kinds.length && <><div className="over">About</div>{kinds.map(({ kind, count }) => <Link key={kind.id} to={`board/kind/${kind.id}`} aria-current={is(`board/kind/${kind.id}`)}><Icon name={kind.icon as IconName} size={18} /><span className="ell">{kind.label}</span><span className="n">{count}</span></Link>)}{unsorted > 0 && <Link to="board/kind/other" aria-current={is('board/kind/other')}><Icon name="inbox" size={18} /><span className="ell">Not sorted</span><span className="n">{unsorted}</span></Link>}</>}<div className="over">Folders<button aria-label="New folder" title="New folder" onClick={addFolder}><Icon name="plus" size={15} /></button></div>{sorted(s.folders).map((f) => <Link key={f.id} to={`board/folder/${f.id}`} aria-current={is(`board/folder/${f.id}`)}><Icon name="folder" size={18} /><span className="ell">{f.name}</span><span className="n">{live.filter((n) => n.folder_id === f.id).length}</span></Link>)}{!s.folders.length && <span className="small" style={{ padding: '0 12px', color: '#8d9287' }}>None yet</span>}
-        {!!tags.length && <><div className="over">Tags</div>{tags.map((l) => <Link key={l} to={`board/tag/${encodeURIComponent(l)}`} aria-current={is(`board/tag/${l}`)}><Icon name="tag" size={18} />{l}</Link>)}</>}</>}
-      {section === 'reminders' && <><div className="over">Smart lists</div>{([['reminders', 'Today', 'calendar', t.dueToday], ['reminders/schedule', 'Schedule', 'clock', 0], ['reminders/flagged', 'Flagged', 'flag', t.open.filter((r) => r.flagged).length], ['reminders/all', 'All', 'list', t.open.length], ['reminders/done', 'Done', 'circle-check', 0], ['reminders/habits', 'Habits', 'flame', 0]] as const).map(([to, l, i, n]) => <Link key={to} to={to} aria-current={is(to)}><Icon name={i} size={18} />{l}{n > 0 && <span className="n">{n}</span>}</Link>)}
-        <div className="over">Lists<button aria-label="New list" title="New list" onClick={newList}><Icon name="plus" size={15} /></button></div>{sorted(s.lists).map((l) => <Link key={l.id} to={`reminders/list/${l.id}`} aria-current={is(`reminders/list/${l.id}`)}><i className="dotc" style={{ color: listColor(l.color), width: 10, height: 10, margin: '0 4px' }} /><span className="ell">{l.name}</span><span className="n">{t.open.filter((r) => r.list_id === l.id).length}</span></Link>)}</>}
-      {section === 'dates' && <><div className="over">In Dates</div>{([['dates', 'Coming up', 'calendar'], ['dates/ideas', 'Ideas', 'gift'], ['dates/messages', 'Messages', 'chat'], ['dates/setup', 'Set up', 'settings']] as const).map(([to, l, i]) => <Link key={to} to={to} aria-current={is(to)}><Icon name={i} size={18} />{l}</Link>)}</>}
-      {section === 'money' && <><div className="over">In Money</div>{([['money', 'Spending', 'wallet'], ['money/khata', 'Khata', 'handshake']] as const).map(([to, l, i]) => <Link key={to} to={to} aria-current={is(to)}><Icon name={i} size={18} />{l}</Link>)}</>}
-      {section === 'settings' && <><div className="over">Settings</div>{PAGES.map(([k, l, i]) => <Link key={k} to={`settings/${k}`} aria-current={is(`settings/${k}`) ?? (here === 'settings' && k === 'account' ? 'true' : undefined)}><Icon name={i} size={18} />{l}</Link>)}<Link to="help" aria-current={is('help')}><Icon name="help" size={18} />Help</Link><Link to="about" aria-current={is('about')}><Icon name="info" size={18} />About</Link></>}
+      <Logo size={30} />
+      <button className="btn pin" onClick={() => openCapture()}><Icon name="plus" />Add anything</button>
+      {main.map(([k, to, l, i, n]) => <Link key={k} to={to} aria-current={at === k ? 'page' : undefined}><Icon name={i} />{l}{n > 0 && <span className="n">{n}</span>}</Link>)}
+      {section === 'board' ? <>
+        <div className="over">Folders<button aria-label="New folder" title="New folder" onClick={addFolder}><Icon name="plus" size={16} /></button></div>
+        {sorted(s.folders).map((f) => less(`board/folder/${f.id}`, f.name, <Icon name="folder" size={17} />, live.filter((n) => n.folder_id === f.id).length))}
+        {!!tags.length && <><div className="over">Tags</div>{tags.map((l) => less(`board/tag/${encodeURIComponent(l)}`, l, <Icon name="tag" size={17} />))}</>}
+        <div className="over">Put away</div>{less('board/archive', 'Archive', <Icon name="archive" size={17} />)}{less('board/trash', 'Recently deleted', <Icon name="trash" size={17} />)}</>
+        : <><div className="over">Lists<button aria-label="New list" title="New list" onClick={newList}><Icon name="plus" size={16} /></button></div>{sorted(s.lists).map((l) => less(`reminders/list/${l.id}`, l.name, <i className="dotc" style={{ color: listColor(l.color) }} />, t.open.filter((r) => r.list_id === l.id).length))}</>}
       <span style={{ flex: 1, minHeight: 14 }} />
-      {section !== 'settings' && <><Link to="board/archive" aria-current={is('board/archive')}><Icon name="archive" size={18} />Archive</Link><Link to="board/trash" aria-current={is('board/trash')}><Icon name="trash" size={18} />Recently Deleted</Link><Link to="settings"><Icon name="settings" size={18} />Settings</Link></>}
-      <Link to={s.session ? 'settings/account' : 'signin'} className="me"><span className="avatar" style={{ width: 36, height: 36 }}>{s.session ? initials(name || s.session.user.email) : <Icon name="user" size={18} />}</span><span className="tx"><span className="ell" style={{ display: 'block', color: '#fff', fontSize: 14, fontWeight: 500 }}>{s.session ? name || s.session.user.email : 'On this device'}</span><span>{s.session ? (s.expired ? 'Signed out' : s.syncError ? 'Waiting to sync' : s.syncing ? 'Syncing…' : 'Synced') : 'Sign in to back up'}</span></span></Link>
+      <Link to={s.session ? 'settings' : 'signin'} className="me"><Me size={36} /><span className="tx"><b className="ell">{s.session ? name || s.session.user.email : name || 'On this device'}</b><span>{s.session ? (s.expired ? 'Signed out' : s.syncError ? 'Waiting to back up' : s.syncing ? 'Backing up…' : 'Backed up') : 'Sign in to back up'}</span></span></Link>
     </nav>
   );
 }
 function Top() {
-  const { profile, session } = useStore();
-  const t = useToday();
-  const dark = document.documentElement.dataset.theme === 'dark';
-  const name = profile.display_name || session?.user.name || session?.user.email;
-  return <header className="top"><AddBar big /><span className="grow" /><span className="chip line" style={{ boxShadow: 'none' }}><Icon name="calendar" size={17} />{new Date().toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short' })}</span><IB icon={dark ? 'sun' : 'moon'} label={dark ? 'Light theme' : 'Dark theme'} onClick={() => import('../lib/store').then((m) => m.saveSettings({ theme: dark ? 'light' : 'dark' }))} /><IB icon="bell" label={t.dueToday ? `${plural(t.dueToday, 'reminder')} today` : 'Reminders'} dot={t.overdue.length > 0} onClick={() => go('reminders')} /><button className="avatar" aria-label="Menu" onClick={(e) => openMenu(e, mainMenu())}>{name ? initials(name) : <Icon name="user" size={18} />}</button></header>;
+  return <header className="top"><button className="find" onClick={openSearch}><Icon name="search" /><span className="grow ell">Search or jump anywhere</span><span className="kbd">{isMac ? '⌘' : 'Ctrl'} K</span></button><span className="grow" /><Bell /><IB icon="help" label="Help" onClick={() => go('help')} /><Link to="settings" aria-label="Settings" title="Settings"><Me /></Link></header>;
 }
 
 // ── Whole-page states ──
@@ -198,21 +199,21 @@ const State = ({ children, x = true }: { children: ReactNode; x?: boolean }) => 
 function Offline() {
   const { online, waiting } = useStore();
   useEffect(() => { if (online) back(); }, [online]);
-  return <State><Sticker b="var(--p-blue)" badge="wifi-off" /><h1 className="h1">You're offline</h1><p className="muted">Keep going. Everything you add is saved on this {deviceWord} and goes to your account when you're back.</p>{waiting > 0 && <div className="card row" style={{ width: '100%', textAlign: 'left' }}><span className="tile"><Icon name="cloud" size={18} /></span><span className="grow">{plural(waiting, 'change')} waiting</span></div>}<div className="foot"><button className="btn volt" onClick={() => back()}>Back to my board</button></div></State>;
+  return <State><Picture icon="wifi-off" /><h1 className="h-m">You're offline</h1><p className="muted">Keep going. Everything you add is saved on this {deviceWord} and goes to your account when you're back.</p>{waiting > 0 && <div className="card row" style={{ width: '100%', textAlign: 'left' }}><Icon name="cloud" /><span className="grow">{plural(waiting, 'change')} waiting</span></div>}<div className="foot"><button className="btn ink" onClick={() => back()}>Back to my board</button></div></State>;
 }
 function NotSynced() {
   const { waiting, syncError, syncing } = useStore();
   useEffect(() => { if (!waiting && !syncError) { toast('Everything is synced.', undefined, 'check'); back(); } }, [waiting, syncError]);
   const names = waitingNames();
-  return <State><Sticker b="var(--p-peach)" badge="cloud" tone="bad" /><h1 className="h1">Couldn't sync</h1><p className="muted">{syncError} Your changes are safe on this {deviceWord}.</p>{!!names.length && <div className="card rows" style={{ width: '100%', textAlign: 'left', paddingBlock: 4 }}>{names.slice(0, 4).map((n, i) => <Row key={i} icon="doc" title={n} />)}{names.length > 4 && <p className="small muted" style={{ padding: 10 }}>and {names.length - 4} more</p>}</div>}<div className="foot"><button className="btn volt" disabled={syncing} onClick={() => void sync()}>{syncing ? 'Trying…' : 'Try again'}</button><button className="btn quiet" onClick={() => back()}>Keep working</button></div></State>;
+  return <State><Picture icon="cloud" /><h1 className="h-m">Couldn't sync</h1><p className="muted">{syncError} Your changes are safe on this {deviceWord}.</p>{!!names.length && <div className="group" style={{ width: '100%', textAlign: 'left' }}>{names.slice(0, 4).map((n, i) => <Row key={i} icon="doc" title={n} />)}{names.length > 4 && <p className="small muted" style={{ padding: 10 }}>and {names.length - 4} more</p>}</div>}<div className="foot"><button className="btn ink" disabled={syncing} onClick={() => void sync()}>{syncing ? 'Trying…' : 'Try again'}</button><button className="btn" onClick={() => back()}>Keep working</button></div></State>;
 }
 function SignedOut() {
   const w = useStore((s) => s.waiting);
-  return <State x={false}><Sticker b="var(--p-lilac)" badge="lock" /><h1 className="h1">You've been signed out</h1><p className="muted">This happens after a long break, or when you sign out everywhere. Everything on this {deviceWord} is still here{w ? `, with ${plural(w, 'change')} waiting to sync` : ''}.</p><div className="foot"><button className="btn volt" onClick={() => go('signin')}>Sign in again</button><button className="btn quiet" onClick={async () => { if (await confirm({ title: 'Continue without an account?', text: 'This device keeps its copy, but it stops backing up.', ok: 'Continue' })) { await continueWithoutAccount(); go('board'); } }}>Use without an account</button></div></State>;
+  return <State x={false}><Picture icon="lock" /><h1 className="h-m">You've been signed out</h1><p className="muted">This happens after a long break, or when you sign out everywhere. Everything on this {deviceWord} is still here{w ? `, with ${plural(w, 'change')} waiting to sync` : ''}.</p><div className="foot"><button className="btn ink" onClick={() => go('signin')}>Sign in again</button><button className="btn" onClick={async () => { if (await confirm({ title: 'Continue without an account?', text: 'This device keeps its copy, but it stops backing up.', ok: 'Continue' })) { await continueWithoutAccount(); go('board'); } }}>Use without an account</button></div></State>;
 }
 function SetUp() {
   const steps: [string, string][] = [['Create a free database', 'A MongoDB Atlas free cluster is enough. Copy its connection string.'], ['Add it to your site', 'Set MONGODB_URI and SESSION_SECRET in your Vercel environment variables.'], ['Choose how people sign in', 'An email sender (SMTP) or a Google client ID.']];
-  return <State><Sticker a="var(--p-green)" badge="settings" tone="volt" /><h1 className="h1">Almost there</h1><p className="muted">This Pinboard works on its own already. Accounts and sync need three things from the person who runs it.</p><div className="card rows" style={{ width: '100%', textAlign: 'left' }}>{steps.map(([a, b], i) => <div key={a} className="item"><span className="tile brand"><b>{i + 1}</b></span><span className="tx"><b>{a}</b><span>{b}</span></span></div>)}</div><div className="foot"><button className="btn volt" onClick={() => window.open('https://github.com/fahadali63/pinboard/blob/main/INSTRUCTIONS.md', '_blank', 'noopener')}>Open the setup guide</button><button className="btn quiet" onClick={() => back('welcome')}>Use on this device</button></div></State>;
+  return <State><Picture icon="settings" /><h1 className="h-m">Almost there</h1><p className="muted">This Pinboard works on its own already. Accounts and sync need three things from the person who runs it.</p><div className="group" style={{ width: '100%', textAlign: 'left' }}>{steps.map(([a, b], i) => <div key={a} className="item"><span className="tile sm"><b>{i + 1}</b></span><span className="tx"><b>{a}</b><span>{b}</span></span></div>)}</div><div className="foot"><button className="btn ink" onClick={() => window.open('https://github.com/fahadali63/pinboard/blob/main/INSTRUCTIONS.md', '_blank', 'noopener')}>Open the setup guide</button><button className="btn" onClick={() => back('welcome')}>Use on this device</button></div></State>;
 }
 
 export class Guard extends Component<{ children: ReactNode }, { e: Error | null }> {
@@ -223,7 +224,7 @@ export class Guard extends Component<{ children: ReactNode }, { e: Error | null 
     const { e } = this.state;
     if (!e) return this.props.children;
     const text = `Pinboard ${VERSION}\n${location.hash.replace(/=[^&]+/g, '=…')}\n${e.stack ?? e.message}`;
-    return <State x={false}><Sticker b="var(--p-yellow)" badge="triangle-alert" tone="warn" /><h1 className="h1">Something broke</h1><p className="muted">Your notes are safe. Reloading usually fixes it.</p><code className="chip sm mono ell" style={{ maxWidth: '100%', display: 'block', lineHeight: '34px' }}>{e.message.slice(0, 80)}</code><div className="foot"><button className="btn volt" onClick={() => { location.hash = '#/board'; location.reload(); }}>Reload</button><button className="btn quiet" onClick={() => void navigator.clipboard.writeText(text)}>Copy error details</button></div></State>;
+    return <State x={false}><Picture icon="triangle-alert" /><h1 className="h-m">Something broke</h1><p className="muted">Your notes are safe. Reloading usually fixes it.</p><code className="chip sm quiet mono ell" style={{ maxWidth: '100%', display: 'block', lineHeight: '34px' }}>{e.message.slice(0, 80)}</code><div className="foot"><button className="btn ink" onClick={() => { location.hash = '#/board'; location.reload(); }}>Reload</button><button className="btn" onClick={() => void navigator.clipboard.writeText(text)}>Copy error details</button></div></State>;
   }
 }
 

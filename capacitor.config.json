@@ -2,11 +2,11 @@
   "appId": "app.netlify.pinboardai",
   "appName": "Pinboard",
   "webDir": "dist-native",
-  "backgroundColor": "#0c0e0b",
+  "backgroundColor": "#111113",
   "android": { "allowMixedContent": false },
   "plugins": {
-    "SplashScreen": { "launchAutoHide": false, "backgroundColor": "#0c0e0b", "showSpinner": false },
-    "LocalNotifications": { "smallIcon": "ic_stat_pin", "iconColor": "#8FB327" },
+    "SplashScreen": { "launchAutoHide": false, "backgroundColor": "#111113", "showSpinner": false },
+    "LocalNotifications": { "smallIcon": "ic_stat_pin", "iconColor": "#FF4A1C" },
     "SystemBars": { "insetsHandling": "css" }
   }
 }

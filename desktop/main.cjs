@@ -61,7 +61,7 @@ function open(visible = true) {
   const s = readState();
   win = new BrowserWindow({
     width: s.width || 1280, height: s.height || 860, x: s.x, y: s.y, minWidth: 380, minHeight: 560, show: false, title: 'Pinboard',
-    backgroundColor: nativeTheme.shouldUseDarkColors ? '#0c0e0b' : '#f4f5f0', autoHideMenuBar: true,
+    backgroundColor: nativeTheme.shouldUseDarkColors ? '#0b0b0d' : '#f6f6f7', autoHideMenuBar: true,
     icon: process.platform === 'linux' ? path.join(__dirname, '..', 'dist-native', 'icons', 'app-icon-512.png') : undefined,
     webPreferences: { preload: path.join(__dirname, 'preload.cjs'), contextIsolation: true, sandbox: true, nodeIntegration: false, spellcheck: true, backgroundThrottling: false },
   });

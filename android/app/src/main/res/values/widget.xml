@@ -6,10 +6,10 @@
     <string name="widget_today">Today</string>
     <string name="widget_tomorrow">Tomorrow</string>
     <string name="widget_about">Your next three reminders, and a button to add anything.</string>
-    <color name="widget_text">#FAFAF7</color>
-    <color name="widget_soft">#B5B9AE</color>
-    <color name="widget_volt">#CBEE5B</color>
-    <color name="widget_late">#FF8D7E</color>
+    <color name="widget_text">#111113</color>
+    <color name="widget_soft">#5F5F67</color>
+    <color name="widget_card">#FFFFFF</color>
+    <color name="widget_late">#C2241A</color>
     <style name="WidgetRow">
         <item name="android:layout_width">match_parent</item>
         <item name="android:layout_height">wrap_content</item>
@@ -32,7 +32,7 @@
         <item name="android:maxLines">1</item>
         <item name="android:paddingStart">10dp</item>
         <item name="android:paddingEnd">6dp</item>
-        <item name="android:textColor">@color/widget_volt</item>
+        <item name="android:textColor">@color/widget_soft</item>
         <item name="android:textSize">13sp</item>
     </style>
 </resources>

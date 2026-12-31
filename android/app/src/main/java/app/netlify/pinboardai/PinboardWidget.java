@@ -66,7 +66,7 @@ public class PinboardWidget extends AppWidgetProvider {
             boolean day = o.optBoolean("day"), late = day ? at < now && !DateUtils.isToday(at) : at < now;
             v.setTextViewText(ROWS[n][1], o.optString("title"));
             v.setTextViewText(ROWS[n][2], when(c, at, day));
-            v.setTextColor(ROWS[n][2], c.getColor(late ? R.color.widget_late : R.color.widget_volt));
+            v.setTextColor(ROWS[n][2], c.getColor(late ? R.color.widget_late : R.color.widget_soft));
             v.setOnClickPendingIntent(ROWS[n][0], open(c, n + 1, "reminders?open=" + o.optString("id")));
         }
         v.setViewVisibility(R.id.empty, items.length() == 0 ? View.VISIBLE : View.GONE);

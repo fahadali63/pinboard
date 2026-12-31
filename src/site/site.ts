@@ -1,7 +1,4 @@
-import '@fontsource-variable/bricolage-grotesque';
-import '@fontsource-variable/geist';
-import '@fontsource-variable/geist-mono';
-import '@fontsource/instrument-serif/latin-400-italic.css';
+import '@fontsource-variable/host-grotesk';
 import '../tokens.css';
 import './site.css';
 
@@ -21,6 +18,9 @@ burger.onclick = () => { menu.showModal(); burger.setAttribute('aria-expanded', 
 menu.addEventListener('close', () => burger.setAttribute('aria-expanded', 'false'));
 menu.addEventListener('click', (e) => { if ((e.target as Element).closest('a, [data-close]')) menu.close(); });
 addEventListener('scroll', () => document.querySelector('.nav')!.classList.toggle('stuck', scrollY > 12), { passive: true });
+
+// The sound moves while it is on screen.
+new IntersectionObserver((l) => l.forEach((e) => e.target.classList.toggle('on', e.isIntersecting))).observe(document.querySelector('.talk')!);
 
 // Point at the download for this device.
 const ua = navigator.userAgent;

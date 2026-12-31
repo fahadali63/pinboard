@@ -3,7 +3,7 @@
 import type { Reminder } from '../../shared/types.ts';
 import { parseCapture, type ParseCtx } from '../../shared/parse.ts';
 import { nextDue } from '../../shared/recur.ts';
-import { dayDiff, isOverdue, isToday, startOfDay } from './format.ts';
+import { dayDiff, isOverdue, isToday, startOfDay, toTimeInput } from './format.ts';
 
 const addDays = (d: Date, n: number) => new Date(d.getFullYear(), d.getMonth(), d.getDate() + n);
 /** Monday of the week `d` is in. */
@@ -47,6 +47,13 @@ export function onDay(reminders: Reminder[], day: Date, tz: string) {
     if (d && d >= from && d < to) out.push({ r, at: d });
   }
   return out.sort((a, b) => a.at.getTime() - b.at.getTime());
+}
+
+/** The same time tomorrow, or the usual time when it had none. */
+export function tomorrow(r: Pick<Reminder, 'due_at' | 'all_day'>, usual = '09:00', now = new Date()) {
+  const [h, m] = (r.due_at && !r.all_day ? toTimeInput(new Date(r.due_at)) : usual).split(':').map(Number), d = addDays(now, 1);
+  d.setHours(h, m);
+  return { due_at: d.toISOString(), all_day: r.all_day };
 }
 
 /** Capture takes plain words such as "buy milk" for a note. Where a to-do is being added, it should be one. */

@@ -1,5 +1,6 @@
 // Reads plain English on the device: "remind me to pay rent on the 1st every month at 10am".
 // Used without an account, offline, and when Gemini is not set up or busy.
+import { fromRomanUrdu } from './urdu.ts';
 import type { Action } from './actions.ts';
 import type { Repeat } from './types.ts';
 import { dayNum, daysInMonth, fromDayNum, localParts, pad, ymdOf } from './time.ts';
@@ -157,8 +158,9 @@ const items = (s: string) => s.split(/\s*,\s*(?:and\s+)?|\s+and\s+|\s*\n\s*/i).m
 const same = (a: string, b: string) => a.toLowerCase().replace(/\s*list$/, '').trim() === b.toLowerCase().replace(/\s*list$/, '').trim();
 
 export function parseCapture(raw: string, ctx: ParseCtx): Action[] {
-  const text = raw.trim().replace(/[\u2018\u2019]/g, "'").replace(/\s+$/g, '');
-  if (!text) return [];
+  const said = raw.trim().replace(/[\u2018\u2019]/g, "'").replace(/\s+$/g, '');
+  if (!said) return [];
+  const text = said.length < 160 && !said.includes('\n') ? fromRomanUrdu(said) : said;
   const now = ctx.now ?? new Date();
   let m: RegExpExecArray | null;
 
@@ -219,7 +221,7 @@ export function parseCapture(raw: string, ctx: ParseCtx): Action[] {
       return [{ type: 'create_reminder', title: title.slice(0, 200), ...due(w, ctx), ...(w.repeat ? { repeat_freq: w.repeat.freq, repeat_interval: w.repeat.interval ?? null, repeat_days: w.repeat.days ?? null } : {}), priority, flagged, list_name }];
     }
   }
-  return [note(text)];
+  return [note(said)];
 }
 
 function due(w: When, ctx: ParseCtx): Partial<Action> {

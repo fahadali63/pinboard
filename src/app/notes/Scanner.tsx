@@ -92,10 +92,10 @@ export function Scanner({ onDone, onClose }: { onDone: (r: ScanResult) => void; 
   if (mode === 'save') return (
     <Modal className="full" label="Saving scan" onClose={() => undefined}>
       <div className="in" style={{ alignItems: 'center', justifyContent: 'center', gap: 18, padding: 24, textAlign: 'center' }}>
-        <div className="row" style={{ justifyContent: 'center' }}>{pages.slice(0, 3).map((p, i) => <img key={p.key} src={p.thumb} alt="" style={{ height: 150, borderRadius: 16, rotate: `${(i - 1) * 5}deg`, boxShadow: 'var(--e2)', marginLeft: i ? -40 : 0 }} />)}</div>
-        <h2 className="h1">Reading your pages</h2>
+        <div className="row" style={{ justifyContent: 'center' }}>{pages.slice(0, 3).map((p, i) => <img key={p.key} src={p.thumb} alt="" style={{ height: 150, borderRadius: 16, rotate: `${(i - 1) * 5}deg`, boxShadow: 'var(--float)', marginLeft: i ? -40 : 0 }} />)}</div>
+        <h2 className="h-m">Reading your pages</h2>
         <p className="muted" role="status">{step.text}</p>
-        <div style={{ width: 260, height: 8, borderRadius: 9, background: 'var(--surface-3)' }}><div style={{ width: `${Math.max(6, (step.n / step.of) * 100)}%`, height: 8, borderRadius: 9, background: 'var(--volt)', transition: 'width .3s' }} /></div>
+        <div style={{ width: 260, height: 8, borderRadius: 9, background: 'var(--sunken)' }}><div style={{ width: `${Math.max(6, (step.n / step.of) * 100)}%`, height: 8, borderRadius: 9, background: 'var(--pin)', transition: 'width .3s' }} /></div>
         <p className="small muted">{ai ? 'Once it has been read, you can search for any word on it.' : 'Sign in to also search for words on your scans.'}</p>
       </div>
     </Modal>
@@ -106,13 +106,13 @@ export function Scanner({ onDone, onClose }: { onDone: (r: ScanResult) => void; 
       <div className="in" onDragOver={(e) => e.preventDefault()} onDrop={(e) => { e.preventDefault(); void addFiles(e.dataTransfer.files); }}>
         <div className="bar">
           <IB icon="x" label="Close scanner" onClick={close} />
-          <span className="h3 mid">{page ? `Page ${cur + 1} of ${pages.length}` : 'Scan'}</span>
+          <span className="h-s mid">{page ? `Page ${cur + 1} of ${pages.length}` : 'Scan'}</span>
           <div className="row gap8">{pages.length > 0 && <button className="btn ink sm" onClick={() => (wide ? files.current?.click() : setMode('camera'))}><Icon name="plus" size={17} />Add page</button>}</div>
         </div>
         <div style={{ display: 'flex', flex: 1, minHeight: 0, flexDirection: wide ? 'row' : 'column', gap: 16, padding: wide ? '0 16px 16px' : 0 }}>
-          <div className="stagebox" style={{ background: 'var(--surface-3)', borderRadius: wide ? 32 : 0 }}>
+          <div className="stagebox" style={{ background: 'var(--sunken)', borderRadius: wide ? 32 : 0 }}>
             {page ? <CornerEditor page={page} onChange={(corners) => patch({ corners })} /> : (
-              <div className="empty"><span className="tile brand round" style={{ width: 56, height: 56 }}><Icon name="scan" size={26} /></span><h2 className="h2">Scan a page</h2><p>Use this device's camera, or drop photos of your pages here.</p><div className="row gap8 wrap" style={{ justifyContent: 'center' }}><button className="btn volt" onClick={() => setMode('camera')}><Icon name="scan" />Use camera</button><button className="btn ink" onClick={() => files.current?.click()}>Choose photos</button></div></div>
+              <div className="empty"><span className="tile"><Icon name="scan" size={22} /></span><h2 className="h-m">Scan a page</h2><p>Use this device's camera, or drop photos of your pages here.</p><div className="row gap8 wrap" style={{ justifyContent: 'center' }}><button className="btn ink" onClick={() => setMode('camera')}><Icon name="scan" />Use camera</button><button className="btn ink" onClick={() => files.current?.click()}>Choose photos</button></div></div>
             )}
           </div>
           {page && <div className="col gap12" style={{ width: wide ? 340 : undefined, padding: wide ? 0 : '4px 16px calc(env(safe-area-inset-bottom) + 18px)', justifyContent: wide ? 'space-between' : undefined }}>
@@ -122,13 +122,13 @@ export function Scanner({ onDone, onClose }: { onDone: (r: ScanResult) => void; 
               <div className="chips" role="group" aria-label="Look">{(Object.keys(FILTERS) as Filter[]).map((f) => <button key={f} className="chip sm" aria-pressed={page.filter === f} onClick={() => patch({ filter: f })}>{FILTERS[f]}</button>)}</div>
               <div className="chips">
                 <button className="chip sm" onClick={rotate}><Icon name="rotate" size={16} />Rotate</button>
-                <button className="chip sm" onClick={() => detect(page, true)}><Icon name="sparkle" size={16} />Find page</button>
+                <button className="chip sm" onClick={() => detect(page, true)}><Icon name="crop" size={16} />Find page</button>
                 <button className="chip sm" onClick={() => patch({ corners: defaultCorners(page.src.width, page.src.height) })}>Reset corners</button>
                 <button className="chip sm dangertext" onClick={() => { setPages((ps) => ps.filter((_, i) => i !== cur)); setCur(Math.max(0, cur - 1)); if (pages.length === 1 && !wide) setMode('camera'); }}>Delete</button>
               </div>
               {pages.length > 1 && <div className="chips">{pages.map((p, i) => <button key={p.key} aria-label={`Page ${i + 1}`} aria-current={i === cur} onClick={() => setCur(i)} style={{ flex: 'none', borderRadius: 12, overflow: 'hidden', boxShadow: i === cur ? '0 0 0 2.5px var(--text)' : 'none', margin: 3 }}><img src={p.thumb} alt="" style={{ width: 52, height: 64, objectFit: 'cover' }} /></button>)}</div>}
             </div>
-            <button className="btn volt block" onClick={save}>{pages.length > 1 ? `Save ${pages.length} pages as PDF` : 'Save as PDF'}</button>
+            <button className="btn ink block" onClick={save}>{pages.length > 1 ? `Save ${pages.length} pages as PDF` : 'Save as PDF'}</button>
           </div>}
         </div>
       </div>
@@ -164,17 +164,17 @@ function Camera({ auto, canAuto, setAuto, count, thumb, onShot, onPick, onClose 
     <div className="in">
       <div className="bar">
         <IB icon="x" label="Close scanner" tone="soft" onClick={onClose} />
-        {canAuto && <button className="chip sm mid" style={{ background: 'var(--ink-800)', color: '#fff' }} aria-pressed={auto} onClick={() => setAuto(!auto)}><span className="dotc" style={{ color: auto ? 'var(--volt)' : 'var(--ink-500)' }} />Auto-detect</button>}
+        {canAuto && <button className="chip sm mid" style={{ background: '#2c2c31', color: '#fff' }} aria-pressed={auto} onClick={() => setAuto(!auto)}><span className="dotc" style={{ color: auto ? 'var(--pin)' : 'var(--control)' }} />Auto-detect</button>}
         {torch !== null ? <IB icon="zap" label="Light" tone="soft" on={torch} onClick={() => { void track.current?.applyConstraints({ advanced: [{ torch: !torch } as MediaTrackConstraintSet] }); setTorch(!torch); }} /> : <span style={{ width: 44 }} />}
       </div>
       <div className="stagebox">
-        {err ? <div className="empty" style={{ color: '#fff' }}><Icon name="scan" size={34} /><h2 className="h2">No camera to use</h2><p style={{ color: '#b5b9ae' }}>Allow the camera for Pinboard, or choose photos you already took.</p><button className="btn volt" onClick={onPick}>Choose photos</button></div>
-          : <><video ref={video} autoPlay playsInline muted aria-label="Camera" /><p className="chip sm" style={{ position: 'absolute', bottom: 18, background: 'var(--ink-900)', color: '#fff' }}>Fit the page inside the picture</p></>}
+        {err ? <div className="empty" style={{ color: '#fff' }}><Icon name="scan" size={34} /><h2 className="h-m">No camera to use</h2><p style={{ color: '#b6b6bd' }}>Allow the camera for Pinboard, or choose photos you already took.</p><button className="btn ink" onClick={onPick}>Choose photos</button></div>
+          : <><video ref={video} autoPlay playsInline muted aria-label="Camera" /><p className="chip sm" style={{ position: 'absolute', bottom: 18, background: '#111113', color: '#fff' }}>Fit the page inside the picture</p></>}
       </div>
       <div className="camfoot">
         <IB icon="clip" label="Choose photos" tone="soft" onClick={onPick} />
         <button className="shutter" aria-label="Take photo" onClick={shoot} disabled={err} />
-        {thumb ? <button onClick={onClose} aria-label={`Review ${plural(count, 'page')}`} style={{ position: 'relative' }}><img src={thumb} alt="" style={{ width: 48, height: 58, objectFit: 'cover', borderRadius: 12 }} /><span style={{ position: 'absolute', top: -8, right: -8, width: 24, height: 24, borderRadius: 99, background: 'var(--volt)', color: '#0c0e0b', font: '600 12px/24px var(--body)' }}>{count}</span></button> : <span />}
+        {thumb ? <button onClick={onClose} aria-label={`Review ${plural(count, 'page')}`} style={{ position: 'relative' }}><img src={thumb} alt="" style={{ width: 48, height: 58, objectFit: 'cover', borderRadius: 12 }} /><span style={{ position: 'absolute', top: -8, right: -8, width: 24, height: 24, borderRadius: 99, background: 'var(--pin)', color: '#111113', font: '600 12px/24px var(--sans)' }}>{count}</span></button> : <span />}
       </div>
     </div>
   );

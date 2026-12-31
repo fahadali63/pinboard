@@ -17,13 +17,13 @@ export async function sendSignIn(to: string, code: string, link: string) {
     to,
     subject: `${code} is your Pinboard code`,
     text: `Your sign-in code is ${code}\n\nOr open this link on the device you want to sign in on:\n${link}\n\nBoth work once and stop working in 15 minutes. If you didn't ask for this, ignore this email.`,
-    html: `<!doctype html><body style="margin:0;background:#f4f5f0;padding:32px 16px;font-family:-apple-system,Segoe UI,Roboto,sans-serif;color:#141612">
+    html: `<!doctype html><body style="margin:0;background:#f6f6f7;padding:32px 16px;font-family:-apple-system,Segoe UI,Roboto,sans-serif;color:#111113">
 <table role="presentation" align="center" width="100%" style="max-width:440px;background:#fff;border-radius:24px;padding:32px"><tr><td>
-<p style="margin:0 0 20px;font-size:20px;font-weight:700;letter-spacing:-.4px">pinboard<span style="color:#8fb327">.</span></p>
-<p style="margin:0 0 8px;font-size:15px;color:#686d63">Your sign-in code</p>
+<p style="margin:0 0 20px;font-size:20px;font-weight:700;letter-spacing:-.4px">pinboard<span style="color:#ff4a1c">.</span></p>
+<p style="margin:0 0 8px;font-size:15px;color:#5f5f67">Your sign-in code</p>
 <p style="margin:0 0 24px;font-size:36px;font-weight:700;letter-spacing:6px">${code}</p>
-<a href="${link}" style="display:block;background:#cbee5b;color:#0c0e0b;text-decoration:none;text-align:center;font-weight:600;font-size:15px;padding:14px;border-radius:999px">Sign in to Pinboard</a>
-<p style="margin:24px 0 0;font-size:13px;line-height:1.5;color:#686d63">Both work once and stop working in 15 minutes. If you didn't ask for this, ignore this email.</p>
+<a href="${link}" style="display:block;background:#ff4a1c;color:#111113;text-decoration:none;text-align:center;font-weight:600;font-size:15px;padding:14px;border-radius:999px">Sign in to Pinboard</a>
+<p style="margin:24px 0 0;font-size:13px;line-height:1.5;color:#5f5f67">Both work once and stop working in 15 minutes. If you didn't ask for this, ignore this email.</p>
 </td></tr></table></body>`,
   });
 }

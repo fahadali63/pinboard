@@ -2,7 +2,7 @@
 import { createContext, useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode, type MouseEvent } from 'react';
 import { createPortal } from 'react-dom';
 import { create } from 'zustand';
-import { Icon, type IconName } from './art';
+import { Icon, Picture, type IconName } from './art';
 import { dismissToast, go, useStore } from '../lib/store';
 
 const wideQ = matchMedia('(min-width: 900px)');
@@ -17,7 +17,7 @@ export const Pane = ({ children }: { children: ReactNode }) => <div className="p
 export function useTick(ms = 30e3) { const [n, set] = useState(0); useEffect(() => { const t = setInterval(() => set((x) => x + 1), ms); return () => clearInterval(t); }, [ms]); return n; }
 
 export function IB({ icon, label, tone = '', size, on, dot, onClick, disabled, iconSize }: { icon: IconName; label: string; tone?: string; size?: 'sm'; on?: boolean; dot?: boolean; onClick?: (e: MouseEvent<HTMLButtonElement>) => void; disabled?: boolean; iconSize?: number }) {
-  return <button type="button" className={`ib ${tone} ${size ?? ''}`} aria-label={label} title={label} aria-pressed={on} onClick={onClick} disabled={disabled}><Icon name={icon} size={iconSize ?? (size ? 18 : 20)} />{dot && <span className="dot" />}</button>;
+  return <button type="button" className={`ib ${tone} ${size ?? ''}`} aria-label={label} title={label} aria-pressed={on} onClick={onClick} disabled={disabled}><Icon name={icon} size={iconSize ?? (size ? 20 : 22)} />{dot && <span className="dot" />}</button>;
 }
 export function Link({ to, children, className, ...rest }: { to: string; children: ReactNode; className?: string; 'aria-current'?: 'page' | 'true'; 'aria-label'?: string; title?: string; onClick?: () => void }) {
   return <a href={`#/${to}`} className={className} {...rest} onClick={(e) => { rest.onClick?.(); if (e.metaKey || e.ctrlKey || e.shiftKey) return; e.preventDefault(); go(to); }}>{children}</a>;
@@ -26,18 +26,39 @@ export const Switch = ({ on, set, label, disabled }: { on: boolean; set: (v: boo
 export function Seg<T extends string>({ value, set, options, label }: { value: T; set: (v: T) => void; options: { v: T; l: string }[]; label: string }) {
   return <div className="seg" role="group" aria-label={label}>{options.map((o) => <button type="button" key={o.v} aria-pressed={o.v === value} onClick={() => set(o.v)}>{o.l}</button>)}</div>;
 }
-export const Check = ({ on, late, toggle, label }: { on: boolean; late?: boolean; toggle: () => void; label: string }) => <button type="button" role="checkbox" className={`check ${late ? 'late' : ''}`} aria-checked={on} aria-label={label} onClick={(e) => { e.stopPropagation(); toggle(); }}><Icon name="check" size={14} w={2.75} /></button>;
-export const Over = ({ children, icon, tone = '' }: { children: ReactNode; icon?: IconName; tone?: string }) => <div className={`over row gap8 ${tone}`} style={{ padding: '4px 4px 0' }}>{icon && <Icon name={icon} size={14} />}{children}</div>;
-export function Row({ icon, title, sub, value, onClick, end, bad, to }: { icon?: IconName; title: ReactNode; sub?: ReactNode; value?: ReactNode; onClick?: () => void; end?: ReactNode; bad?: boolean; to?: string }) {
-  const inner = <>{icon && <span className={`tile ${bad ? 'bad' : ''}`}><Icon name={icon} size={19} /></span>}<span className="tx"><b className={bad ? 'dangertext' : ''}>{title}</b>{sub && <span>{sub}</span>}</span>{value !== undefined && <span className="val">{value}</span>}{end ?? ((onClick || to) && <Icon name="chevron-right" size={18} />)}</>;
+export const Check = ({ on, late, toggle, label }: { on: boolean; late?: boolean; toggle: () => void; label: string }) => <button type="button" role="checkbox" className={`check ${late ? 'late' : ''}`} aria-checked={on} aria-label={label} onClick={(e) => { e.stopPropagation(); toggle(); }}><Icon name="check" size={15} w={3} /></button>;
+/** A heading over a group of rows, with one thing to do on the right. */
+export const Head = ({ title, end }: { title: ReactNode; end?: ReactNode }) => <div className="sect"><h2 className="h-t">{title}</h2>{end}</div>;
+/** Urdu script needs taller lines than the rest. */
+export const urdu = (t: ReactNode) => (typeof t === 'string' && /[\u0600-\u06ff]/.test(t) ? 'ur' : undefined);
+/** `paper` puts the icon on a coloured round tile. */
+export function Row({ icon, paper, title, sub, value, onClick, end, bad, to, lead }: { icon?: IconName; paper?: string; title: ReactNode; sub?: ReactNode; value?: ReactNode; onClick?: () => void; end?: ReactNode; bad?: boolean; to?: string; lead?: ReactNode }) {
+  const inner = <>{lead}{icon && (paper ? <span className={`tile paper-${paper}`}><Icon name={icon} size={21} /></span> : <span className={bad ? 'dangertext' : ''}><Icon name={icon} size={22} /></span>)}<span className="tx"><b lang={urdu(title)} className={bad ? 'dangertext' : ''}>{title}</b>{sub && <span lang={urdu(sub)}>{sub}</span>}</span>{value !== undefined && <span className="val">{value}</span>}{end ?? ((onClick || to) && <Icon name="chevron-right" size={18} />)}</>;
   if (to) return <Link to={to} className="item">{inner}</Link>;
   return onClick ? <button type="button" className="item" onClick={onClick}>{inner}</button> : <div className="item">{inner}</div>;
 }
 export const Banner = ({ tone, icon = 'info', children }: { tone: 'info' | 'warn' | 'bad' | 'good'; icon?: IconName; children: ReactNode }) => <div className={`banner ${tone}`} role={tone === 'bad' ? 'alert' : undefined}><Icon name={icon} size={20} /><div className="grow">{children}</div></div>;
-export function Ring({ value, size, stroke = 11, track = 'var(--surface-3)', children }: { value: number; size: number; stroke?: number; track?: string; children?: ReactNode }) {
-  const r = (size - stroke) / 2, c = 2 * Math.PI * r;
-  return <div className="ring" style={{ width: size, height: size }}><svg width={size} height={size} style={{ rotate: '-90deg' }} aria-hidden="true"><circle cx={size / 2} cy={size / 2} r={r} fill="none" stroke={track} strokeWidth={stroke} /><circle cx={size / 2} cy={size / 2} r={r} fill="none" stroke="var(--volt)" strokeWidth={stroke} strokeLinecap="round" strokeDasharray={c} strokeDashoffset={c * (1 - Math.max(0, Math.min(1, value)))} opacity={value > 0 ? 1 : 0} /></svg><div>{children}</div></div>;
+/** How much is done, one piece for each thing, or one line for amounts and long lists. */
+export function Bars({ done, of, solid }: { done: number; of: number; solid?: boolean }) {
+  if (solid || of > 12) return <div className="bars solid" aria-hidden="true"><i style={{ width: `${of ? Math.min(100, Math.max(0, (done / of) * 100)) : 0}%` }} /></div>;
+  return <div className="bars" aria-hidden="true">{Array.from({ length: Math.max(1, of) }, (_, i) => <i key={i} className={i < done ? 'on' : ''} />)}</div>;
 }
+/** The two big lines at the top of a screen: the fact, then what it is about. They shrink to fit, never wrap. */
+export function Headline({ a, b }: { a: string; b: string }) {
+  const box = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const el = box.current!;
+    const fit = () => { el.style.fontSize = ''; el.style.lineHeight = ''; const w = Math.max(...[...el.children].map((c) => c.scrollWidth)), k = el.clientWidth / w; if (k < 1 && el.clientWidth) { const st = getComputedStyle(el), f = Math.max(0.55, k * 0.985); el.style.fontSize = `${parseFloat(st.fontSize) * f}px`; el.style.lineHeight = `${parseFloat(st.lineHeight) * f}px`; } };
+    fit();
+    const ro = new ResizeObserver(fit); ro.observe(el);
+    void document.fonts?.ready.then(fit);
+    return () => ro.disconnect();
+  }, [a, b]);
+  return <div className="head2" ref={box}><span lang={urdu(a)}>{a}</span><span className="q" lang={urdu(b)}>{b}</span></div>;
+}
+export const Empty = ({ icon, title, children, big }: { icon: IconName; title: ReactNode; children?: ReactNode; big?: boolean }) => <div className="empty"><Picture icon={icon} size={big ? 208 : 168} /><h2 className="h-m">{title}</h2>{children}</div>;
+/** A round day of the week with a tick in it. */
+export const DayDot = ({ on, off, today, ahead, label, letter, run }: { on: boolean; off?: boolean; today?: boolean; ahead?: boolean; label: string; letter: string; run: () => void }) => <button type="button" className={`${off ? 'off' : ''} ${today ? 'td' : ''}`} aria-pressed={on} aria-label={label} disabled={ahead} onClick={run}><span aria-hidden="true">{letter}</span><i><Icon name="check" size={15} w={3} /></i></button>;
 export function Field({ label, hint, bad, children }: { label: string; hint?: ReactNode; bad?: ReactNode; children: (id: string) => ReactNode }) {
   const id = useId();
   return <div className="field"><label htmlFor={id}>{label}</label>{children(id)}{(bad || hint) && <span className={`hint ${bad ? 'bad' : ''}`} role={bad ? 'alert' : undefined}>{bad || hint}</span>}</div>;
@@ -69,7 +90,7 @@ export function Sheet({ title, onClose, children, className = '', head }: { titl
           onPointerDown={(e) => { drag.current = { y: e.clientY, el: e.currentTarget.closest('dialog')! }; e.currentTarget.setPointerCapture(e.pointerId); }}
           onPointerMove={(e) => { if (drag.current) drag.current.el.style.transform = `translateY(${Math.max(0, e.clientY - drag.current.y)}px)`; }}
           onPointerUp={(e) => { const d = drag.current; drag.current = null; if (!d) return; if (e.clientY - d.y > 90) onClose(); else d.el.style.transform = ''; }}><div className="grab" /></div>
-        {head ?? (title && <div className="dhead"><h2 className="h2">{title}</h2><IB icon="x" label="Close" tone="soft" size="sm" onClick={onClose} /></div>)}
+        {head ?? (title && <div className="dhead"><h2 className="h-t">{title}</h2><IB icon="x" label="Close" tone="soft" size="sm" onClick={onClose} /></div>)}
         {children}
       </div>
     </Modal>
@@ -105,7 +126,7 @@ function MenuHost({ m }: { m: NonNullable<MenuState> }) {
     <Modal className={`menu ${m.dim ? 'dim' : ''}`} label="Menu" onClose={close}>
       <div ref={box} role="menu" onKeyDown={(e) => { if (e.key === 'ArrowDown') { e.preventDefault(); move(1); } if (e.key === 'ArrowUp') { e.preventDefault(); move(-1); } }}>
         {m.items.map((it, i) => it === 'line' ? <hr key={i} /> : 'over' in it ? <div key={i} className="over">{it.over}</div>
-          : <button key={i} role="menuitem" className={it.danger ? 'dangertext' : ''} onClick={() => { close(); it.run?.(); }}>{it.color ? <span className="dotc" style={{ color: it.color, width: 10, height: 10, margin: '0 5px' }} /> : it.icon && <Icon name={it.icon} />}{it.label}{it.checked && <Icon name="check" size={18} />}</button>)}
+          : <button key={i} role="menuitem" className={it.danger ? 'dangertext' : ''} onClick={() => { close(); it.run?.(); }}>{it.color ? <span className="dotc" style={{ color: it.color, margin: '0 3px' }} /> : it.icon && <Icon name={it.icon} size={21} />}{it.label}{it.checked && <Icon name="check" size={18} />}</button>)}
       </div>
     </Modal>
   );
@@ -115,12 +136,12 @@ function AskHost({ a }: { a: NonNullable<Ask> }) {
   const end = (r: string | null) => { useHost.setState({ ask: null }); a.done(r); };
   return (
     <Modal className="alert" label={a.title} onClose={() => end(null)}>
-      {a.icon && <span className={`tile round ${a.danger ? 'bad' : 'brand'}`} style={{ width: 48, height: 48 }}><Icon name={a.icon} /></span>}
-      <h2 className="h2" style={{ fontSize: 21 }}>{a.title}</h2>
+      {a.icon && <span className={`tile ${a.danger ? 'bad' : ''}`}><Icon name={a.icon} /></span>}
+      <h2 className="h-t">{a.title}</h2>
       {a.text && <p className="muted">{a.text}</p>}
       <form onSubmit={(e) => { e.preventDefault(); if (a.kind === 'confirm' || v.trim()) end(v.trim()); }}>
         {a.kind === 'prompt' && <input className="input" aria-label={a.title} autoFocus data-focus type={a.secret ? 'password' : 'text'} placeholder={a.placeholder} value={v} onChange={(e) => setV(e.target.value)} onFocus={(e) => e.target.select()} />}
-        <div className="two"><button type="button" className="btn" onClick={() => end(null)}>{a.cancel ?? 'Cancel'}</button><button className={`btn ${a.danger ? 'danger' : a.kind === 'prompt' ? 'volt' : 'ink'}`} disabled={a.kind === 'prompt' && !v.trim()}>{a.ok}</button></div>
+        <div className="acts"><button className={`btn ${a.danger ? 'danger-soft' : 'ink'}`} disabled={a.kind === 'prompt' && !v.trim()}>{a.ok}</button><button type="button" className="btn" onClick={() => end(null)}>{a.cancel ?? 'Cancel'}</button></div>
       </form>
     </Modal>
   );

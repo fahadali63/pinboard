@@ -122,20 +122,20 @@ export function InkPad({ initial, onSave, onClose, onDelete, onInsertText }: {
         <div className="bar">
           <IB icon="x" label="Close without saving" tone="soft" onClick={async () => { if (JSON.stringify(strokes) === JSON.stringify(initial.strokes) || await confirm({ title: 'Discard your changes?', ok: 'Discard', danger: true })) onClose(); }} />
           <div className="row gap8"><IB icon="undo" label="Undo" tone="soft" onClick={undo} disabled={!strokes.length} /><IB icon="redo" label="Redo" tone="soft" onClick={redoIt} disabled={!redo.length} /></div>
-          <div className="row gap8">{onDelete && <IB icon="trash" label="Delete drawing" tone="soft" onClick={() => { onDelete(); onClose(); }} />}<button className="btn volt sm" onClick={done}>Done</button></div>
+          <div className="row gap8">{onDelete && <IB icon="trash" label="Delete drawing" tone="soft" onClick={() => { onDelete(); onClose(); }} />}<button className="btn ink sm" onClick={done}>Done</button></div>
         </div>
         <div className="inkstage"><canvas ref={canvas} onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up} style={{ touchAction: fingerDraws ? 'none' : 'pan-y', cursor: tool === 'eraser' ? 'cell' : 'crosshair' }} aria-label="Drawing canvas" /></div>
         <div className="inkfoot">
-          {papers && <div className="seg" role="group" aria-label="Paper" style={{ background: 'var(--surface-3)', boxShadow: 'var(--e2)' }}>{(['plain', 'lined', 'grid', 'dotted'] as const).map((x) => <button key={x} aria-pressed={paper === x} onClick={() => setPaper(x)}>{x[0].toUpperCase() + x.slice(1)}</button>)}</div>}
+          {papers && <div className="seg" role="group" aria-label="Paper" style={{ boxShadow: 'var(--float)' }}>{(['plain', 'lined', 'grid', 'dotted'] as const).map((x) => <button key={x} aria-pressed={paper === x} onClick={() => setPaper(x)}>{x[0].toUpperCase() + x.slice(1)}</button>)}</div>}
           <div className="row gap8 wrap" style={{ justifyContent: 'center' }}>
-            {ai && <button className="chip" style={{ boxShadow: 'var(--e2)', background: 'var(--surface)' }} onClick={toText} disabled={busy || !strokes.length}><Icon name="sparkle" size={17} />{busy ? 'Reading…' : 'Convert to text'}</button>}
-            <button className="chip" style={{ boxShadow: 'var(--e2)', background: 'var(--surface)' }} aria-expanded={papers} onClick={() => setPapers(!papers)}><Icon name="table" size={17} />Paper</button>
-            <button className="chip" style={{ boxShadow: 'var(--e2)', background: 'var(--surface)' }} onClick={() => setFingerDraws(!fingerDraws)}><Icon name="hand" size={17} />{fingerDraws ? 'Finger draws' : 'Finger scrolls'}</button>
+            {ai && <button className="chip" style={{ boxShadow: 'var(--float)', background: 'var(--surface)' }} onClick={toText} disabled={busy || !strokes.length}><Icon name="type" size={17} />{busy ? 'Reading…' : 'Convert to text'}</button>}
+            <button className="chip" style={{ boxShadow: 'var(--float)', background: 'var(--surface)' }} aria-expanded={papers} onClick={() => setPapers(!papers)}><Icon name="table" size={17} />Paper</button>
+            <button className="chip" style={{ boxShadow: 'var(--float)', background: 'var(--surface)' }} onClick={() => setFingerDraws(!fingerDraws)}><Icon name="hand" size={17} />{fingerDraws ? 'Finger draws' : 'Finger scrolls'}</button>
           </div>
           <div className="dock" role="toolbar" aria-label="Drawing tools">
             {([['pen', 'pencil', 'Pen'], ['marker', 'marker', 'Marker'], ['highlighter', 'highlighter', 'Highlighter'], ['eraser', 'eraser', 'Eraser']] as const).map(([t, icon, label]) => <IB key={t} icon={icon} label={tool === t && t !== 'eraser' ? `${label}, tap to change thickness (${['thin', 'medium', 'thick'][widthIx]})` : label} on={tool === t} onClick={() => { if (tool === t) setWidthIx((widthIx + 1) % 3); setTool(t); }} />)}
             <hr />
-            {INK_COLORS.map((c, i) => <button key={c} className="c" style={{ background: i ? c : '#fff' }} aria-label={`${NAMES[i]} colour`} title={NAMES[i]} aria-pressed={color === c && tool !== 'eraser' && tool !== 'highlighter'} onClick={() => { setColor(c); if (tool === 'eraser' || tool === 'highlighter') setTool('pen'); }} />)}
+            {INK_COLORS.map((c, i) => <button key={c} className="c" style={{ background: i ? c : 'var(--text)' }} aria-label={`${NAMES[i]} colour`} title={NAMES[i]} aria-pressed={color === c && tool !== 'eraser' && tool !== 'highlighter'} onClick={() => { setColor(c); if (tool === 'eraser' || tool === 'highlighter') setTool('pen'); }} />)}
           </div>
         </div>
       </div>

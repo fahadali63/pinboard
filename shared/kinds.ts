@@ -5,17 +5,17 @@ export type KindId = 'shopping' | 'recipe' | 'travel' | 'money' | 'watch' | 'wor
 export type Kind = { id: KindId; label: string; one: string; icon: string; color: string };
 
 export const KINDS: readonly Kind[] = [
-  { id: 'shopping', label: 'Shopping', one: 'shopping', icon: 'bag', color: 'green' },
-  { id: 'recipe', label: 'Recipes', one: 'a recipe', icon: 'pot', color: 'peach' },
-  { id: 'travel', label: 'Places and trips', one: 'a place or trip', icon: 'pin-map', color: 'blue' },
-  { id: 'money', label: 'Money', one: 'money', icon: 'wallet', color: 'yellow' },
-  { id: 'watch', label: 'Read and watch', one: 'something to read or watch', icon: 'play', color: 'lilac' },
-  { id: 'work', label: 'Work', one: 'work', icon: 'briefcase', color: 'sand' },
+  { id: 'shopping', label: 'Shopping', one: 'shopping', icon: 'bag', color: 'peach' },
+  { id: 'recipe', label: 'Recipes', one: 'a recipe', icon: 'pot', color: 'yellow' },
+  { id: 'travel', label: 'Places and trips', one: 'a place or trip', icon: 'pin-map', color: 'green' },
+  { id: 'money', label: 'Money', one: 'money', icon: 'wallet', color: 'white' },
+  { id: 'watch', label: 'Read and watch', one: 'something to read or watch', icon: 'play', color: 'blue' },
+  { id: 'work', label: 'Work', one: 'work', icon: 'briefcase', color: 'blue' },
   { id: 'study', label: 'Study', one: 'study', icon: 'book', color: 'lilac' },
   { id: 'health', label: 'Health', one: 'health', icon: 'heart', color: 'peach' },
   { id: 'home', label: 'Home', one: 'the home', icon: 'house', color: 'sand' },
-  { id: 'people', label: 'People', one: 'a person', icon: 'user', color: 'blue' },
-  { id: 'papers', label: 'Papers', one: 'an important paper', icon: 'doc', color: 'yellow' },
+  { id: 'people', label: 'People', one: 'a person', icon: 'user', color: 'peach' },
+  { id: 'papers', label: 'Papers', one: 'an important paper', icon: 'doc', color: 'sand' },
   { id: 'idea', label: 'Ideas', one: 'an idea', icon: 'sparkle', color: 'green' },
 ];
 export const kindOf = (id: string | null | undefined) => KINDS.find((k) => k.id === id) ?? null;

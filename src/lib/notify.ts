@@ -124,7 +124,7 @@ async function planAndroid(on: boolean) {
   if (old.length) await ln.cancel({ notifications: old.map((n) => ({ id: n.id })) });
   await ln.registerActionTypes({ types: [{ id: 'reminder', actions: [{ id: 'complete', title: 'Done' }, { id: 'snooze', title: snoozeLabel() }] }] });
   if (list.length) await ln.schedule({ notifications: list.map((a) => ({
-    id: id32(a.tag + a.at.getTime()), title: a.title, body: a.body, channelId: 'reminders', smallIcon: 'ic_stat_pin', iconColor: '#CBEE5B',
+    id: id32(a.tag + a.at.getTime()), title: a.title, body: a.body, channelId: 'reminders', smallIcon: 'ic_stat_pin', iconColor: '#FF4A1C',
     schedule: { at: a.at, allowWhileIdle: true }, extra: { reminderId: a.reminderId, url: a.url }, ...(a.reminderId ? { actionTypeId: 'reminder' } : {}),
   })) });
   planned = key;

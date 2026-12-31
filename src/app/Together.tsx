@@ -5,9 +5,10 @@ import { api, ApiError } from '../lib/api';
 import { shareText } from '../lib/device';
 import { SITE } from '../lib/platform';
 import { go, start, sync, toast, useStore } from '../lib/store';
-import { initials } from '../lib/format';
-import { Banner, confirm, Icon, IB, Sheet } from './ui';
-import { Sticker } from './art';
+import type { Avatar } from '../../shared/avatar';
+import { confirm, Icon, Sheet } from './ui';
+import { Picture } from './art';
+import { Me, Pic } from './avatar';
 
 /** "With Ben and Zara", or nothing for a list that is not shared. */
 export function sharedWith(l: ReminderList | undefined, me: string | undefined) {
@@ -34,13 +35,12 @@ export function ShareList({ list, onClose }: { list: ReminderList; onClose: () =
     await run(() => api('/api/share', { leave: list.id }));
   };
   return (
-    <Sheet className="small" title={`Share ${list.name}`} onClose={onClose}>
-      {!me ? <><p className="muted">Sharing goes through your account, so everyone sees changes on their own devices.</p><button className="btn volt" onClick={() => { onClose(); go('signin'); }}>Sign in</button></> : <>
-        {list.shared ? <div className="card rows" style={{ paddingBlock: 4 }}>{list.shared.members.map((m) => <div key={m.id} className="item"><span className="avatar">{initials(m.name)}</span><span className="tx"><b>{m.name}{m.id === me.id ? ' (you)' : ''}</b>{m.id === list.shared!.owner && <span>Made this list</span>}</span>{owner && m.id !== me.id && <IB icon="x" label={`Remove ${m.name}`} tone="bare" size="sm" disabled={busy} onClick={() => void out(m.id, m.name)} />}</div>)}</div>
-          : <p className="muted">Send a link. Whoever opens it and signs in can see, add, tick off and delete what is in this list, now and later. Nothing else of yours is shared.</p>}
-        {owner && <button className="btn volt" disabled={busy} onClick={() => void invite()}><Icon name="share" size={18} />{busy ? 'One moment…' : 'Send an invitation'}</button>}
-        {owner && <p className="hint">They need to be able to sign in to this Pinboard. A new link replaces the one before.</p>}
-        {list.shared && <button className="btn quiet dangertext" disabled={busy} onClick={() => void end()}>{owner ? 'Stop sharing' : 'Leave this list'}</button>}
+    <Sheet className="small" title={list.shared ? 'Who else?' : `Share ${list.name}`} onClose={onClose}>
+      {!me ? <><p className="muted">Sharing goes through your account, so everyone sees changes on their own devices.</p><button className="btn ink" onClick={() => { onClose(); go('signin'); }}>Sign in</button></> : <>
+        {owner && <div className="card col gap12" style={{ background: 'var(--pin-soft)' }}><div><b>Send them an invitation</b><p className="small" style={{ marginTop: 2 }}>It works for 7 days. A new one replaces the one before.</p></div><button className="btn ink sm" style={{ alignSelf: 'start' }} disabled={busy} onClick={() => void invite()}><Icon name="share" size={18} />{busy ? 'One moment' : 'Send invitation'}</button></div>}
+        {list.shared ? <div className="group">{list.shared.members.map((m) => <div key={m.id} className="item"><Pic a={m.avatar} name={m.name} /><span className="tx"><b>{m.name}{m.id === me.id ? ', you' : ''}</b>{m.id === list.shared!.owner && <span>Made this list</span>}</span>{owner && m.id !== me.id && <button className="chip sm quiet" aria-label={`Remove ${m.name}`} disabled={busy} onClick={() => void out(m.id, m.name)}>Remove</button>}</div>)}</div>
+          : <p className="small muted">Whoever opens the link and signs in can see, add, tick off and delete what is in this list, now and later. They see your name and picture, and nothing else of yours.</p>}
+        {list.shared && <button className="btn danger-soft" disabled={busy} onClick={() => void end()}>{owner ? 'Stop sharing' : 'Leave this list'}</button>}
       </>}
     </Sheet>
   );
@@ -49,7 +49,7 @@ export function ShareList({ list, onClose }: { list: ReminderList; onClose: () =
 /** Where an invitation link lands. */
 export function Join({ token }: { token: string }) {
   const session = useStore((s) => s.session);
-  const [look, setLook] = useState<{ list: string; name: string; by: string; people: number; inside: boolean } | null>(null);
+  const [look, setLook] = useState<{ list: string; name: string; by: string; avatar?: Avatar | null; people: number; inside: boolean } | null>(null);
   const [err, setErr] = useState(''), [busy, setBusy] = useState(false);
   useEffect(() => {
     if (!session) return;
@@ -61,10 +61,10 @@ export function Join({ token }: { token: string }) {
     try { const r = await api<{ list: string; name: string }>('/api/share', { join: token }); start(); await sync(); go(`reminders/list/${r.list}`, { replace: true }); toast(`You're in. Everyone sees what changes in ${r.name}.`, undefined, 'check'); }
     catch (e) { setErr((e as Error).message); } finally { setBusy(false); }
   };
-  return <div className="state"><div className="in"><Sticker a="var(--p-lilac)" b="var(--p-green)" badge="users" tone="volt" />
-    {err ? <><h1 className="h1">This link doesn't work</h1><Banner tone="bad" icon="circle-alert">{err}</Banner><div className="foot"><button className="btn" onClick={() => go('board', { replace: true })}>Go to my board</button></div></>
-      : !session ? <><h1 className="h1">You're invited to a list</h1><p className="muted">Sign in and it shows up in your Reminders, always up to date.</p><div className="foot"><button className="btn volt" onClick={signin}>Sign in to join</button></div></>
-      : !look ? <div className="card row"><span className="spin" />Opening the invitation…</div>
-      : <><h1 className="h1">{look.name}</h1><p className="muted">{look.by} invites you to share this list.{look.people > 1 ? ` ${look.people} people use it.` : ''} Everyone in it can add, tick off and delete.</p><div className="foot"><button className="btn volt" disabled={busy} onClick={() => (look.inside ? go(`reminders/list/${look.list}`, { replace: true }) : void join())}>{look.inside ? 'Open the list' : busy ? 'Joining…' : 'Join the list'}</button><button className="btn quiet" onClick={() => go('board', { replace: true })}>Not now</button></div></>}
+  return <div className="state"><div className="in">
+    {err ? <><Picture icon="link" /><h1 className="h-m">This invitation doesn't work</h1><p className="muted">{err}</p><div className="foot"><button className="btn ink" onClick={() => go('board', { replace: true })}>Go to my board</button></div></>
+      : !session ? <><Picture icon="users" /><h1 className="h-m">You're invited to a list</h1><p className="muted">Sign in and it shows up in your Reminders, always up to date.</p><div className="foot"><button className="btn ink" onClick={signin}>Sign in to join</button></div></>
+      : !look ? <div className="row muted" role="status"><span className="spin" />Opening the invitation</div>
+      : <><span className="stack"><Pic a={look.avatar} name={look.by} size={72} /><Me size={72} /></span><h1 className="h-m">{look.by} would like your help</h1><p className="muted">Join “{look.name}” and it shows up in your Reminders. What anyone ticks off, everyone sees.{look.people > 1 ? ` ${look.people} people use it.` : ''} They see your name and picture.</p><div className="foot"><button className="btn ink" disabled={busy} onClick={() => (look.inside ? go(`reminders/list/${look.list}`, { replace: true }) : void join())}>{look.inside ? 'Open the list' : busy ? <><span className="spin" />Joining</> : 'Join the list'}</button><button className="btn" onClick={() => go('board', { replace: true })}>Not now</button></div></>}
   </div></div>;
 }

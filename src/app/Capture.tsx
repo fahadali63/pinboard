@@ -7,13 +7,17 @@ import { TEMPLATES, templateDoc, type Template } from '../../shared/templates';
 import { localIsoToUtc } from '../../shared/time';
 import { api, ApiError, blobToBase64 } from '../lib/api';
 import { answer, runAction, listNames, type Answer, type Done } from '../lib/actions';
+import { noteKind } from '../lib/organize';
+import { kindOf } from '../../shared/kinds';
 import { textSearch, type Hit } from '../lib/search';
 import { canDictate, dictate, startRecording } from '../lib/device';
 import { deviceWord, isMac } from '../lib/platform';
 import { createNote, go, liveNotes, newNote, setState, startNoteWith, state, toast, tzNow, useStore } from '../lib/store';
-import { dueLabel, fmtWhen, noteStamp, paperOf, snippet } from '../lib/format';
-import { Banner, Icon, IB, Sheet, useWide } from './ui';
-import type { IconName } from './art';
+import { dueLabel, fmtWhen, noteStamp, snippet } from '../lib/format';
+import { Banner, Icon, IB, Modal, Row, Sheet, urdu, useWide } from './ui';
+import { Picture, Wave, type IconName } from './art';
+import { Pic } from './avatar';
+import { slipOf } from './Board';
 import { Item } from './Reminders';
 
 function fromTemplate(t: Template) {
@@ -25,7 +29,7 @@ function fromTemplate(t: Template) {
 
 const CREATES = ['create_reminder', 'create_note', 'append_note', 'add_date'];
 const TRY = ['Remind me to call mum at 6 tomorrow', 'Add milk and eggs to Groceries', "Ayesha's birthday is 4 January", "What's due this week?"];
-type Phase = { k: 'idle' } | { k: 'listen'; text: string; stop: () => void } | { k: 'record'; stop: () => void; since: number } | { k: 'think'; text: string } | { k: 'review'; text: string; actions: Action[]; related: Hit[] } | { k: 'answer'; text: string; a: Answer };
+type Phase = { k: 'idle' } | { k: 'listen'; text: string; stop: () => void; since: number } | { k: 'record'; stop: () => void; since: number } | { k: 'think'; text: string } | { k: 'review'; text: string; actions: Action[]; related: Hit[] } | { k: 'answer'; text: string; a: Answer };
 type Seed = { text?: string; voice?: boolean };
 
 export function Capture({ seed }: { seed: Seed | null }) {
@@ -33,7 +37,7 @@ export function Capture({ seed }: { seed: Seed | null }) {
   const [text, setText] = useState(seed?.text ?? '');
   const [p, setP] = useState<Phase>({ k: 'idle' });
   const [just, setJust] = useState<(Done & { icon: IconName })[]>([]);
-  const [rest, setRest] = useState<string | null>(null);
+  const [rest, setRest] = useState(false), [templates, setTemplates] = useState(false), [skip, setSkip] = useState<number[]>([]);
   const cloud = useStore((s) => s.online && !!s.session && !s.expired && !!s.config?.ai);
   const cancel = useRef<() => void>(() => undefined);
   const live = useRef(true);
@@ -46,6 +50,7 @@ export function Capture({ seed }: { seed: Seed | null }) {
     if (!list.length) { setP({ k: 'idle' }); setText(t); toast('Say what to save, like “call mum at 6”.'); return; }
     const q = list.length === 1 ? answer(list[0]) : null;
     if (q) { setP({ k: 'answer', text: t, a: q }); return; }
+    setSkip([]);
     setP({ k: 'review', text: t, actions: list, related });
   }
   async function send(raw: string) {
@@ -59,7 +64,7 @@ export function Capture({ seed }: { seed: Seed | null }) {
       if (live.current) show(t, out.actions.length ? out.actions : onDevice(t), out.related);
     } catch (e) {
       if (!live.current) return;
-      if ((e as ApiError).code === 'quota') setRest("Today's smart Capture is used up. It is back tomorrow. Until then this device reads what you type.");
+      if ((e as ApiError).code === 'quota') setRest(true);
       show(t, onDevice(t));
     }
   }
@@ -74,7 +79,7 @@ export function Capture({ seed }: { seed: Seed | null }) {
         if (err && err !== 'no-speech' && err !== 'aborted') toast(err === 'not-allowed' ? 'Allow the microphone for Pinboard to listen.' : err === 'network' ? 'Listening needs a connection. Type it instead.' : "Listening didn't work here. Type it instead.");
       });
       cancel.current = () => { heard = ''; stop(); };
-      setP({ k: 'listen', text: '', stop });
+      setP({ k: 'listen', text: '', stop, since: Date.now() });
       return;
     }
     if (!cloud) { toast(state().session ? 'Voice needs a connection. Type it instead.' : `Sign in to talk to Pinboard on this ${deviceWord}, or type it.`); return; }
@@ -103,65 +108,73 @@ export function Capture({ seed }: { seed: Seed | null }) {
   const edit = (t: string) => { setText(t); setP({ k: 'idle' }); };
 
   if (p.k === 'listen' || p.k === 'record') return (
-    <Sheet onClose={close} className="high" head={<div className="mbar"><button className="btn sm" style={{ justifySelf: 'start' }} onClick={() => { cancel.current(); setP({ k: 'idle' }); }}>Cancel</button><h2 className="h3">Listening</h2><span /></div>}>
-      <div className="orb"><Icon name="mic" size={44} /></div>
-      <p className="h2 center" style={{ minHeight: 60, textWrap: 'balance' }} aria-live="polite">{p.k === 'listen' ? (p.text ? `“${p.text}”` : 'Say it the way you would tell a friend.') : 'Say it, then tap Done.'}</p>
-      <button className="btn ink" style={{ alignSelf: 'center' }} onClick={() => p.stop()}><Icon name="stop" size={18} />{p.k === 'listen' ? 'Stop' : 'Done'}</button>
-    </Sheet>
+    <Modal className="listen" label="Listening" onClose={close}><div className="in">
+      <div className="bar"><IB icon="x" label="Cancel" onClick={() => { cancel.current(); setP({ k: 'idle' }); }} /><h2 className="h-s">Listening</h2><Clock since={p.since} /></div>
+      <p className="said" aria-live="polite">{p.k === 'listen' && p.text ? p.text : 'Say it the way you’d tell a friend'}</p><p style={{ fontWeight: 600 }}>{p.k === 'listen' ? 'You see it before it’s saved' : 'Speak in Urdu, English or both'}</p>
+      <Wave live n={36} h={160} />
+      <button className="btn ink" data-focus onClick={() => p.stop()}><Icon name="check" />Done</button></div></Modal>
   );
-  const box = (
-    <form className="addbar" style={{ borderRadius: 26 }} onSubmit={(e) => { e.preventDefault(); void send(text); }}>
-      <textarea rows={1} style={{ fieldSizing: 'content', maxHeight: 130 } as React.CSSProperties} aria-label="Add anything" autoFocus data-focus placeholder="Say it or type it" value={text} onChange={(e) => setText(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); void send(text); } }} />
-      <IB icon="mic" label="Talk" tone="bare" onClick={() => void talk()} />
-      <button className="ib volt" aria-label="Read it" disabled={!text.trim()}><Icon name="arrow-up" /></button>
-    </form>
+  if (templates) return (
+    <Sheet onClose={close} className="high" head={<div className="mbar"><IB icon="chevron-left" label="Back" tone="soft" size="sm" onClick={() => setTemplates(false)} /><h2 className="h-s">Start from</h2><IB icon="x" label="Close" tone="soft" size="sm" onClick={close} /></div>}>
+      <div className="cols">{[0, 1].map((c) => <div key={c}>{TEMPLATES.filter((_, i) => i % 2 === c).map((t) => <button key={t.id} className={`note paper-${t.color}`} style={t.color === 'white' ? { background: 'var(--card-2)' } : undefined} onClick={() => fromTemplate(t)}><Icon name={t.icon as IconName} size={22} /><h3>{t.name}</h3><p>{t.hint}</p></button>)}</div>)}</div></Sheet>
   );
+  const way = (icon: IconName, l: string, run: () => void) => <button key={l} onClick={run}><span className="tile"><Icon name={icon} size={22} /></span>{l}</button>;
+  const kept = p.k === 'review' ? p.actions.filter((_, i) => !skip.includes(i)) : [];
   return (
-    <Sheet onClose={close} className="high" title="Capture">
-      {rest && <Banner tone="warn" icon="moon">{rest}</Banner>}
-      {(p.k === 'idle' || p.k === 'think') && box}
-      {p.k === 'think' && <div className="card row" role="status"><span className="spin" /><span className="grow">{p.text ? `“${p.text}”` : 'Reading what you said…'}</span></div>}
-      {p.k === 'review' && <>
-        {p.text && <p className="card" style={{ background: 'var(--surface-3)' }}>“{p.text}”</p>}
-        {p.actions.map((a, i) => <Card key={i} a={a} />)}
-        <div className="two"><button className="btn" onClick={() => edit(p.text)}>Edit</button><button className="btn volt" autoFocus data-focus onClick={() => save(p.actions)}>{saveLabel(p.actions)}</button></div>
-        {CREATES.includes(p.actions[0].type) && p.actions[0].type !== 'create_note' && <button className="btn quiet sm" onClick={() => save([{ type: 'create_note', body: p.text }])}>Save as a note instead</button>}
-        <Related hits={p.related.length ? p.related : p.actions[0].type === 'create_note' ? [] : textSearch((p.actions[0].title ?? '').split(' ').slice(0, 2).join(' ')).filter((h) => h.score > 0.9)} onOpen={close} />
-      </>}
-      {p.k === 'answer' && <>{p.text && <p className="card" style={{ background: 'var(--surface-3)' }}>“{p.text}”</p>}<Answered a={p.a} onOpen={close} /><button className="btn" onClick={() => setP({ k: 'idle' })}>Add something else</button></>}
+    <Sheet onClose={close} className="high" title={p.k === 'review' ? 'Did we get that right?' : p.k === 'think' ? 'One moment' : p.k === 'answer' ? p.a.title : "What's on your mind?"}>
+      {rest && <Banner tone="warn" icon="today">That's all the smart reading for today. It's back tomorrow. Until then this {deviceWord} reads what you type.</Banner>}
       {p.k === 'idle' && <>
-        {!!just.length && <div className="col gap8"><div className="over">Just added</div>{just.map((d, i) => <button key={i} className="card row" style={{ textAlign: 'left' }} onClick={() => { if (d.open) { close(); go(d.open); } }}><span className="tile brand"><Icon name={d.icon} size={18} /></span><span className="grow">{d.text}</span>{d.open && <Icon name="chevron-right" size={18} />}</button>)}</div>}
-        <div className="quick">{([['doc', 'Note', newNote], ['scan', 'Scan', () => startNoteWith('scan')], ['pencil', 'Draw', () => startNoteWith('draw')], ['mic', 'Record', () => startNoteWith('record')]] as const).map(([i, l, run]) => <button key={l} onClick={run}><span className="tile" style={{ background: 'var(--surface-2)' }}><Icon name={i} size={19} /></span>{l}</button>)}</div>
-        <div className="col gap8"><div className="over">Start from a template</div><div className="chips">{TEMPLATES.map((t) => <button key={t.id} className="chip" title={t.hint} onClick={() => fromTemplate(t)}><Icon name={t.icon as IconName} size={16} />{t.name}</button>)}</div></div>
-        <div className="col gap8" style={{ alignItems: 'flex-start' }}><div className="over">Try saying</div>{TRY.map((t) => <button key={t} className="chip line" onClick={() => void send(t)}>{t}</button>)}</div>
+        <form className="addbar say" onSubmit={(e) => { e.preventDefault(); void send(text); }}><textarea rows={2} style={{ fieldSizing: 'content', maxHeight: 190 } as React.CSSProperties} aria-label="Add anything" autoFocus data-focus placeholder="Say it the way you'd tell a friend" value={text} onChange={(e) => setText(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); void send(text); } }} /></form>
+        <div className="ways">{way('mic', 'Talk', () => void talk())}{way('scan', 'Scan', () => startNoteWith('scan'))}{way('doc', 'Note', newNote)}{way('draw', 'Draw', () => startNoteWith('draw'))}{way('layout', 'Template', () => setTemplates(true))}</div>
+        <button className="btn pin" disabled={!text.trim()} onClick={() => void send(text)}>Read it</button>
+        {!cloud && !text && <Banner tone="info">This {deviceWord} reads what you type.{state().session ? '' : ' Sign in to talk to Pinboard or have photos read.'}</Banner>}
+        {!!just.length && <><h3 className="h-s">Just added</h3><div className="group">{just.map((d, i) => <Row key={i} icon={d.icon} title={d.text} onClick={d.open ? () => { close(); go(d.open!); } : undefined} />)}</div></>}
+        {!just.length && !text && <><h3 className="h-s">Try one</h3><div className="chips many">{TRY.map((t) => <button key={t} className="chip" onClick={() => void send(t)}>{t}</button>)}</div></>}
         {wide && <div className="keys"><span><span className="kbd">Enter</span>Read it</span><span><span className="kbd">Esc</span>Close</span><span><span className="kbd">{isMac ? '⌘' : 'Ctrl'} J</span>Open anywhere</span></div>}
       </>}
+      {p.k === 'think' && <>{p.text && <p className="h-t">{p.text}</p>}<div className="sk" style={{ height: 64 }} /><div className="sk" style={{ height: 64 }} /><p className="small muted row" role="status"><span className="spin" />Finding the day, the time and the list.</p><button className="btn" onClick={() => { const t = p.text; if (t) show(t, onDevice(t)); else setP({ k: 'idle' }); }}>{p.text ? "Don't wait" : 'Cancel'}</button></>}
+      {p.k === 'review' && <>
+        {p.text && <p className="small muted">You said “{p.text}”</p>}
+        <div className="group">{p.actions.map((a, i) => <Got key={i} a={a} on={!skip.includes(i)} toggle={p.actions.length > 1 ? () => setSkip(skip.includes(i) ? skip.filter((x) => x !== i) : [...skip, i]) : undefined} edit={() => edit(p.text)} />)}</div>
+        <button className="btn pin" autoFocus data-focus disabled={!kept.length} onClick={() => save(kept)}>{saveLabel(kept.length ? kept : p.actions)}</button>
+        {CREATES.includes(p.actions[0].type) && p.actions[0].type !== 'create_note' && <button className="btn" onClick={() => save([{ type: 'create_note', body: p.text }])}>Save as a note instead</button>}
+        <Related hits={p.related.length ? p.related : p.actions[0].type === 'create_note' ? [] : textSearch((p.actions[0].title ?? '').split(' ').slice(0, 2).join(' ')).filter((h) => h.score > 0.9)} onOpen={close} />
+      </>}
+      {p.k === 'answer' && <>{p.text && <p className="small muted">You asked “{p.text}”</p>}<Answered a={p.a} onOpen={close} /><button className="btn" onClick={() => setP({ k: 'idle' })}>Ask or add something else</button></>}
     </Sheet>
   );
 }
-
-const iconFor = (a: Action): IconName => ({ create_reminder: 'bell', complete_reminder: 'check', delete_reminder: 'trash', reschedule_reminder: 'clock', create_note: 'doc', append_note: 'doc', add_date: 'gift' } as Record<string, IconName>)[a.type] ?? 'sparkle';
-const saveLabel = (as: Action[]) => (as.length > 1 ? `Save all ${as.length}` : ({ create_reminder: 'Save reminder', create_note: 'Save note', append_note: 'Add to note', add_date: 'Save date', complete_reminder: 'Tick it off', delete_reminder: 'Delete', reschedule_reminder: 'Move it' } as Record<string, string>)[as[0].type] ?? 'Save');
-function Card({ a }: { a: Action }) {
-  const due = a.due_local ? localIsoToUtc(a.due_local, tzNow()) : null;
-  const chips = [due && fmtWhen(due, !!a.all_day), a.repeat_freq && describeRepeat({ freq: a.repeat_freq, interval: a.repeat_interval ?? 1, days: a.repeat_days ?? undefined }), a.list_name, a.folder_name, a.priority ? ['', 'Low', 'Medium', 'High'][a.priority] : null, a.flagged && 'Flagged', a.type === 'add_date' && a.date && new Date(`${a.date}T12:00`).toLocaleDateString(undefined, { day: 'numeric', month: 'long', ...(a.know_year ? { year: 'numeric' } : {}) }), a.type === 'add_date' && 'Every year', a.type === 'append_note' && a.target].filter(Boolean) as string[];
-  const over = ({ create_reminder: 'Reminder', complete_reminder: 'Tick off', delete_reminder: 'Delete reminder', reschedule_reminder: 'Move reminder', create_note: 'Note', append_note: 'Add to note', add_date: 'Date' } as Record<string, string>)[a.type];
-  return <div className="card big"><div className="over row gap8 brandtext"><Icon name={iconFor(a)} size={15} />{over}</div><div className="h3" style={{ marginTop: 8 }}>{a.title || a.target || a.checklist_items?.join(', ') || a.body}</div>{a.title && a.body && <p className="muted" style={{ marginTop: 4, whiteSpace: 'pre-line' }}>{a.body}</p>}{a.title && !!a.checklist_items?.length && <p className="muted" style={{ marginTop: 4 }}>{a.checklist_items.join(', ')}</p>}{!!chips.length && <div className="row gap8 wrap" style={{ marginTop: 12 }}>{chips.map((c) => <span key={c} className="chip sm soft">{c}</span>)}</div>}</div>;
+function Clock({ since }: { since: number }) {
+  const [n, setN] = useState(0);
+  useEffect(() => { const t = setInterval(() => setN(Math.floor((Date.now() - since) / 1000)), 500); return () => clearInterval(t); }, [since]);
+  return <span className="small" style={{ fontWeight: 600, fontVariantNumeric: 'tabular-nums' }}>{Math.floor(n / 60)}:{String(n % 60).padStart(2, '0')}</span>;
 }
-function Related({ hits, onOpen }: { hits: Hit[]; onOpen: () => void }) { const list = hits.slice(0, 3); return list.length ? <div className="col gap8"><div className="over">You already have</div>{list.map((h) => <HitRow key={h.kind + h.id} h={h} onOpen={onOpen} />)}</div> : null; }
+
+const iconFor = (a: Action): IconName => ({ create_reminder: 'bell', complete_reminder: 'check', delete_reminder: 'trash', reschedule_reminder: 'clock', create_note: 'doc', append_note: 'doc', add_date: 'cake' } as Record<string, IconName>)[a.type] ?? 'sparkle';
+const saveLabel = (as: Action[]) => (as.length > 1 ? (as.length === 2 ? 'Pin both' : `Pin all ${as.length}`) : ({ create_reminder: 'Pin it', create_note: 'Pin it', append_note: 'Add to note', add_date: 'Pin it', complete_reminder: 'Tick it off', delete_reminder: 'Delete', reschedule_reminder: 'Move it' } as Record<string, string>)[as[0].type] ?? 'Pin it');
+/** One thing Pinboard understood, to keep or leave out. */
+function Got({ a, on, toggle, edit }: { a: Action; on: boolean; toggle?: () => void; edit: () => void }) {
+  const due = a.due_local ? localIsoToUtc(a.due_local, tzNow()) : null;
+  const facts = [due && fmtWhen(due, !!a.all_day), a.repeat_freq && describeRepeat({ freq: a.repeat_freq, interval: a.repeat_interval ?? 1, days: a.repeat_days ?? undefined }).toLowerCase(), a.list_name && `in ${a.list_name}`, a.folder_name && `in ${a.folder_name}`, a.priority ? `${['', 'low', 'medium', 'high'][a.priority]} priority` : null, a.flagged && 'flagged', a.type === 'add_date' && a.date && new Date(`${a.date}T12:00`).toLocaleDateString(undefined, { day: 'numeric', month: 'long', ...(a.know_year ? { year: 'numeric' } : {}) }), a.type === 'add_date' && 'every year', a.type === 'append_note' && `added to ${a.target}`].filter(Boolean).join(', ');
+  const what = ({ create_reminder: 'Reminder', complete_reminder: 'Tick off', delete_reminder: 'Delete reminder', reschedule_reminder: 'Move reminder', create_note: 'Note', append_note: 'Add to a note', add_date: 'Date' } as Record<string, string>)[a.type];
+  const title = a.title || a.target || a.checklist_items?.join(', ') || a.body;
+  return <div className="got">{toggle ? <button type="button" role="checkbox" className="check" aria-checked={on} aria-label={`Keep ${title}`} onClick={toggle}><Icon name="check" size={15} w={3} /></button> : <Icon name={iconFor(a)} size={22} />}<div className="tx" style={{ opacity: on ? 1 : 0.55 }}><b lang={urdu(title)}>{title}</b><span>{[what, facts].filter(Boolean).join('. ')}</span>{a.title && a.body && <span style={{ whiteSpace: 'pre-line' }}>{a.body}</span>}{a.title && !!a.checklist_items?.length && <span>{a.checklist_items.join(', ')}</span>}</div><IB icon="pencil" label={`Change ${title}`} tone="bare" size="sm" onClick={edit} /></div>;
+}
+function Related({ hits, onOpen }: { hits: Hit[]; onOpen: () => void }) { const list = hits.slice(0, 3); return list.length ? <><h3 className="h-s">You already have</h3><div className="group">{list.map((h) => <HitRow key={h.kind + h.id} h={h} onOpen={onOpen} />)}</div></> : null; }
 
 export function HitRow({ h, onOpen, active }: { h: Hit; onOpen: () => void; active?: boolean }) {
   const s = useStore();
   const n = h.kind === 'note' ? s.notes.find((x) => x.id === h.id) : null, r = h.kind === 'reminder' ? s.reminders.find((x) => x.id === h.id) : null, d = h.kind === 'date' ? s.dates.find((x) => x.id === h.id) : null;
   if (!n && !r && !d) return null;
   const to = n ? `note/${h.id}` : r ? `reminders?open=${h.id}` : `dates/day/${h.id}`;
-  const sub = n ? (n.locked ? 'Locked' : snippet(n.plain).slice(0, 90) || noteStamp(n.updated_at)) : r ? [r.completed_at ? 'Done' : dueLabel(r) || 'No date', s.lists.find((l) => l.id === r.list_id)?.name].filter(Boolean).join(' · ') : new Date(`${d!.date}T12:00`).toLocaleDateString(undefined, { day: 'numeric', month: 'long' });
-  return <button className="card row hit" data-active={active} style={{ width: '100%', textAlign: 'left', padding: '12px 14px', boxShadow: active ? '0 0 0 1.75px var(--text)' : undefined }} onClick={() => { onOpen(); go(to); }}><span className={`tile paper-${n ? paperOf(n.color) : 'green'}`} style={{ background: n?.color ? 'var(--paper)' : undefined, color: n?.color ? 'var(--on-paper)' : undefined }}><Icon name={n ? (n.locked ? 'lock' : 'doc') : r ? 'bell' : 'gift'} size={18} /></span><span className="grow"><b className="ell" style={{ display: 'block', fontWeight: 500 }}>{n?.title || r?.title || d?.title || 'Untitled'}</b><span className="small muted ell" style={{ display: 'block' }}>{sub}</span></span></button>;
+  const sub = n ? (n.locked ? 'Locked' : snippet(n.plain).slice(0, 90) || noteStamp(n.updated_at)) : r ? [r.completed_at ? 'Done' : dueLabel(r) || 'No date', s.lists.find((l) => l.id === r.list_id)?.name].filter(Boolean).join(', ') : new Date(`${d!.date}T12:00`).toLocaleDateString(undefined, { day: 'numeric', month: 'long' });
+  const slip = n ? slipOf(n) : 'white', title = n?.title || r?.title || d?.title || 'Untitled';
+  return <button className="item hit" data-active={active} style={active ? { background: 'var(--sunken)', boxShadow: '0 0 0 8px var(--sunken)', borderRadius: 14, zIndex: 2 } : undefined} onClick={() => { onOpen(); go(to); }}>{d ? <Pic name={title} /> : <span className={`tile paper-${r ? 'blue' : slip === 'white' ? 'none' : slip}`}><Icon name={n ? (n.locked ? 'lock' : (kindOf(noteKind(n))?.icon as IconName) ?? 'doc') : 'check'} size={21} /></span>}<span className="tx"><b className="ell" lang={urdu(title)}>{title}</b><span className="ell">{sub}</span></span><Icon name="chevron-right" size={18} /></button>;
 }
 function Answered({ a, onOpen }: { a: Answer; onOpen: () => void }) {
   const rem = useStore((s) => s.reminders);
   const none = !a.reminders?.length && !a.notes?.length && !a.lines?.length;
-  return <div className="col gap8" onClickCapture={(e) => { if ((e.target as HTMLElement).closest('.rem .t')) setTimeout(onOpen); }}><h3 className="h3">{a.title}</h3>{none && <p className="muted">{a.empty}</p>}{a.reminders?.map((id) => rem.find((r) => r.id === id)).map((r) => r && <Item key={r.id} r={r} />)}{a.notes?.map((id) => <HitRow key={id} h={{ kind: 'note', id, score: 1 }} onOpen={onOpen} />)}{a.lines?.map((l) => <button key={l.text} className="card row" style={{ textAlign: 'left' }} disabled={!l.open} onClick={() => { onOpen(); go(l.open!); }}><span className="tile brand"><Icon name="gift" size={18} /></span><b className="grow" style={{ fontWeight: 500 }}>{l.text}</b><span className="small muted">{l.detail}</span></button>)}</div>;
+  return <div className="col gap12" onClickCapture={(e) => { if ((e.target as HTMLElement).closest('.rem .t')) setTimeout(onOpen); }}>{none && <p className="muted">{a.empty}</p>}{!!a.reminders?.length && <div className="group">{a.reminders.map((id) => rem.find((r) => r.id === id)).map((r) => r && <Item key={r.id} r={r} />)}</div>}{!!a.notes?.length && <div className="group">{a.notes.map((id) => <HitRow key={id} h={{ kind: 'note', id, score: 1 }} onOpen={onOpen} />)}</div>}{!!a.lines?.length && <div className="group">{a.lines.map((l) => <Row key={l.text} lead={<Pic name={l.text} />} title={l.text} value={l.detail} onClick={l.open ? () => { onOpen(); go(l.open!); } : undefined} end={<></>} />)}</div>}</div>;
 }
 
 // ── Search ──
@@ -193,17 +206,17 @@ export function Search() {
       <div className="row"><div className="addbar"><span style={{ paddingLeft: 12 }}><Icon name="search" /></span><input autoFocus data-focus aria-label="Search" placeholder="Search your board" value={q} onChange={(e) => setQ(e.target.value)} onKeyDown={(e) => {
         if (e.key === 'ArrowDown') { e.preventDefault(); setAt(Math.min(list.length - 1, at + 1)); } if (e.key === 'ArrowUp') { e.preventDefault(); setAt(Math.max(0, at - 1)); }
         if (e.key === 'Enter' && list[at]) { const h = list[at]; close(); go(h.kind === 'note' ? `note/${h.id}` : h.kind === 'reminder' ? `reminders?open=${h.id}` : `dates/day/${h.id}`); }
-      }} />{q && <IB icon="x" label="Clear" tone="bare" onClick={() => setQ('')} />}</div>{!wide && <button className="btn quiet sm" style={{ paddingInline: 4 }} onClick={close}>Cancel</button>}</div>}>
+      }} />{q && <button className="btn bare sm" onClick={() => setQ('')}>Clear</button>}</div><IB icon="x" label="Close" tone="soft" onClick={close} /></div>}>
       <div style={{ minHeight: wide ? 300 : '58dvh', display: 'flex', flexDirection: 'column', gap: 14 }}>
         {!q.trim() ? <>
-          {!!recents().length && <div className="col gap8"><div className="over">Recent searches</div><div className="chips" style={{ flexWrap: 'wrap' }}>{recents().map((r) => <button key={r} className="chip" onClick={() => setQ(r)}><Icon name="clock" size={15} />{r}</button>)}</div></div>}
-          {!!recent.length && <div className="col gap8"><div className="over">Recently edited</div>{recent.map((n) => <HitRow key={n.id} h={{ kind: 'note', id: n.id, score: 1 }} onOpen={close} />)}</div>}
+          {!!recents().length && <><h3 className="h-s">Recent searches</h3><div className="chips many">{recents().map((r) => <button key={r} className="chip" onClick={() => setQ(r)}><Icon name="history" size={16} />{r}</button>)}</div></>}
+          {!!recent.length && <><h3 className="h-s">Recently edited</h3><div className="group">{recent.map((n) => <HitRow key={n.id} h={{ kind: 'note', id: n.id, score: 1 }} onOpen={close} />)}</div></>}
           {!recent.length && <p className="muted center" style={{ margin: 'auto' }}>Notes, reminders and dates you save can be found here.</p>}
         </> : <>
-          <div className="chips">{([['all', 'All'], ['note', 'Notes'], ['reminder', 'Reminders'], ['date', 'Dates']] as const).map(([k, l]) => <button key={k} className="chip sm" aria-pressed={tab === k} onClick={() => setTab(k)}>{l}</button>)}</div>
-          {a.map((h, i) => <HitRow key={h.id} h={h} onOpen={close} active={wide && i === at} />)}
-          {!!b.length && <><div className="over row gap8" style={{ marginTop: 6 }}><Icon name="sparkle" size={14} />Close in meaning</div>{b.map((h, i) => <HitRow key={h.id} h={h} onOpen={close} active={wide && i + a.length === at} />)}</>}
-          {!list.length && <div className="empty" style={{ flex: 1 }}><h2 className="h2">Nothing for “{q.trim()}”</h2><p>Try fewer words, or part of a word.{cloud ? '' : ' Sign in to also search by meaning and inside scans.'}</p></div>}
+          <div className="chips" role="group" aria-label="Show">{([['all', 'All'], ['note', 'Notes'], ['reminder', 'Reminders'], ['date', 'Dates']] as const).map(([k, l]) => { const n = [...exact, ...more].filter((h) => k === 'all' || h.kind === k).length; return <button key={k} className="chip" aria-pressed={tab === k} onClick={() => setTab(k)}>{l}{n > 0 && <span className="n">{n}</span>}</button>; })}</div>
+          {!!a.length && <><h3 className="h-s">Has the word</h3><div className="group">{a.map((h, i) => <HitRow key={h.id} h={h} onOpen={close} active={wide && i === at} />)}</div></>}
+          {!!b.length && <><h3 className="h-s">Close in meaning</h3><div className="group">{b.map((h, i) => <HitRow key={h.id} h={h} onOpen={close} active={wide && i + a.length === at} />)}</div></>}
+          {!list.length && <div className="empty" style={{ flex: 1 }}><Picture icon="search" size={150} /><h2 className="h-t">Nothing for “{q.trim()}”</h2><p>Try fewer words, or part of a word. Locked notes only show their titles.{cloud ? '' : ' Sign in to also search by meaning and inside scans.'}</p><button className="btn" onClick={() => { const t = q.trim(); close(); setState({ capture: { text: t } }); }}>Write it down instead</button></div>}
         </>}
       </div>
       {wide && <div className="keys"><span><span className="kbd">↑</span><span className="kbd">↓</span>Move</span><span><span className="kbd">Enter</span>Open</span><span><span className="kbd">Esc</span>Close</span></div>}
