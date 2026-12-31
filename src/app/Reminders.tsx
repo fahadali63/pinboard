@@ -162,7 +162,7 @@ export function Timeline({ evs, today }: { evs: Ev[]; today: boolean }) {
   const timed = evs.filter((e) => e.at).sort((a, b) => a.at!.getTime() - b.at!.getTime()), whole = evs.filter((e) => !e.at);
   const now = new Date();
   const cut = timed.findIndex((e) => e.at! > now);
-  const nowLine = <div key="now" className="nowl" aria-label={`Now, ${timeOf(now)}`} />;
+  const nowLine = <div key="now" className="nowl" role="img" aria-label={`Now, ${timeOf(now)}`} />;
   const one = (e: Ev) => { const inner = <><i style={{ background: e.color }} /><span className="grow"><b style={{ display: 'block' }}>{e.title}</b><span className="m">{e.sub}</span></span></>; return e.run ? <button className={`ev ${e.done ? 'done' : ''}`} onClick={e.run}>{inner}</button> : <div className="ev">{inner}</div>; };
   return <>
     {!!whole.length && <div className="tl"><span className="hr">All day</span><div className="col gap8">{whole.map((e) => <Fragment key={e.key}>{one(e)}</Fragment>)}</div></div>}

@@ -16,6 +16,7 @@ export function Pager({ at, on, bar, section, render }: { at: number; on: boolea
   const nav = useRef<HTMLElement>(null);
   const target = useRef<number | null>(null); // where a tap is taking us; a finger cancels it
   const shown = useRef(at);
+  const covered = useRef(!on);
   const [near, setNear] = useState(at);
   const [ready, setReady] = useState<ReadonlySet<number>>(new Set([at]));
 
@@ -32,15 +33,19 @@ export function Pager({ at, on, bar, section, render }: { at: number; on: boolea
   // The neighbours are drawn once the screen itself is up, so a swipe never shows an empty page.
   useEffect(() => { const t = setTimeout(() => setReady((r) => new Set([...r, at - 1, at, at + 1])), 250); return () => clearTimeout(t); }, [at]);
   useLayoutEffect(() => {
-    const from = shown.current;
+    const from = shown.current, hidden = covered.current || !on;
+    covered.current = !on;
     if (from === at) return;
     shown.current = at;
     const el = box.current!;
     if (Math.abs(el.scrollLeft / el.clientWidth - at) < .02) { setNear(at); return; } // a swipe brought us here
-    if (Math.abs(at - from) > 1 || calm.matches || !on) { target.current = null; place(at); setNear(at); mark(SPOT[at]); return; }
+    if (Math.abs(at - from) > 1 || calm.matches || hidden) { target.current = null; place(at); setNear(at); mark(SPOT[at]); return; }
     target.current = at;
     el.scrollTo({ left: at * el.clientWidth, behavior: 'smooth' });
-  }, [at]);
+    // A browser may drop a smooth scroll. Never stay between two screens, or on the wrong one.
+    const t = setTimeout(() => { if (target.current === at) { target.current = null; place(at); setNear(at); mark(SPOT[at]); } }, 900);
+    return () => clearTimeout(t);
+  }, [at, on]);
   useLayoutEffect(() => { mark(on ? SPOT[at] : Math.max(0, NAV.findIndex(([k]) => k === section))); }, [on, section, bar]);
 
   const scrolled = () => {

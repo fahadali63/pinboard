@@ -16,7 +16,7 @@
 
   --canvas: var(--ink-50); --surface: var(--ink-0); --surface-2: var(--ink-100); --surface-3: var(--ink-150);
   --contrast: var(--ink-900); --contrast-2: #232620; --on-contrast: #fff; --on-contrast-2: #a9aea2;
-  --text: var(--ink-900); --text-2: var(--ink-500); --text-3: #73786d; --on-volt: var(--ink-950);
+  --text: var(--ink-900); --text-2: #5f645a; --text-3: #6b7065; --on-volt: var(--ink-950);
   --brand-soft: var(--volt-100); --brand-text: #5c7518; --line: var(--ink-150); --line-2: var(--ink-200);
   --danger: #f25c4a; --danger-text: #c23a28; --danger-soft: #ffc2ba; --on-danger-soft: #7d2013;
   --warn: #f5b524; --warn-soft: #ffe3a0; --info: #5aa9f5; --info-soft: #bfe0ff;
