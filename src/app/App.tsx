@@ -1,5 +1,5 @@
 import { SystemBars, SystemBarsStyle } from '@capacitor/core';
-import { Component, lazy, Suspense, useEffect, useState, type ReactNode } from 'react';
+import { Component, lazy, Suspense, useEffect, useRef, useState, type ReactNode } from 'react';
 import { go, openCapture, openSearch, newNote, setState, state, sync, useStore, waitingNames, back, sorted, continueWithoutAccount, toast, liveNotes } from '../lib/store';
 import { VERSION, isAndroid, isMac, deviceWord } from '../lib/platform';
 import { initials, listColor, plural } from '../lib/format';
@@ -9,6 +9,7 @@ import { Logo, Mark, Sticker } from './art';
 import { AddBar, addFolder, Board, mainMenu } from './Board';
 import { newList, Reminders } from './Reminders';
 import { Dates } from './Dates';
+import { Pager, TABS } from './Pager';
 import { Dashboard, GoogleBack } from './Dashboard';
 import { Capture, Search } from './Capture';
 import { About, Control, Help, PAGES, Privacy, Settings } from './Settings';
@@ -102,17 +103,32 @@ function Main({ page }: { page: string }) {
   }
 }
 
-const NAV = [['board', 'Board', 'board'], ['reminders', 'Reminders', 'bell'], ['dates', 'Dates', 'gift'], ['settings', 'Settings', 'settings']] as const;
+const SECTIONS = ['board', 'dashboard', 'reminders', 'dates'];
 function Shell({ page }: { page: string }) {
   const wide = useWide();
   const path = useStore((s) => s.route.path);
-  const section = page === 'note' ? 'board' : page === 'dashboard' ? page : NAV.some(([k]) => k === page) ? page : 'settings';
+  const section = page === 'note' ? 'board' : SECTIONS.includes(page) ? page : 'settings';
   const key = path.slice(0, 3).join('/');
+  const tab = TABS.indexOf(path.join('/') || 'board');
+  const last = useRef(Math.max(0, tab));
+  if (tab >= 0) last.current = tab;
   const inner = page === 'note' ? <Suspense fallback={<div className="ed" style={{ background: 'var(--surface)' }} />}><NotePage id={path[1]} /></Suspense> : null;
   if (wide) return <div className="shell"><Side section={section} /><main className="main"><Top />{inner ?? <div className="scroll" key={key} tabIndex={-1}><Notice /><Main page={page} /></div>}</main></div>;
-  if (inner) return inner;
-  const root = path.length === 1 || (page === 'reminders' && ['lists', 'schedule'].includes(path[1])) || page === 'board';
-  return <main className={`page ${root ? '' : 'bare'}`} key={key}><Notice /><Main page={page} />{root && <div className="mnav"><nav aria-label="Main">{NAV.map(([k, l, i]) => <Link key={k} to={k} aria-current={section === k ? 'page' : section === 'dashboard' && k === 'board' ? 'true' : undefined} aria-label={l}><Icon name={i} /><span>{l}</span></Link>)}</nav><IB icon="plus" label="Add anything" tone="volt plus" iconSize={24} onClick={() => openCapture()} /></div>}</main>;
+  const bar = tab >= 0 || page === 'board';
+  return <main className="phone">
+    <Pager at={last.current} on={tab >= 0} bar={bar} section={section} render={(t) => <><Notice />{screen(t)}</>} />
+    {tab < 0 && <div className="over-pager">{inner ?? <div className={`page push ${bar ? '' : 'bare'}`} key={key}><Main page={page} /></div>}</div>}
+  </main>;
+}
+/** A main screen, whatever the address says: the phone draws its neighbours too. */
+function screen(tab: string) {
+  switch (tab) {
+    case 'board': return <Board root />;
+    case 'dashboard': return <Dashboard />;
+    case 'dates': return <Dates root />;
+    case 'settings': return <Settings root />;
+    default: return <Reminders tab={tab.split('/')[1] ?? 'today'} />;
+  }
 }
 
 /** One line at the top when something needs saying: offline, not synced, a new version. */

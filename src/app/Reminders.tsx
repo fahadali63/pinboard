@@ -1,22 +1,24 @@
-import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
+import { Fragment, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import type { Reminder, ReminderList, Repeat } from '../../shared/types';
 import { describeRepeat } from '../../shared/recur';
 import { createList, createReminder, deleteList, deleteReminder, go, openCapture, saveList, saveReminder, snooze, sorted, toast, toggleReminder, tzNow, useStore } from '../lib/store';
 import { clock, dayDiff, dueLabel, fromInputs, isOverdue, isToday, LIST_COLORS, listColor, longDay, plural, relDay, safeUrl, startOfDay, timeOf, toDateInput, toTimeInput } from '../lib/format';
 import { onDay } from '../lib/today';
 import { useCalendarEvents, type CalEvent } from '../lib/calendar';
-import { Check, confirm, Icon, IB, Link, openMenu, prompt, Ring, Row, Sheet, Switch, useWide, useTick, type MenuItem } from './ui';
+import { Check, confirm, Icon, IB, Link, openMenu, Paged, Pane, prompt, Ring, Row, Sheet, Switch, useWide, useTick, type MenuItem } from './ui';
 import { Sticker } from './art';
 import { useDays, useToday, ymdDate, type Coming } from './data';
 import { TopBar } from './Board';
 
-export function Reminders() {
+export function Reminders({ tab }: { tab?: string }) {
   const wide = useWide();
   const route = useStore((s) => s.route);
-  const id = route.query.get('open');
-  const r = useStore((s) => s.reminders.find((x) => x.id === id));
-  const [, view = 'today', arg] = route.path;
   const here = route.path.join('/');
+  // A phone draws the screens beside this one too. Only the one in front opens a reminder.
+  const front = !tab || here === (tab === 'today' ? 'reminders' : `reminders/${tab}`);
+  const id = front ? route.query.get('open') : null;
+  const r = useStore((s) => s.reminders.find((x) => x.id === id));
+  const [, view = 'today', arg] = tab ? ['', tab] : route.path;
   const close = () => go(here, { replace: true });
   useEffect(() => { if (id && !r) close(); }, [id, !r]);
   const body = view === 'lists' ? <Lists /> : view === 'schedule' ? <Schedule wide={wide} /> : view === 'done' ? <Done wide={wide} /> : <ListView key={view + arg} view={view} arg={arg} wide={wide} open={id} />;
@@ -31,14 +33,15 @@ export function Item({ r, now, open, hideList }: { r: Reminder; now?: boolean; o
   const list = useStore((s) => s.lists.find((l) => l.id === r.list_id));
   const kids = useStore((s) => s.reminders).filter((x) => x.parent_id === r.id);
   const late = isOverdue(r);
+  const paged = useContext(Paged); // there, a sideways swipe changes the screen instead
   const [dx, setDx] = useState(0);
   const start = useRef<{ x: number; y: number; on: boolean } | null>(null);
   const end = () => { const d = dx; start.current = null; setDx(0); if (d > 96) toggleReminder(r.id); else if (d < -96) { snooze(r.id); toast(`Snoozed until ${timeOf(new Date(Date.now() + (useStore.getState().profile.settings.snoozeMinutes ?? 60) * 60e3))}.`, { label: 'Undo', run: () => saveReminder(r.id, { due_at: r.due_at, all_day: r.all_day }) }); } };
   return (
     <div className="swipe">
       {dx !== 0 && <div className={`bg ${dx < 0 ? 'r' : ''}`} aria-hidden="true"><Icon name={dx < 0 ? 'clock' : 'check'} /></div>}
-      <div className={`rem ${late ? 'late' : ''} ${now ? 'now' : ''} ${open ? 'open' : ''} ${r.completed_at ? 'done' : ''}`} style={{ transform: dx ? `translateX(${dx}px)` : undefined, transition: dx ? 'none' : undefined, touchAction: 'pan-y' }}
-        onPointerDown={(e) => { if (e.pointerType !== 'mouse' && !r.completed_at) start.current = { x: e.clientX, y: e.clientY, on: false }; }}
+      <div className={`rem ${late ? 'late' : ''} ${now ? 'now' : ''} ${open ? 'open' : ''} ${r.completed_at ? 'done' : ''}`} style={{ transform: dx ? `translateX(${dx}px)` : undefined, transition: dx ? 'none' : undefined, touchAction: paged ? undefined : 'pan-y' }}
+        onPointerDown={(e) => { if (!paged && e.pointerType !== 'mouse' && !r.completed_at) start.current = { x: e.clientX, y: e.clientY, on: false }; }}
         onPointerMove={(e) => { const s = start.current; if (!s) return; const x = e.clientX - s.x; if (!s.on && Math.abs(x) > 14 && Math.abs(x) > 2 * Math.abs(e.clientY - s.y)) { s.on = true; e.currentTarget.setPointerCapture(e.pointerId); } if (s.on) setDx(x); }}
         onPointerUp={end} onPointerCancel={() => { start.current = null; setDx(0); }}>
         <Check on={!!r.completed_at} late={late} toggle={() => toggleReminder(r.id)} label={r.completed_at ? `Mark ${r.title} not done` : `Complete ${r.title}`} />
@@ -82,17 +85,19 @@ function ListView({ view, arg, wide, open }: { view: string; arg?: string; wide:
   const init = today ? { due_at: at(0, new Date().getHours() < 20 ? `${new Date().getHours() + 1}:00` : '21:00') } : view === 'flagged' ? { flagged: true } : view === 'list' ? { list_id: arg } : {};
   const menu = list && <IB icon="more" label="List options" tone={wide ? '' : 'soft'} onClick={(e) => openMenu(e, listMenu(list.id, list.name, list.color))} />;
   const count = late.length + rest.length;
+  const Body = today && !wide ? Pane : Fragment;
   return (
     <div className="in">
       {wide ? <div className="phead"><div><h1 className="h-xl">{title}</h1><p>{today ? `${longDay()}. ` : ''}{today ? (t.total ? `${t.done.length} of ${t.total} done.` : 'Nothing due.') : `${plural(count, 'reminder')}`}</p></div>
         <div className="row gap8">{menu}{today && !!t.done.length && <button className="btn line" onClick={() => setHide(!hide)}>{hide ? 'Show done' : 'Hide done'}</button>}<button className="btn volt" onClick={() => addHere(init)}><Icon name="plus" size={18} />New reminder</button></div></div>
-        : today ? <><TopBar title="Reminders" /><Tabs on="" /></> : <div className="mhead"><IB icon="chevron-left" label="Back" onClick={() => go('reminders/lists')} /><h1 className="h2 grow ell" style={{ color: list ? undefined : undefined }}>{title}</h1>{menu}<IB icon="plus" label="New reminder" tone="volt" onClick={() => addHere(init)} /></div>}
-      {today && t.total > 0 && (t.dueToday > 0 || wide) && <div className="card big row gap24" style={{ borderRadius: 32 }}><Ring value={t.done.length / t.total} size={wide ? 112 : 104} stroke={12}><b className="num" style={{ fontSize: 23 }}>{Math.round((t.done.length / t.total) * 100)}%</b></Ring><ul className="grow small">{([['calendar', 'Due today', t.today.length], ['check', 'Done', t.done.length], ['clock', 'Overdue', t.overdue.length]] as const).map(([i, l, n]) => <li key={l} className="row" style={{ padding: '4px 0' }}><Icon name={i} size={16} /><span className="grow muted">{l}</span><b style={{ fontSize: 15 }}>{n}</b></li>)}</ul></div>}
-      {!!late.length && <><h2 className="small dangertext" style={{ fontWeight: 600, padding: '2px 4px 0' }}>Overdue</h2>{late.map((r) => <Item key={r.id} r={r} open={open === r.id} hideList={view === 'list'} />)}</>}
+        : today ? <><TopBar sub={longDay()} title="Reminders" /><Tabs on="" /></> : <div className="mhead"><IB icon="chevron-left" label="Back" onClick={() => go('reminders/lists')} /><h1 className="h2 grow ell" style={{ color: list ? undefined : undefined }}>{title}</h1>{menu}<IB icon="plus" label="New reminder" tone="volt" onClick={() => addHere(init)} /></div>}
+      {today && !wide && t.total > 0 && t.dueToday > 0 && <div className="tally"><Ring value={t.done.length / t.total} size={64} stroke={9}><b className="num" style={{ fontSize: 15 }}>{Math.round((t.done.length / t.total) * 100)}%</b></Ring>{([['Due', t.today.length], ['Done', t.done.length], ['Overdue', t.overdue.length]] as const).map(([l, n]) => <span key={l} className={l === 'Overdue' && n ? 'dangertext' : ''}><b className="num">{n}</b>{l}</span>)}</div>}
+      {today && wide && t.total > 0 && <div className="card big row gap24" style={{ borderRadius: 32 }}><Ring value={t.done.length / t.total} size={112} stroke={12}><b className="num" style={{ fontSize: 23 }}>{Math.round((t.done.length / t.total) * 100)}%</b></Ring><ul className="grow small">{([['calendar', 'Due today', t.today.length], ['check', 'Done', t.done.length], ['clock', 'Overdue', t.overdue.length]] as const).map(([i, l, n]) => <li key={l} className="row" style={{ padding: '4px 0' }}><Icon name={i} size={16} /><span className="grow muted">{l}</span><b style={{ fontSize: 15 }}>{n}</b></li>)}</ul></div>}
+      <Body>{!!late.length && <><h2 className="small dangertext" style={{ fontWeight: 600, padding: '2px 4px 0' }}>Overdue</h2>{late.map((r) => <Item key={r.id} r={r} open={open === r.id} hideList={view === 'list'} />)}</>}
       {!!rest.length && <>{!!late.length && <h2 className="small muted" style={{ fontWeight: 600, padding: '4px 4px 0' }}>{today ? 'Today' : 'Next'}</h2>}{rest.map((r) => <Item key={r.id} r={r} now={today && t.next?.id === r.id && open !== r.id} open={open === r.id} hideList={view === 'list'} />)}</>}
       {!count && (today && t.done.length ? <AllClear t={t} /> : <div className="empty" style={{ flex: 1, minHeight: 300 }}><Sticker badge={view === 'flagged' ? 'flag' : 'check'} tone="volt" pin={false} /><h2 className="h2">{today ? 'Nothing due today.' : 'Nothing here yet.'}</h2><p>{today ? 'Try “remind me to call mum at 6”.' : 'Add the first one and it stays in this list.'}</p><button className="btn volt" onClick={() => (today ? openCapture() : addHere(init))}>Add a reminder</button></div>)}
       {today && !hide && !!t.done.length && count > 0 && <><h2 className="small muted" style={{ fontWeight: 600, padding: '4px 4px 0' }}>Done today</h2>{t.done.map((r) => <Item key={r.id} r={r} open={open === r.id} />)}</>}
-      {!!done.length && <details><summary className="small muted" style={{ padding: 6, cursor: 'pointer' }}>Done ({done.length})</summary><div className="col gap8" style={{ marginTop: 8 }}>{done.map((r) => <Item key={r.id} r={r} hideList />)}</div></details>}
+      {!!done.length && <details><summary className="small muted" style={{ padding: 6, cursor: 'pointer' }}>Done ({done.length})</summary><div className="col gap8" style={{ marginTop: 8 }}>{done.map((r) => <Item key={r.id} r={r} hideList />)}</div></details>}</Body>
     </div>
   );
 }
@@ -114,9 +119,11 @@ function Lists() {
   const lists = sorted(useStore((s) => s.lists));
   const t = useToday();
   const sched = t.open.filter((r) => r.due_at).length;
+  const Body = wide ? Fragment : Pane;
   return (
     <div className="in">
-      {wide ? <div className="phead"><h1 className="h-xl">Lists</h1><button className="btn volt" onClick={newList}><Icon name="plus" size={18} />New list</button></div> : <><TopBar title="Reminders" /><Tabs on="lists" /></>}
+      {wide ? <div className="phead"><h1 className="h-xl">Lists</h1><button className="btn volt" onClick={newList}><Icon name="plus" size={18} />New list</button></div> : <><TopBar sub={plural(t.open.length, 'open reminder')} title="Reminders" /><Tabs on="lists" /></>}
+      <Body>
       <div className={wide ? 'hero3' : 'two'} style={wide ? { gridTemplateColumns: 'repeat(4,1fr)' } : undefined}>
         {([['reminders', 'calendar', 'Today', t.dueToday, 'ink'], ['reminders/schedule', 'clock', 'Scheduled', sched, ''], ['reminders/flagged', 'flag', 'Flagged', t.open.filter((r) => r.flagged).length, 'volt'], ['reminders/all', 'list', 'All', t.open.length, '']] as const).map(([to, i, l, n, c]) => <Link key={l} to={to} className={`stat ${c}`}><span className="row" style={{ justifyContent: 'space-between' }}><span className="tile round" style={c === 'ink' ? { background: 'var(--contrast-2)', color: 'var(--volt)' } : c === 'volt' ? { background: '#141612', color: 'var(--volt)' } : undefined}><Icon name={i} size={18} /></span><span className="num">{n}</span></span><b style={{ fontWeight: 500 }}>{l}</b></Link>)}
       </div>
@@ -124,6 +131,7 @@ function Lists() {
       <h2 className="h3" style={{ padding: '4px 4px 0' }}>My lists</h2>
       {!!lists.length && <div className="card rows" style={{ paddingBlock: 4 }}>{lists.map((l) => <Row key={l.id} to={`reminders/list/${l.id}`} title={<span className="row"><i className="dotc" style={{ color: listColor(l.color), width: 12, height: 12 }} />{l.name}</span>} value={t.open.filter((r) => r.list_id === l.id).length} />)}</div>}
       <button className="card dash row" style={{ background: 'none', justifyContent: 'center', color: 'var(--text-2)' }} onClick={newList}><Icon name="plus" size={18} />New list</button>
+      </Body>
     </div>
   );
 }
@@ -187,7 +195,7 @@ function Schedule({ wide }: { wide: boolean }) {
   </>;
   const month = day.toLocaleDateString(undefined, { month: 'long', year: 'numeric' });
   const head = <div className="sect" style={{ padding: '0 4px' }}><h2 className="h3">{month}</h2><div className="row gap8">{!today && <button className="chip sm" onClick={() => setDay(startOfDay())}>Today</button>}<IB icon="chevron-left" label="Week before" size="sm" onClick={() => setDay(add(day, -7))} /><IB icon="chevron-right" label="Week after" size="sm" onClick={() => setDay(add(day, 7))} /></div></div>;
-  if (!wide) return <div className="in"><TopBar title="Reminders" /><Tabs on="schedule" />{head}{strip}{line}<Link to="settings/calendars" className="small muted center" >Show my Google, Apple or Outlook calendar here</Link></div>;
+  if (!wide) return <div className="in"><TopBar sub={longDay(day)} title="Reminders" /><Tabs on="schedule" />{head}{strip}<Pane key={+day}>{line}<Link to="settings/calendars" className="small muted center">Show my Google, Apple or Outlook calendar here</Link></Pane></div>;
   const first = new Date(day.getFullYear(), day.getMonth(), 1), start = add(first, -((first.getDay() + 6) % 7));
   const coming = Array.from({ length: 21 }, (_, i) => add(day, i + 1)).flatMap((d) => list(d).filter((e) => !e.done).map((e) => ({ ...e, d }))).slice(0, 5);
   return (

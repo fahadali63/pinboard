@@ -1,4 +1,4 @@
-Sync, repeating reminders and calendar links that keep to the right day and time.
+On a phone, Pinboard now feels like an app: swipe between screens that fill the display.
 
 | Your device | Download |
 | --- | --- |
@@ -13,6 +13,14 @@ Sync, repeating reminders and calendar links that keep to the right day and time
 - Mac: open it once, then go to **System Settings, Privacy & Security** and choose **Open Anyway**.
 - Android: allow your browser to install apps when it asks.
 - Linux AppImage: make the file executable first.
+
+**New in 3.2**
+
+- On a phone, swipe left or right to move between Board, Dashboard, Reminders, Dates and Settings.
+- Each screen fits the display. The top and the bar stay put, and only long lists move.
+- A fresh look for every main screen, with its own colour, and a Dashboard that shows the day and the week at a glance.
+- Coming back from a note keeps your place on the Board.
+- In Today and on the Dashboard, swiping now changes the screen. To snooze a reminder there, use its menu.
 
 **New in 3.1.1**
 

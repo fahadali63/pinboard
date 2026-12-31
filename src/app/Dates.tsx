@@ -5,7 +5,7 @@ import { buildIcs } from '../../shared/ics';
 import { createDate, deleteDate, go, saveDate, saveSettings, state, toast, useStore } from '../lib/store';
 import { download, shareText } from '../lib/device';
 import { clock, plural } from '../lib/format';
-import { Banner, Field, Icon, IB, Link, openMenu, Ring, Row, Seg, Sheet, Switch, useWide } from './ui';
+import { Banner, Field, Icon, IB, Link, openMenu, Pane, Ring, Row, Seg, Sheet, Switch, useWide } from './ui';
 import { Sticker } from './art';
 import { TopBar } from './Board';
 import { useDays, ymdDate, type Coming } from './data';
@@ -16,8 +16,9 @@ const alertText = (a: Alert) => `${a.days === 0 ? 'On the day' : `${plural(a.day
 const same = (a: Alert[], b: Alert[]) => JSON.stringify(a) === JSON.stringify(b);
 const presetOf = (a: Alert[]) => Object.entries(ALERT_PRESETS).find(([, v]) => same(v, a))?.[0];
 
-export function Dates() {
+export function Dates({ root }: { root?: boolean }) {
   const { path } = useStore((s) => s.route);
+  if (root) return <Home />;
   const [, page, arg] = path;
   if (page === 'ideas') return <Ideas />;
   if (page === 'messages') return <Messages />;
@@ -36,16 +37,16 @@ function Home() {
   const shown = days.filter((d) => filter === 'all' || d.item.kind === filter);
   const months = useMemo(() => { const m = new Map<string, Coming[]>(); for (const d of shown) { const k = ymdDate(d.occ).toLocaleDateString(undefined, { month: 'long', year: 'numeric' }); m.set(k, [...(m.get(k) ?? []), d]); } return [...m]; }, [shown]);
   const hero = next && <div className="dnext" style={wide ? { minHeight: 300 } : undefined}><div className="over row gap8"><Icon name="gift" size={15} />Next up</div><div className="big">{next.days === 0 ? 'Today' : next.days === 1 ? <>1<span className="serif">day</span></> : <>{next.days}<span className="serif">days</span></>}</div><div><div className="h3">{next.item.title}</div><div className="small">{full(next)}{milestoneLabel(next.item, next.occ) ? `. ${milestoneLabel(next.item, next.occ)}.` : ''}</div></div><div className="row gap8 wrap"><button className="btn ink sm" onClick={() => go('dates/ideas')}>Gift ideas</button><button className="btn sm" style={{ background: 'rgb(255 255 255 / .55)', color: '#141612' }} onClick={() => go('dates/messages')}>Write a message</button></div></div>;
-  const filters = <div className="chips"><button className="chip" aria-pressed={filter === 'all'} onClick={() => setFilter('all')}>All <span className="n">{days.length}</span></button><button className="chip" aria-pressed={filter === 'mine'} onClick={() => setFilter('mine')}>Mine</button><button className="chip" aria-pressed={filter === 'special'} onClick={() => setFilter('special')}>Special days</button>{!wide && <><button className="chip" onClick={() => go('dates/ideas')}>Ideas</button><button className="chip" onClick={() => go('dates/messages')}>Messages</button></>}</div>;
+  const filters = <div className="chips">{!wide && <button className="chip volt" onClick={() => setAdding({})}><Icon name="plus" size={17} />New date</button>}<button className="chip" aria-pressed={filter === 'all'} onClick={() => setFilter('all')}>All <span className="n">{days.length}</span></button><button className="chip" aria-pressed={filter === 'mine'} onClick={() => setFilter('mine')}>Mine</button><button className="chip" aria-pressed={filter === 'special'} onClick={() => setFilter('special')}>Special days</button>{!wide && <><button className="chip" onClick={() => go('dates/ideas')}>Ideas</button><button className="chip" onClick={() => go('dates/messages')}>Messages</button><button className="chip" onClick={() => go('dates/setup')}>Set up</button></>}</div>;
   const setup = !set && <button className="card row" onClick={() => go('dates/setup')} style={{ textAlign: 'left', width: '100%' }}><span className="tile brand"><Icon name="heart" size={18} /></span><span className="grow"><b style={{ fontWeight: 500, display: 'block' }}>Who do you celebrate?</b><span className="small muted">Adds days like Mother's Day or Eid, only the ones you want.</span></span><Icon name="chevron-right" size={18} /></button>;
   const rows = months.map(([m, v]) => <section key={m} className="col gap8"><h2 className="small muted" style={{ fontWeight: 600, padding: '6px 4px 0' }}>{m}</h2><div className="card rows" style={{ paddingBlock: 4 }}>{v.map((c) => <Row key={c.item.id} onClick={() => go(`dates/day/${c.item.id}`)} title={<span className="row"><span className="day" style={c === next ? { background: 'var(--volt)', color: '#0c0e0b' } : undefined}><i style={c === next ? { color: 'inherit' } : undefined}>{mon(ymdDate(c.occ))}</i><b>{c.occ.d}</b></span><span style={{ minWidth: 0 }}>{c.item.title}<span className="small muted" style={{ display: 'block', fontWeight: 400 }}>{c.item.kind === 'special' ? c.item.cat : EVENT_TYPES[(c.item.src as KeepDate).type]?.label ?? 'Date'}{milestoneLabel(c.item, c.occ) ? ` · ${milestoneLabel(c.item, c.occ)}` : ''}</span></span></span>} end={<span className="small muted" style={{ whiteSpace: 'nowrap' }}>{whenLabel(c.days)}</span>} />)}</div></section>);
   return (
     <div className="in">
       {wide ? <div className="phead"><div><h1 className="h-xl">Dates</h1><p>Birthdays and the days that matter, before they arrive.</p></div><div className="row gap8"><IB icon="settings" label="Set up Dates" onClick={() => go('dates/setup')} /><button className="btn volt" onClick={() => setAdding({})}><Icon name="plus" size={18} />New date</button></div></div>
-        : <div className="row gap8"><div className="grow"><TopBar title="Dates" /></div><IB icon="settings" label="Set up Dates" tone="soft" onClick={() => go('dates/setup')} /><IB icon="plus" label="New date" tone="volt" onClick={() => setAdding({})} /></div>}
+        : <TopBar sub="The days that matter" title="Dates" />}
       {!days.length ? <div className="empty" style={{ flex: 1 }}><Sticker a="var(--p-peach)" b="var(--p-blue)" badge="gift" tone="volt" /><h2 className="h1 balance">Never miss a birthday again.</h2><p>Add one and Pinboard tells you a few days before, the evening before and on the day.</p><button className="btn volt" onClick={() => setAdding({})}>Add a birthday</button><button className="btn quiet" onClick={() => go('dates/setup')}>Set up special days</button></div>
         : wide ? <><div className="hero3" style={{ gridTemplateColumns: '1.1fr 1fr 1fr' }}>{hero}<Link to="dates/ideas" className="stat" ><span className="tile brand"><Icon name="gift" size={18} /></span><span><b className="h3">Ideas</b><span className="l" style={{ display: 'block', marginTop: 4 }}>{TIPS[new Date().getDate() % TIPS.length]}</span></span></Link><Link to="dates/messages" className="stat"><span className="tile brand"><Icon name="chat" size={18} /></span><span><b className="h3">Messages</b><span className="l" style={{ display: 'block', marginTop: 4 }}>Words to start from when a blank page is no help.</span></span></Link></div>{setup}{filters}<div className="grid2">{[0, 1].map((k) => <div key={k} className="col gap12">{rows.filter((_, i) => i % 2 === k)}</div>)}</div></>
-          : <>{hero}{setup}{filters}{rows}</>}
+          : <>{hero}{filters}<Pane>{setup}{rows}</Pane></>}
       {adding && <Edit init={adding} onClose={() => setAdding(null)} />}
     </div>
   );

@@ -1,9 +1,9 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { Note } from '../../shared/types';
 import { createFolder, deleteFolder, go, liveNotes, newNote, openCapture, openSearch, purgeNote, renameFolder, restoreNotes, saveNote, saveSettings, startNoteWith, sync, toast, trashNotes, useStore } from '../lib/store';
 import { fileUrl } from '../lib/files';
-import { greeting, initials, longDay, noteStamp, paperOf, plural, relDay, timeOf, dayDiff } from '../lib/format';
-import { confirm, Icon, IB, Link, openMenu, prompt, Ring, Seg, useHold, useWide, type MenuItem } from './ui';
+import { greeting, initials, noteStamp, paperOf, plural, relDay, timeOf, dayDiff } from '../lib/format';
+import { confirm, Icon, IB, Link, openMenu, Pane, prompt, Ring, useHold, useWide, type MenuItem } from './ui';
 import { Sticker, Wave } from './art';
 import { render, isDark, type InkAttrs } from './notes/ink';
 import { remindAbout } from './notes/helpers';
@@ -14,8 +14,9 @@ const SHAPES: { test: (n: Note) => boolean; label: string }[] = [
   { test: (n) => !!n.preview?.checklist, label: 'Checklists' }, { test: (n) => !!n.preview?.scanPages, label: 'Scans' }, { test: (n) => !!n.preview?.audio, label: 'Recordings' }, { test: (n) => !!n.preview?.ink, label: 'Drawings' },
 ];
 
-export function Board() {
+export function Board({ root }: { root?: boolean }) {
   const { path } = useStore((s) => s.route);
+  if (root) return <Home />;
   const [, kind, arg] = path;
   if (kind === 'archive') return <Shelf title="Archive" kind="archive" />;
   if (kind === 'trash') return <Shelf title="Recently Deleted" kind="trash" />;
@@ -34,22 +35,22 @@ function Home({ folder, tag }: { folder?: string; tag?: string }) {
   const live = useMemo(() => liveNotes(notes), [notes]);
   const shown = live.filter((n) => (!folder || n.folder_id === folder) && (!tag || n.labels.includes(tag)) && (!shape || SHAPES.find((s) => s.label === shape)!.test(n)));
   const here = folders.find((f) => f.id === folder);
-  const pinned = shown.filter((n) => n.pinned), rest = shown.filter((n) => !n.pinned);
   const plain = !folder && !tag;
+  // On a phone the pin on the card says it, so pinned notes just come first.
+  const apart = wide || !plain;
+  const pinned = shown.filter((n) => n.pinned && apart), rest = apart ? shown.filter((n) => !n.pinned) : [...shown.filter((n) => n.pinned), ...shown.filter((n) => !n.pinned)];
+  const Body = !wide && plain ? Pane : Fragment;
   const setView = (v: 'grid' | 'list') => saveSettings({ notesView: v });
 
   return (
     <div className="in">
-      {!wide && (plain ? <TopBar sub={t.dueToday ? `${plural(t.dueToday, 'thing')} today` : 'Nothing due today'} />
+      {!wide && (plain ? <TopBar sub={`${greeting()}${firstName(name) ? `, ${firstName(name)}` : ''}`} title={<>{new Date().toLocaleDateString(undefined, { weekday: 'long' })} <span className="serif">{new Date().toLocaleDateString(undefined, { day: 'numeric', month: 'short' })}</span></>} />
         : <div className="mhead"><IB icon="chevron-left" label="Back to Board" onClick={() => go('board')} /><h1 className="h2 grow ell">{here?.name ?? `#${tag}`}</h1>{here && <IB icon="more" label="Folder options" onClick={(e) => openMenu(e, folderMenu(here.id, here.name))} />}</div>)}
       {plain ? <>
-        {!wide && <BoardTabs on="board" />}
-        {wide ? null : <h1 className="hello" style={{ padding: '4px 4px 0' }}>{greeting()}{firstName(name) ? `, ${firstName(name)}.` : '.'}<span className="serif">{t.dueToday ? 'Here is today.' : 'All clear for now.'}</span></h1>}
         {wide && <div className="phead"><div><h1 className="h-xl">{greeting()}{firstName(name) ? `, ${firstName(name)}.` : '.'}</h1><p>{t.dueToday ? `${plural(t.dueToday, 'thing')} to do today.` : 'Nothing due today.'}</p></div></div>}
-        {!wide && <AddBar />}
         <Hero wide={wide} t={t} pinned={live.filter((n) => n.pinned).length} />
       </> : wide && <div className="phead"><div><h1 className="h-xl">{here?.name ?? `#${tag}`}</h1><p>{plural(shown.length, 'note')}</p></div>{here && <IB icon="more" label="Folder options" onClick={(e) => openMenu(e, folderMenu(here.id, here.name))} />}</div>}
-      {loading && !live.length ? <Skeleton /> : !live.length ? <EmptyBoard /> : <>
+      {loading && !live.length ? <Skeleton /> : !live.length ? <Body><EmptyBoard /></Body> : <>
         <div className="row gap8">
           <div className="chips grow">
             {plain && <button className="chip" aria-pressed={!shape} onClick={() => setShape(null)}>All <span className="n">{live.length}</span></button>}
@@ -59,31 +60,28 @@ function Home({ folder, tag }: { folder?: string; tag?: string }) {
           <IB icon={view === 'grid' ? 'list' : 'board'} label={view === 'grid' ? 'Show as a list' : 'Show as cards'} onClick={() => setView(view === 'grid' ? 'list' : 'grid')} />
           {wide && <button className="btn ink" onClick={newNote}><Icon name="plus" size={18} />New note</button>}
         </div>
-        {!!pinned.length && <><h2 className="h3" style={{ padding: '2px 4px 0' }}>Pinned</h2><Cards notes={pinned} list={view === 'list'} /></>}
+        <Body>{!!pinned.length && <><h2 className="h3" style={{ padding: '2px 4px 0' }}>Pinned</h2><Cards notes={pinned} list={view === 'list'} /></>}
         {!!rest.length && <>{!!pinned.length && <h2 className="h3" style={{ padding: '6px 4px 0' }}>Notes</h2>}<Cards notes={rest} list={view === 'list'} /></>}
-        {!shown.length && <div className="empty"><p>{here ? 'This folder is empty. New notes you add here stay in it.' : 'No notes like that yet.'}</p><button className="btn volt" onClick={newNote}>New note</button></div>}
+        {!shown.length && <div className="empty"><p>{here ? 'This folder is empty. New notes you add here stay in it.' : 'No notes like that yet.'}</p><button className="btn volt" onClick={newNote}>New note</button></div>}</Body>
       </>}
     </div>
   );
 }
-/** On a phone the Dashboard sits next to the Board, so the bar at the bottom keeps its four places. */
-export const BoardTabs = ({ on }: { on: 'board' | 'dashboard' }) => <Seg label="Board view" value={on} set={(v) => go(v)} options={[{ v: 'board', l: 'Board' }, { v: 'dashboard', l: 'Dashboard' }]} />;
 export const folderMenu = (id: string, name: string): MenuItem[] => [
   { icon: 'pencil', label: 'Rename', run: async () => { const v = await prompt({ title: 'Rename folder', value: name }); if (v) renameFolder(id, v); } },
   { icon: 'trash', label: 'Delete folder', danger: true, run: async () => { if (await confirm({ title: `Delete ${name}?`, text: 'Its notes stay on your Board.', ok: 'Delete', danger: true })) { deleteFolder(id); go('board'); } } },
 ];
 export const addFolder = async () => { const v = await prompt({ title: 'New folder', placeholder: 'Name', ok: 'Create' }); if (v) go(`board/folder/${createFolder(v).id}`); };
 
-/** Phone header shared by the main screens: avatar, title or date, search, alerts. */
-export function TopBar({ title, sub }: { title?: string; sub?: string }) {
+/** The top of every main phone screen: a small line, the title, search and the menu. It never moves. */
+export function TopBar({ title, sub }: { title: ReactNode; sub: ReactNode }) {
   const name = useStore((s) => s.profile.display_name ?? s.session?.user.name ?? s.session?.user.email ?? '');
   return (
-    <div className="mhead">
-      {!title && <button className="avatar" style={{ width: 44, height: 44 }} aria-label="Menu" onClick={(e) => openMenu(e, mainMenu())}>{name ? initials(name) : <Icon name="user" />}</button>}
-      <div className="grow">{title ? <h1 className="h1">{title}</h1> : <><b style={{ fontWeight: 600, display: 'block' }}>{longDay()}</b><span className="small muted">{sub}</span></>}</div>
-      <IB icon="search" label="Search" tone="soft" onClick={openSearch} />
-      {!title && <IB icon="bell" label="Reminders for today" tone="soft" onClick={() => go('reminders')} />}
-    </div>
+    <header className="thead">
+      <div className="grow"><span className="small muted ell">{sub}</span><h1 className="ell">{title}</h1></div>
+      <IB icon="search" label="Search" onClick={openSearch} />
+      <button className="avatar" aria-label="Menu" onClick={(e) => openMenu(e, mainMenu())}>{name ? initials(name) : <Icon name="user" />}</button>
+    </header>
   );
 }
 export const mainMenu = (): MenuItem[] => [
@@ -119,10 +117,10 @@ function Hero({ wide, t, pinned }: { wide: boolean; t: ReturnType<typeof useToda
       <span className="over"><span className="dotc" />Today</span><span className="h2">{t.overdue.length ? `${plural(t.overdue.length, 'reminder')} overdue.` : t.dueToday ? `${plural(t.dueToday, 'thing')} left today.` : t.done.length ? "That's everything for today." : 'Nothing due today.'}</span><span className="small" style={{ color: '#c5c9be' }}>{t.dueToday ? 'Open Today' : 'Add a reminder and it shows up here.'}</span>
     </button>
   );
-  const dateTile = day ? <Link to={day.item.kind === 'mine' ? `dates/day/${day.item.id}` : 'dates'} className="stat volt"><span className="l">{day.item.title}</span><span><span className="num">{day.days === 0 ? 'Today' : day.days === 1 ? 'Tomorrow' : `${day.days} days`}</span></span></Link>
-    : <Link to="dates" className="stat volt"><span className="l">Dates</span><span className="num" style={{ fontSize: 21, lineHeight: '25px' }}>Add a birthday</span></Link>;
+  const dateTile = day ? <Link to={day.item.kind === 'mine' ? `dates/day/${day.item.id}` : 'dates'} className="stat volt">{!wide && <Icon name="gift" />}<span className="l">{day.item.title}</span><span><span className="num">{day.days === 0 ? 'Today' : day.days === 1 ? 'Tomorrow' : `${day.days} days`}</span></span></Link>
+    : <Link to="dates" className="stat volt">{!wide && <Icon name="gift" />}<span className="l">Dates</span><span className="num" style={{ fontSize: 21, lineHeight: '25px' }}>Add a birthday</span></Link>;
   const pinTile = <Link to="board" className="stat"><span className="row" style={{ justifyContent: 'space-between' }}><span className="l">Pinned</span><Icon name="pin" size={17} /></span><span className="num">{pinned}</span></Link>;
-  if (!wide) return <>{up}<div className="two">{pinTile}{dateTile}</div></>;
+  if (!wide) return <div className="bento">{up}{dateTile}</div>;
   return (
     <div className="hero3">
       {up}
@@ -138,7 +136,7 @@ function Hero({ wide, t, pinned }: { wide: boolean; t: ReturnType<typeof useToda
 function Cards({ notes, list }: { notes: Note[]; list?: boolean }) {
   const box = useRef<HTMLDivElement>(null);
   const [n, setN] = useState(innerWidth < 900 ? 2 : 3);
-  useEffect(() => { const ro = new ResizeObserver(([e]) => { const w = e.contentRect.width; setN(w < 330 ? 1 : w < 640 ? 2 : w < 980 ? 3 : 4); }); ro.observe(box.current!); return () => ro.disconnect(); }, []);
+  useEffect(() => { const ro = new ResizeObserver(([e]) => { const w = e.contentRect.width; setN(w < 280 ? 1 : w < 640 ? 2 : w < 980 ? 3 : 4); }); ro.observe(box.current!); return () => ro.disconnect(); }, []);
   if (list) return <div ref={box} className="nlist col gap8">{notes.map((x) => <Card key={x.id} n={x} list />)}</div>;
   // Shortest column next, by a rough height, so reading order stays close to the sort order.
   const cols: { h: number; v: Note[] }[] = Array.from({ length: n }, () => ({ h: 0, v: [] }));

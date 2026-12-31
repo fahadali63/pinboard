@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { Fragment, useEffect, useRef, useState } from 'react';
 import type { GoogleData } from '../../shared/google';
 import { go, openCapture, state, toast, tzNow, useStore } from '../lib/store';
 import { listNames } from '../lib/actions';
@@ -6,10 +6,10 @@ import { useCalendarEvents } from '../lib/calendar';
 import { connectGoogle, finishGoogle, tickTask, useGoogle } from '../lib/google';
 import { longDay, noteStamp, plural, relDay, toDateInput } from '../lib/format';
 import { asTodo } from '../lib/today';
-import { Check, Icon, Link, Ring, useWide } from './ui';
+import { Check, Icon, Link, Pane, Ring, useWide } from './ui';
 import { Sticker } from './art';
-import { BoardTabs, TopBar } from './Board';
-import { calendarEvs, dateEvs, Item, reminderEvs, Timeline } from './Reminders';
+import { TopBar } from './Board';
+import { calendarEvs, dateEvs, Item, reminderEvs, Timeline, type Ev } from './Reminders';
 import { useDays, useToday } from './data';
 
 type Today = ReturnType<typeof useToday>;
@@ -25,9 +25,12 @@ export function Dashboard() {
   const now = new Date();
   const evs = [...dateEvs(useDays(), now), ...calendarEvs(useCalendarEvents().events, now), ...reminderEvs(reminders, lists, now)];
   const fresh = !reminders.length && !evs.length && !g?.tasks.length && !g?.mail.length;
+  if (!wide && !fresh) return <Phone t={t} evs={evs} g={g} />;
+  const Body = wide ? Fragment : Pane;
   return (
     <div className="in">
-      {wide ? <div className="phead"><div><h1 className="h-xl">Dashboard</h1><p>{longDay()}</p></div></div> : <><TopBar title="Dashboard" /><BoardTabs on="dashboard" /></>}
+      {wide ? <div className="phead"><div><h1 className="h-xl">Dashboard</h1><p>{longDay()}</p></div></div> : <TopBar sub={longDay()} title="Dashboard" />}
+      <Body>
       {fresh && loading ? <div className="two" role="status" aria-label="Loading">{[0, 1, 2, 3].map((i) => <div key={i} className="sk" style={{ height: 108, borderRadius: 24 }} />)}</div>
         : fresh ? <><Fresh />{g?.ready && !g.connected && <Connect g={g} />}</> : <>
           <Stats t={t} />
@@ -36,6 +39,39 @@ export function Dashboard() {
             <div className="col gap16"><Progress t={t} /><Week t={t} />{g?.parts.includes('mail') && <Mail g={g} />}{g?.ready && !g.connected && <Connect g={g} />}</div>
           </div>
         </>}
+      </Body>
+    </div>
+  );
+}
+
+/** On a phone the whole day fits one screen: today and the week, four counts, and one list at a time below. */
+function Phone({ t, evs, g }: { t: Today; evs: Ev[]; g: ReturnType<typeof useGoogle> }) {
+  const [view, setView] = useState('next');
+  const part = t.total ? t.done.length / t.total : 0;
+  const max = Math.max(1, ...t.week.map((d) => d.count));
+  const list = [...t.overdue, ...t.open.filter((r) => !t.overdue.includes(r))].slice(0, 20);
+  const views: [string, string, number][] = [['next', 'Up next', t.open.length], ['day', 'Schedule', evs.length]];
+  if (g?.parts.includes('tasks')) views.push(['tasks', 'Google Tasks', g.tasks.length]);
+  if (g?.parts.includes('mail')) views.push(['mail', 'Email', g.mail.length]);
+  if (g?.ready && !g.connected) views.push(['google', 'Google', 0]);
+  const on = views.some(([k]) => k === view) ? view : 'next';
+  return (
+    <div className="in">
+      <TopBar sub={longDay()} title="Dashboard" />
+      <section className="today" aria-label="Today and this week">
+        <Ring value={part} size={104} stroke={12} track="rgb(255 255 255 / .16)"><b className="num" style={{ fontSize: 24 }}>{Math.round(part * 100)}%</b></Ring>
+        <div className="grow"><h2 className="h3">{!t.total ? 'Nothing due today' : t.dueToday ? `${t.done.length} of ${t.total} done` : 'All done today'}</h2>
+          <ol>{t.week.map((d) => <li key={+d.day} className={d.ahead === 0 ? 'td' : ''}><span className="sr">{longDay(d.day)}: {d.ahead > 0 ? 'still to come' : `${d.count} done`}</span><i aria-hidden="true" style={{ height: `${Math.max(12, (d.count / max) * 100)}%` }} className={d.count ? 'has' : ''} /><span aria-hidden="true">{d.day.toLocaleDateString(undefined, { weekday: 'narrow' })}</span></li>)}</ol></div>
+      </section>
+      <div className="four">{([['reminders', t.dueToday, 'Today', 'yellow'], ['reminders/schedule', t.later.length, 'Coming', 'blue'], ['reminders/all', t.open.length, 'Open', 'lilac'], ['reminders/done', t.done.length, 'Done', 'green']] as const).map(([to, n, l, c]) => <Link key={l} to={to} className={`paper-${c}`}><b className="num">{n}</b><span>{l}</span></Link>)}</div>
+      <div className="chips" role="group" aria-label="Show">{views.map(([k, l, n]) => <button key={k} className="chip" aria-pressed={on === k} onClick={() => setView(k)}>{l}{n > 0 && <span className="n">{n}</span>}</button>)}</div>
+      <Pane key={on}>
+        {on === 'next' && (list.length ? list.map((r) => <Item key={r.id} r={r} />) : <p className="card muted">Nothing left to do. Tap + when something comes up.</p>)}
+        {on === 'day' && <>{evs.length ? <Timeline evs={evs} today /> : <p className="card muted">Nothing on today.</p>}{g?.failed.includes('calendar') && <p className="hint" role="status">Google Calendar couldn't load. It tries again in a few minutes.</p>}</>}
+        {on === 'tasks' && g && <Tasks g={g} />}
+        {on === 'mail' && g && <Mail g={g} />}
+        {on === 'google' && g && <Connect g={g} />}
+      </Pane>
     </div>
   );
 }

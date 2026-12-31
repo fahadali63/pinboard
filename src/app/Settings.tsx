@@ -13,15 +13,17 @@ import { alertReach, alertState, disableAlerts, enableAlerts, type AlertState } 
 import { desktop, deviceWord, isAndroid, isMac, isNative, SITE, VERSION } from '../lib/platform';
 import { back, go, me, saveProfile, saveSettings, signOut, state, sync, toast, useStore, waitingNames, write, type Me } from '../lib/store';
 import { cityOf, clock, fmtSize, initials, plural, relDay, timeOf } from '../lib/format';
-import { Banner, confirm, Field, Icon, IB, Link, openMenu, prompt, Row, Seg, Switch, useWide } from './ui';
+import { Banner, confirm, Field, Icon, IB, Link, openMenu, Pane, prompt, Row, Seg, Switch, useWide } from './ui';
 import { Logo, Mark, Sticker, type IconName } from './art';
+import { TopBar } from './Board';
 import { ensureKey } from './notes/helpers';
 
 export const PAGES: [string, string, IconName][] = [['account', 'Account', 'user'], ['appearance', 'Appearance', 'palette'], ['notifications', 'Notifications', 'bell'], ['password', 'Notes password', 'lock'], ['calendars', 'Calendars', 'calendar'], ['data', 'Your data', 'cloud']];
 
-export function Settings() {
+export function Settings({ root }: { root?: boolean }) {
   const { path } = useStore((s) => s.route);
   const wide = useWide();
+  if (root) return <Menu />;
   const page = path[1] ?? (wide ? 'account' : '');
   const P = { account: Account, appearance: Appearance, notifications: Notifications, password: Password, calendars: Calendars, data: Data }[page];
   return P ? <P /> : <Menu />;
@@ -42,11 +44,10 @@ function Profile() {
 function Menu() {
   const owner = useStore((s) => s.session?.user.owner);
   const calendars = useStore((s) => s.profile.settings.calendars?.length ?? 0);
+  const tiles: [string, string, IconName, string, string?][] = [['settings/appearance', 'Appearance', 'palette', 'lilac'], ['settings/notifications', 'Notifications', 'bell', 'yellow'], ['settings/calendars', 'Calendars', 'calendar', 'blue', calendars ? `${calendars} connected` : undefined], ['dates/setup', 'Special days', 'gift', 'peach'], ['settings/password', 'Notes password', 'lock', 'green'], ['settings/data', 'Your data', 'cloud', 'sand'], ['help', 'Help', 'help', 'white'], ['about', 'About', 'info', 'white', `Version ${VERSION}`]];
   return (
-    <div className="in"><div className="mhead"><IB icon="chevron-left" label="Back" onClick={() => go('board')} /><h1 className="h1 grow">Settings</h1></div><Profile />
-      <div className="over">Preferences</div><Card><Row icon="palette" title="Appearance" to="settings/appearance" /><Row icon="bell" title="Notifications" to="settings/notifications" /><Row icon="calendar" title="Calendars" value={calendars || undefined} to="settings/calendars" /><Row icon="gift" title="Dates" to="dates/setup" /></Card>
-      <div className="over">Privacy and data</div><Card><Row icon="lock" title="Notes password" to="settings/password" /><Row icon="cloud" title="Your data" to="settings/data" />{owner && <Row icon="activity" title="Control center" to="control" />}</Card>
-      <div className="over">Help</div><Card><Row icon="help" title="Help" to="help" /><Row icon="info" title="About" value={`Version ${VERSION}`} to="about" /></Card></div>
+    <div className="in"><TopBar sub="Make it yours" title="Settings" /><Profile />
+      <Pane><div className="tiles">{tiles.map(([to, l, i, c, sub]) => <Link key={to} to={to} className={`paper-${c}`}><Icon name={i} size={22} /><span><b>{l}</b>{sub && <small>{sub}</small>}</span></Link>)}</div>{owner && <Card><Row icon="activity" title="Control center" to="control" /></Card>}</Pane></div>
   );
 }
 

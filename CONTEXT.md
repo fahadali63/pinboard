@@ -6,7 +6,7 @@ What Pinboard is, how it is put together, and why. Read this before changing the
 
 Pinboard keeps notes, reminders and important dates on one board. One codebase makes the website, the web app, a desktop app for Windows, Mac and Linux, and an Android app. It is free and has no ads or tracking.
 
-- **Version:** 3.1.1
+- **Version:** 3.2.0
 - **Live site:** <https://pinboardai.vercel.app>, with the app at `/app/`
 - **Design source:** the Figma file "Pinboard, Rebrand and Product Redesign", in its merged pages
 - **Server setup:** [INSTRUCTIONS.md](INSTRUCTIONS.md)
@@ -25,6 +25,7 @@ Pinboard keeps notes, reminders and important dates on one board. One codebase m
 | :-- | :-- |
 | `index.html`, `src/site` | The website, a static page |
 | `app/index.html`, `src/main.tsx`, `src/app` | The app's screens, React 19 |
+| `src/app/Pager.tsx` | The phone layout: main screens side by side, moved between by swiping |
 | `src/app/notes` | The editor (TipTap), drawing and scanning. Loaded only when a note opens |
 | `src/lib/store.ts` | All data and settings: zustand over IndexedDB, plus sync |
 | `src/lib/today.ts` | Counts for today and this week, and what falls on a day. The Board, Dashboard and Reminders all use it |
@@ -44,9 +45,19 @@ Pinboard keeps notes, reminders and important dates on one board. One codebase m
 
 Screens use hash routes: `#/board`, `#/dashboard`, `#/note/ID`, `#/reminders`, `#/dates`, `#/settings`, `#/control`, `#/signin` and so on. The website sends people who already use Pinboard to `/app/`. `/?site` always shows the website.
 
+## On a phone
+
+Below 900 px wide, the app is a row of screens that fill the display: Board, Dashboard, Reminders (Today, Lists, Schedule), Dates and Settings.
+
+- A main screen never scrolls. Its header, summary and bar stay put, and only a list inside a `Pane` moves. A new main screen has to fit 360 by 640 the same way.
+- A sideways swipe moves to the next screen, using the browser's own scroll snapping. Swipes replace the address, so Back does not step through them.
+- So on these screens a reminder cannot be swiped. In a single list, such as Flagged, swiping one still completes or snoozes it.
+- Neighbouring screens are drawn early and marked `inert`. A screen must not act on the address unless it is the one in front.
+- Everything else, such as a note or a settings page, opens on top, and the screen underneath keeps its place.
+
 ## Dashboard
 
-What is due, coming up, open and done, with up next, today's schedule and the week. It reads only what is on the device, so it needs no account and no connection. The Board stays the opening page. On a computer the Dashboard is in the side menu; on a phone it is a switch at the top of the Board, because a fifth place in the bottom bar does not fit.
+What is due, coming up, open and done, with up next, today's schedule and the week. It reads only what is on the device, so it needs no account and no connection. The Board stays the opening page. On a computer the Dashboard is in the side menu; on a phone it is the second screen.
 
 - Days are the device's calendar days, and weeks start on Monday. Subtasks are not counted.
 - A repeating reminder that is ticked moves on and leaves a finished copy, and the copy is what counts as done. Hourly ones leave no copy, so they are not counted. "Clear" in Done also removes them from the week.

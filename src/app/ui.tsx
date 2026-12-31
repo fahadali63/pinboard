@@ -1,5 +1,5 @@
 // Small shared pieces: buttons, dialogs, menus, switches, rings.
-import { useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode, type MouseEvent } from 'react';
+import { createContext, useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode, type MouseEvent } from 'react';
 import { createPortal } from 'react-dom';
 import { create } from 'zustand';
 import { Icon, type IconName } from './art';
@@ -7,6 +7,11 @@ import { dismissToast, go, useStore } from '../lib/store';
 
 const wideQ = matchMedia('(min-width: 900px)');
 export const useWide = () => useSyncExternalStore((f) => { wideQ.addEventListener('change', f); return () => wideQ.removeEventListener('change', f); }, () => wideQ.matches);
+
+/** True on the phone's main screens, where a sideways swipe moves between screens. */
+export const Paged = createContext(false);
+/** The part of a phone screen that moves when it holds more than fits. Everything around it stays put. */
+export const Pane = ({ children }: { children: ReactNode }) => <div className="pane">{children}</div>;
 
 /** Re-renders now and then, so "Up next" and "Overdue" stay true. */
 export function useTick(ms = 30e3) { const [n, set] = useState(0); useEffect(() => { const t = setInterval(() => set((x) => x + 1), ms); return () => clearInterval(t); }, [ms]); return n; }
