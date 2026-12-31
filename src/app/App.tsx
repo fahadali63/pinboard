@@ -9,6 +9,7 @@ import { Logo, Mark, Sticker, type IconName } from './art';
 import { AddBar, addFolder, Board, mainMenu } from './Board';
 import { newList, Reminders } from './Reminders';
 import { Dates } from './Dates';
+import { Money } from './Money';
 import { Pager, TABS } from './Pager';
 import { ShareIn } from './ShareIn';
 import { Join } from './Together';
@@ -101,6 +102,7 @@ function Main({ page }: { page: string }) {
     case 'google': return <GoogleBack />;
     case 'dashboard': return <Dashboard />;
     case 'dates': return <Dates />;
+    case 'money': return <Money />;
     case 'settings': return <Settings />;
     case 'control': return <Control />;
     case 'help': return <Help />;
@@ -112,7 +114,7 @@ function Main({ page }: { page: string }) {
   }
 }
 
-const SECTIONS = ['board', 'dashboard', 'reminders', 'dates'];
+const SECTIONS = ['board', 'dashboard', 'reminders', 'dates', 'money'];
 function Shell({ page }: { page: string }) {
   const wide = useWide();
   const path = useStore((s) => s.route.path);
@@ -135,6 +137,7 @@ function screen(tab: string) {
     case 'board': return <Board root />;
     case 'dashboard': return <Dashboard />;
     case 'dates': return <Dates root />;
+    case 'money': case 'money/khata': return <Money tab={tab} />;
     case 'settings': return <Settings root />;
     default: return <Reminders tab={tab.split('/')[1] ?? 'today'} />;
   }
@@ -167,12 +170,13 @@ function Side({ section }: { section: string }) {
     <nav className="side" aria-label="Main">
       <Logo size={26} on="dark" />
       <button className="sfind" onClick={openSearch}><Icon name="search" size={18} />Search<span className="kbd">{mod} K</span></button>
-      {([['board', 'Board', 'board', live.length], ['dashboard', 'Dashboard', 'activity', 0], ['reminders', 'Reminders', 'bell', t.dueToday], ['dates', 'Dates', 'gift', soon]] as const).map(([k, l, i, n]) => <Link key={k} to={k} aria-current={section === k ? 'page' : undefined}><Icon name={i} size={19} />{l}{n > 0 && <span className="n">{n}</span>}</Link>)}
+      {([['board', 'Board', 'board', live.length], ['dashboard', 'Dashboard', 'activity', 0], ['reminders', 'Reminders', 'bell', t.dueToday], ['dates', 'Dates', 'gift', soon], ['money', 'Money', 'wallet', 0]] as const).map(([k, l, i, n]) => <Link key={k} to={k} aria-current={section === k ? 'page' : undefined}><Icon name={i} size={19} />{l}{n > 0 && <span className="n">{n}</span>}</Link>)}
       {section === 'board' && <>{!!kinds.length && <><div className="over">About</div>{kinds.map(({ kind, count }) => <Link key={kind.id} to={`board/kind/${kind.id}`} aria-current={is(`board/kind/${kind.id}`)}><Icon name={kind.icon as IconName} size={18} /><span className="ell">{kind.label}</span><span className="n">{count}</span></Link>)}{unsorted > 0 && <Link to="board/kind/other" aria-current={is('board/kind/other')}><Icon name="inbox" size={18} /><span className="ell">Not sorted</span><span className="n">{unsorted}</span></Link>}</>}<div className="over">Folders<button aria-label="New folder" title="New folder" onClick={addFolder}><Icon name="plus" size={15} /></button></div>{sorted(s.folders).map((f) => <Link key={f.id} to={`board/folder/${f.id}`} aria-current={is(`board/folder/${f.id}`)}><Icon name="folder" size={18} /><span className="ell">{f.name}</span><span className="n">{live.filter((n) => n.folder_id === f.id).length}</span></Link>)}{!s.folders.length && <span className="small" style={{ padding: '0 12px', color: '#8d9287' }}>None yet</span>}
         {!!tags.length && <><div className="over">Tags</div>{tags.map((l) => <Link key={l} to={`board/tag/${encodeURIComponent(l)}`} aria-current={is(`board/tag/${l}`)}><Icon name="tag" size={18} />{l}</Link>)}</>}</>}
       {section === 'reminders' && <><div className="over">Smart lists</div>{([['reminders', 'Today', 'calendar', t.dueToday], ['reminders/schedule', 'Schedule', 'clock', 0], ['reminders/flagged', 'Flagged', 'flag', t.open.filter((r) => r.flagged).length], ['reminders/all', 'All', 'list', t.open.length], ['reminders/done', 'Done', 'circle-check', 0], ['reminders/habits', 'Habits', 'flame', 0]] as const).map(([to, l, i, n]) => <Link key={to} to={to} aria-current={is(to)}><Icon name={i} size={18} />{l}{n > 0 && <span className="n">{n}</span>}</Link>)}
         <div className="over">Lists<button aria-label="New list" title="New list" onClick={newList}><Icon name="plus" size={15} /></button></div>{sorted(s.lists).map((l) => <Link key={l.id} to={`reminders/list/${l.id}`} aria-current={is(`reminders/list/${l.id}`)}><i className="dotc" style={{ color: listColor(l.color), width: 10, height: 10, margin: '0 4px' }} /><span className="ell">{l.name}</span><span className="n">{t.open.filter((r) => r.list_id === l.id).length}</span></Link>)}</>}
       {section === 'dates' && <><div className="over">In Dates</div>{([['dates', 'Coming up', 'calendar'], ['dates/ideas', 'Ideas', 'gift'], ['dates/messages', 'Messages', 'chat'], ['dates/setup', 'Set up', 'settings']] as const).map(([to, l, i]) => <Link key={to} to={to} aria-current={is(to)}><Icon name={i} size={18} />{l}</Link>)}</>}
+      {section === 'money' && <><div className="over">In Money</div>{([['money', 'Spending', 'wallet'], ['money/khata', 'Khata', 'handshake']] as const).map(([to, l, i]) => <Link key={to} to={to} aria-current={is(to)}><Icon name={i} size={18} />{l}</Link>)}</>}
       {section === 'settings' && <><div className="over">Settings</div>{PAGES.map(([k, l, i]) => <Link key={k} to={`settings/${k}`} aria-current={is(`settings/${k}`) ?? (here === 'settings' && k === 'account' ? 'true' : undefined)}><Icon name={i} size={18} />{l}</Link>)}<Link to="help" aria-current={is('help')}><Icon name="help" size={18} />Help</Link><Link to="about" aria-current={is('about')}><Icon name="info" size={18} />About</Link></>}
       <span style={{ flex: 1, minHeight: 14 }} />
       {section !== 'settings' && <><Link to="board/archive" aria-current={is('board/archive')}><Icon name="archive" size={18} />Archive</Link><Link to="board/trash" aria-current={is('board/trash')}><Icon name="trash" size={18} />Recently Deleted</Link><Link to="settings"><Icon name="settings" size={18} />Settings</Link></>}

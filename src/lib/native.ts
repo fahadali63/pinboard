@@ -2,7 +2,7 @@
 // The Java side is android/app/src/main/java/app/netlify/pinboardai/PinboardPlugin.java.
 import { Capacitor, registerPlugin, type PluginListenerHandle } from '@capacitor/core';
 import type { Reminder } from '../../shared/types';
-import { go, openCapture, setState, state, useStore } from './store';
+import { go, openCapture, setState, state, toast, useStore } from './store';
 import { isAndroid } from './platform';
 
 type FromPhone = { open?: string; title?: string; text?: string; files?: { path: string; name: string; mime: string }[]; skipped?: number };
@@ -22,7 +22,7 @@ async function receive() {
   const x = await phone.take();
   if (x.open === 'add') { openCapture(); return; }
   if (x.open) { go(x.open); return; }
-  if (!x.text && !x.title && !x.files?.length) return;
+  if (!x.text && !x.title && !x.files?.length) { if (x.skipped) toast("That file couldn't be opened. It may be over 25 MB, or the other app did not allow it."); return; }
   const files = await Promise.all((x.files ?? []).map(async (f) => new File([await (await fetch(Capacitor.convertFileSrc(f.path))).blob()], f.name, { type: f.mime })));
   setState({ incoming: { title: x.title ?? '', text: x.text ?? '', files, skipped: x.skipped ?? 0 }, capture: false, search: false });
 }
@@ -34,8 +34,9 @@ let on = false;
 export function startNative() {
   if (!isAndroid || on) return;
   on = true;
-  void phone.addListener('incoming', () => void receive().catch((e) => console.warn('share', e)));
-  void receive().catch((e) => console.warn('share', e));
+  const get = () => void receive().catch((e) => { console.warn('share', e); toast("Couldn't open what was shared. Try again."); });
+  void phone.addListener('incoming', get);
+  get();
   let last = '';
   const show = () => { const items = JSON.stringify(upNext(state().reminders)); if (items !== last) { last = items; void phone.widget({ items }).catch((e) => console.warn('widget', e)); } };
   useStore.subscribe((a, b) => { if (a.reminders !== b.reminders) show(); });

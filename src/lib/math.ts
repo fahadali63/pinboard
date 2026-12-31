@@ -9,14 +9,17 @@ const FUNCS: Record<string, (...a: number[]) => number> = {
 };
 const CONSTS: Record<string, number> = { pi: Math.PI, π: Math.PI, e: Math.E };
 
+const plainDigits = (s: string) => s.replace(/[٠-٩]/g, (d) => String(d.charCodeAt(0) - 0x660)).replace(/[۰-۹]/g, (d) => String(d.charCodeAt(0) - 0x6f0));
+
 function lex(src: string): Tok[] | null {
-  const s = src.replace(/×/g, '*').replace(/(?<=[\d)]\s*)x(?=\s*[\d(.])/g, '*').replace(/÷/g, '/').replace(/−/g, '-').replace(/[$€£₹¥]/g, '');
+  const s = plainDigits(src).replace(/(?<![\p{L}\p{N}])(?:rs|pkr)\.?(?=[\s\d(-])|(?<=\d\s*)(?:rs|pkr|rupees?)(?!\p{L})\.?|(?<=\d)\/-/giu, ' ').replace(/₨|روپے/g, ' ').replace(/×/g, '*').replace(/(?<=[\d)]\s*)x(?=\s*[\d(.])/g, '*').replace(/÷/g, '/').replace(/−/g, '-').replace(/[$€£₹¥]/g, '');
   const out: Tok[] = [];
   let i = 0;
   while (i < s.length) {
     const c = s[i];
     if (/\s/.test(c)) { i++; continue; }
-    const num = /^(\d{1,3}(,\d{3})+(\.\d+)?|\d*\.?\d+(e[+-]?\d+)?)/i.exec(s.slice(i));
+    // Both ways of grouping: 100,000 and 1,00,000.
+    const num = /^(\d{1,3}(,\d{2,3})*,\d{3}(?!\d)(\.\d+)?|\d*\.?\d+(e[+-]?\d+)?)/i.exec(s.slice(i));
     if (num && /[\d.]/.test(c)) { out.push({ t: 'num', v: num[0].replace(/,/g, '') }); i += num[0].length; continue; }
     const id = /^[\p{L}_][\p{L}\p{N}_]*/u.exec(s.slice(i));
     if (id) { out.push({ t: 'id', v: id[0].toLowerCase() }); i += id[0].length; continue; }
@@ -101,17 +104,37 @@ export function formatNumber(n: number, currency = '') {
   return currency ? (n < 0 ? `-${currency}${s.slice(1)}` : `${currency}${s}`) : s;
 }
 
+/**
+ * A sum with words in front, such as "Bilal: 470+620" or "Lunch 500 + 200". Everything after a colon, or else the
+ * longest ending that is a sum by itself. It has to start a new number, so "3 apples + 2" is not read as 2.
+ */
+function trailing(src: string, vars: Record<string, number>): number | null {
+  const s = plainDigits(src), colon = s.lastIndexOf(':');
+  if (colon >= 0 && !/\d\s*$/.test(s.slice(0, colon))) { const v = evaluate(s.slice(colon + 1), vars); if (v !== null) return v; }
+  for (const m of s.matchAll(/(?<=[\p{L}:;,.)\-–]\s*|\s)(?=(?:rs\.?\s*|[₨$€£₹¥]\s*)?[\d(])/giu)) {
+    // What comes before must be words, not half of the sum.
+    if (!m.index || /[+*/^×÷=(]\s*$|\d\s*[-−–x%.,]\s*$/i.test(s.slice(0, m.index))) continue;
+    const v = evaluate(s.slice(m.index), vars);
+    if (v !== null) return v;
+  }
+  return null;
+}
+/** A number on its own, with or without its currency. */
+function bare(s: string) { const t = plainDigits(s).replace(/rs\.?|pkr|[₨$€£₹¥\s]|\/-/gi, ''); return /^\d[\d.,]*$/.test(t) ? parseFloat(t.replace(/,/g, '')) : null; }
 export type MathLine = { kind: 'result'; value: string } | { kind: 'assign'; name: string } | null;
 
 /** Evaluates lines top to bottom so variables flow down the note. */
 export function evaluateLines(lines: string[]): MathLine[] {
   const vars: Record<string, number> = {};
   return lines.map((line) => {
-    const cur = /[$€£₹¥]/.exec(line)?.[0] ?? '';
+    const cur = /[$€£₹¥]/.exec(line)?.[0] ?? (/(?<!\p{L})rs\.?\s*\d|₨/iu.test(line) ? 'Rs ' : '');
+    // "total = 5 + 5 = 10", with its answer kept in the note, still names a value.
+    const kept = /^(\s*[\p{L}_][\p{L}\p{N}_ ]{0,30}?\s*=[^=]+)=\s*(?:rs\.?\s*)?[-$€£₹¥]*[\d.,]+\s*$/iu.exec(line);
+    if (kept) line = kept[1];
     const assign = /^\s*([\p{L}_][\p{L}\p{N}_ ]{0,30}?)\s*=\s*([^=]+?)\s*(=\s*)?$/u.exec(line);
     if (assign && !/^\d/.test(assign[1])) {
       const name = assign[1].trim().toLowerCase().replace(/\s+/g, '_');
-      const v = evaluate(assign[2], vars) ?? (/^[\d.,]+$/.test(assign[2].replace(/[$€£₹¥\s]/g, '')) ? parseFloat(assign[2].replace(/[^\d.-]/g, '')) : null);
+      const v = evaluate(assign[2], vars) ?? bare(assign[2]);
       if (v !== null && Number.isFinite(v)) {
         vars[name] = v;
         return assign[3] !== undefined ? { kind: 'result', value: formatNumber(v, cur) } : { kind: 'assign', name };
@@ -125,7 +148,7 @@ export function evaluateLines(lines: string[]): MathLine[] {
         const k = m.trim().toLowerCase().replace(/\s+/g, '_');
         return k in vars ? k : m;
       });
-      const v = evaluate(expr, vars);
+      const v = evaluate(expr, vars) ?? trailing(expr, vars);
       if (v !== null) return { kind: 'result', value: formatNumber(v, cur) };
     }
     return null;

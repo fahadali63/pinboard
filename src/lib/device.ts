@@ -14,10 +14,10 @@ const SRClass = (window as unknown as { SpeechRecognition?: new () => SR; webkit
 export const canDictate = Boolean(SRClass) && !isAndroid && !window.pinboardDesktop;
 
 /** Live dictation via the browser's speech engine. Returns a stop function. */
-export function dictate(onText: (text: string, final: boolean) => void, onEnd: (err?: string) => void) {
+export function dictate(onText: (text: string, final: boolean) => void, onEnd: (err?: string) => void, lang = navigator.language || 'en-US') {
   if (!SRClass) { onEnd('unsupported'); return () => undefined; }
   const r = new SRClass();
-  r.lang = navigator.language || 'en-US';
+  r.lang = lang;
   r.interimResults = true;
   r.continuous = false;
   r.onresult = (e) => {

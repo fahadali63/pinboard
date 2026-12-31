@@ -1,12 +1,13 @@
 // One file with everything, and the way back in. Nothing in a backup file is trusted: every field is checked.
-import type { Folder, KeepDate, Note, Reminder, ReminderList, Table } from '../../shared/types';
+import { categoryOf, MAX_AMOUNT } from '../../shared/money';
+import { MONEY, type Folder, type KeepDate, type MoneyTable, type Note, type Reminder, type ReminderList, type Table } from '../../shared/types';
 import { docToPlain, hashtags, notePreview } from '../../shared/doc';
 import { all, type FileRec } from './idb';
 import { putFile, readFile } from './files';
 import { state, write } from './store';
 
 type Row = Record<string, unknown> & { id: string };
-export type Backup = { app: 'pinboard'; exported_at: string; notes: Row[]; folders: Row[]; reminders: Row[]; lists: Row[]; dates: Row[]; settings?: { lockCheck?: LockCheck | null }; files?: { id: string; name: string; mime: string; kind: string; data: string }[] };
+export type Backup = { app: 'pinboard'; exported_at: string; notes: Row[]; folders: Row[]; reminders: Row[]; lists: Row[]; dates: Row[]; people?: Row[]; entries?: Row[]; expenses?: Row[]; settings?: { lockCheck?: LockCheck | null }; files?: { id: string; name: string; mime: string; kind: string; data: string }[] };
 export type LockCheck = { salt: string; iv: string; data: string };
 /** A bigger file than this cannot be read back in one go. */
 export const MAX_FILES = 150_000_000;
@@ -16,7 +17,7 @@ const asData = (b: Blob) => new Promise<string>((res, rej) => { const r = new Fi
 /** `notes` are passed in, because locked ones may have been opened for the file. */
 export async function makeBackup(notes: Note[]): Promise<{ blob: Blob; left: number }> {
   const s = state();
-  const parts: BlobPart[] = [JSON.stringify({ app: 'pinboard', version: 2, exported_at: new Date().toISOString(), notes, folders: s.folders, reminders: s.reminders, lists: s.lists.map(({ shared: _s, ...l }) => l), dates: s.dates, settings: { lockCheck: s.profile.settings.lockCheck ?? null } }).slice(0, -1), ',"files":['];
+  const parts: BlobPart[] = [JSON.stringify({ app: 'pinboard', version: 2, exported_at: new Date().toISOString(), notes, folders: s.folders, reminders: s.reminders, lists: s.lists.map(({ shared: _s, ...l }) => l), dates: s.dates, people: s.people, entries: s.entries, expenses: s.expenses, settings: { lockCheck: s.profile.settings.lockCheck ?? null } }).slice(0, -1), ',"files":['];
   const want = [...new Set(notes.flatMap((n) => n.files ?? []))];
   let size = 0, left = 0, first = true;
   for (const id of want) {
@@ -42,7 +43,7 @@ const strs = (v: unknown, n: number, max = 80) => (Array.isArray(v) ? v.filter((
 const obj = (v: unknown) => (v && typeof v === 'object' && !Array.isArray(v) ? v as Record<string, unknown> : null);
 const now = () => new Date().toISOString();
 
-const clean: { [T in Exclude<Table, 'profile'>]: (r: Row) => Record<string, unknown> | null } = {
+const clean: { [T in Exclude<Table, 'profile' | MoneyTable>]: (r: Row) => Record<string, unknown> | null } = {
   folders: (r) => ({ name: str(r.name, 60) || 'Folder', parent_id: null, sort: num(r.sort), created_at: when(r.created_at) ?? now() }) satisfies Omit<Folder, 'id'>,
   lists: (r) => ({ name: str(r.name, 60) || 'List', color: str(r.color, 20) || 'blue', sort: num(r.sort), created_at: when(r.created_at) ?? now() }) satisfies Omit<ReminderList, 'id'>,
   notes: (r) => {
@@ -72,6 +73,14 @@ const clean: { [T in Exclude<Table, 'profile'>]: (r: Row) => Record<string, unkn
   },
 };
 
+const DAY = /^\d{4}-\d{2}-\d{2}$/;
+const rupees = (v: unknown, signed = false) => { const n = Math.round(num(v)); return n && Math.abs(n) <= MAX_AMOUNT && (signed || n > 0) ? n : null; };
+const money: { [T in MoneyTable]: (r: Row) => Record<string, unknown> | null } = {
+  people: (r) => (str(r.name).trim() ? { name: str(r.name, 80).trim(), phone: strOr(r.phone, 30), created_at: when(r.created_at) ?? now() } : null),
+  entries: (r) => { const amount = rupees(r.amount, true), person_id = idOr(r.person_id); return amount && person_id && DAY.test(str(r.day)) ? { person_id, amount, note: strOr(r.note, 200), day: str(r.day), created_at: when(r.created_at) ?? now() } : null; },
+  expenses: (r) => { const amount = rupees(r.amount); return amount && DAY.test(str(r.day)) ? { title: str(r.title, 80), amount, category: categoryOf(str(r.category)).id, day: str(r.day), note: strOr(r.note, 200), source: 'typed', created_at: when(r.created_at) ?? now() } : null; },
+};
+
 export function parseBackup(text: string): Backup {
   let b: Backup;
   try { b = JSON.parse(text); } catch { throw new Error("That file can't be read. Choose the one Pinboard made with Export everything."); }
@@ -80,12 +89,12 @@ export function parseBackup(text: string): Backup {
 }
 
 type Put = { t: Exclude<Table, 'profile'>; id: string; patch: Record<string, unknown>; whole: true };
-export type Plan = { put: Put[]; added: Record<'notes' | 'reminders' | 'dates', number>; updated: number; same: number; locked: Put[]; files: NonNullable<Backup['files']> };
+export type Plan = { put: Put[]; added: Record<'notes' | 'reminders' | 'dates' | 'money', number>; updated: number; same: number; locked: Put[]; files: NonNullable<Backup['files']> };
 
 /** Works out what the file would change. Newer things on this device are kept, and nothing is ever deleted. */
 export function planRestore(b: Backup): Plan {
   const s = state();
-  const plan: Plan = { put: [], added: { notes: 0, reminders: 0, dates: 0 }, updated: 0, same: 0, locked: [], files: [] };
+  const plan: Plan = { put: [], added: { notes: 0, reminders: 0, dates: 0, money: 0 }, updated: 0, same: 0, locked: [], files: [] };
   const rows = (v: unknown) => (Array.isArray(v) ? v.slice(0, 50_000) : []).filter((r): r is Row => !!r && typeof r === 'object' && typeof r.id === 'string' && ID.test(r.id));
   const moved = new Map<string, string>();
   // A list or folder with the same name is the same one, also on a new device where it was made again.
@@ -106,6 +115,17 @@ export function planRestore(b: Backup): Plan {
     const put: Put = { t, id: r.id, patch: row, whole: true };
     plan.put.push(put);
     if (row.locked) plan.locked.push(put);
+  }
+  // Khata and expenses. Someone with the same name is the same person.
+  for (const t of MONEY) for (const r of rows(b[t])) {
+    const row = money[t](r);
+    if (!row) continue;
+    if ((s[t] as { id: string }[]).some((x) => x.id === r.id)) { plan.same++; continue; }
+    if (t === 'people') { const twin = s.people.find((p) => p.name.toLowerCase() === String(row.name).toLowerCase()); if (twin) { moved.set(r.id, twin.id); continue; } }
+    if (t === 'entries') row.person_id = moved.get(row.person_id as string) ?? row.person_id;
+    if (t === 'entries' && ![...s.people, ...plan.put.filter((p) => p.t === 'people')].some((p) => p.id === row.person_id)) continue;
+    if (t !== 'people') plan.added.money++;
+    plan.put.push({ t, id: r.id, patch: row, whole: true });
   }
   const wanted = new Set(plan.put.flatMap((p) => (p.t === 'notes' ? p.patch.files as string[] : [])));
   plan.files = (Array.isArray(b.files) ? b.files : []).filter((f) => f && typeof f.id === 'string' && wanted.has(f.id) && typeof f.data === 'string');

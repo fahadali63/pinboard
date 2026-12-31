@@ -1,7 +1,7 @@
 import { Node, Extension, mergeAttributes } from '@tiptap/core';
 import { ReactNodeViewRenderer, NodeViewWrapper, type NodeViewProps } from '@tiptap/react';
-import { Plugin, PluginKey } from '@tiptap/pm/state';
-import { Decoration, DecorationSet } from '@tiptap/pm/view';
+import { Plugin, PluginKey, TextSelection } from '@tiptap/pm/state';
+import { Decoration, DecorationSet, type EditorView } from '@tiptap/pm/view';
 import type { Node as PMNode } from '@tiptap/pm/model';
 import { useEffect, useRef, useState } from 'react';
 import { Icon, IB } from '../ui';
@@ -132,36 +132,62 @@ type Hit = { end: number; value: string };
 const mathKey = new PluginKey<{ deco: DecorationSet; hits: Hit[] }>('math');
 
 function compute(doc: PMNode) {
-  const blocks: { text: string; end: number; start: number }[] = [];
+  // A line ends at the end of its paragraph or at a line break inside it, as in text pasted from a chat.
+  const lines: { text: string; start: number; end: number }[] = [];
   doc.descendants((n, pos) => {
-    if (n.isTextblock && n.type.name !== 'codeBlock') { blocks.push({ text: n.textContent, start: pos + 1, end: pos + 1 + n.content.size }); return false; }
-    return true;
+    if (!n.isTextblock || n.type.name === 'codeBlock') return !n.isTextblock;
+    let line = { text: '', start: pos + 1, end: pos + 1 };
+    n.forEach((c, at) => {
+      if (c.type.name === 'hardBreak') { lines.push(line); line = { text: '', start: pos + 1 + at + c.nodeSize, end: pos + 1 + at + c.nodeSize }; }
+      else { line.text += c.isText ? c.text : ' '.repeat(c.nodeSize); line.end = pos + 1 + at + c.nodeSize; }
+    });
+    lines.push(line);
+    return false;
   });
-  const results = evaluateLines(blocks.map((b) => b.text));
+  const results = evaluateLines(lines.map((b) => b.text));
   const decos: Decoration[] = [];
   const hits: Hit[] = [];
   results.forEach((r, i) => {
-    const b = blocks[i];
-    if (r?.kind === 'result') {
-      hits.push({ end: b.end, value: r.value });
-      decos.push(Decoration.widget(b.end, () => {
-        const s = document.createElement('span');
-        s.className = 'math-result';
-        s.textContent = r.value;
-        const k = document.createElement('kbd');
-        k.textContent = 'Tab';
-        s.appendChild(k);
-        return s;
-      }, { side: 1, key: `m${b.end}:${r.value}` }));
-    }
+    const b = lines[i];
+    if (r?.kind !== 'result') return;
+    hits.push({ end: b.end, value: r.value });
+    decos.push(Decoration.widget(b.end, () => {
+      const s = document.createElement('span');
+      s.className = 'math-result';
+      s.dataset.end = String(b.end);
+      s.title = 'Keep this answer';
+      s.textContent = r.value;
+      const k = document.createElement('kbd');
+      k.textContent = 'Tab';
+      s.appendChild(k);
+      return s;
+    }, { side: 1, key: `m${b.end}:${r.value}` }));
   });
-  for (const b of blocks) {
+  for (const b of lines) {
     for (const m of b.text.matchAll(/(^|\s)(#[\p{L}\p{N}_-]{1,40})/gu)) {
       const from = b.start + (m.index ?? 0) + m[1].length;
       decos.push(Decoration.inline(from, from + m[2].length, { class: 'hashtag' }));
     }
   }
   return { deco: DecorationSet.create(doc, decos), hits };
+}
+
+/** Writes the answer into the note, in the same style as the sum before it. */
+function keep(view: EditorView, hit: Hit) {
+  const { state } = view;
+  const gap = /\s$/.test(state.doc.textBetween(Math.max(0, hit.end - 1), hit.end)) ? '' : ' ';
+  const text = `${gap}${hit.value}`;
+  const tr = state.tr.insert(hit.end, state.schema.text(text, state.doc.resolve(hit.end).marks()));
+  view.dispatch(tr.setSelection(TextSelection.create(tr.doc, hit.end + text.length)));
+}
+/** The answer under a tap: on it, or in the empty space next to it on the same line. */
+function touched(view: EditorView, e: MouseEvent): Hit | null {
+  if (!view.editable || e.button) return null;
+  for (const el of view.dom.querySelectorAll<HTMLElement>('.math-result')) {
+    const r = el.getBoundingClientRect();
+    if (e.clientX >= r.left - 6 && e.clientY >= r.top - 5 && e.clientY <= r.bottom + 5) return mathKey.getState(view.state)?.hits.find((h) => h.end === Number(el.dataset.end)) ?? null;
+  }
+  return null;
 }
 
 export const MathAndTags = Extension.create({
@@ -173,7 +199,14 @@ export const MathAndTags = Extension.create({
         init: (_, { doc }) => compute(doc),
         apply: (tr, prev) => (tr.docChanged ? compute(tr.doc) : prev),
       },
-      props: { decorations: (state) => mathKey.getState(state)?.deco },
+      props: {
+        decorations: (state) => mathKey.getState(state)?.deco,
+        handleDOMEvents: {
+          // The cursor stays where it is until the tap ends, and the keyboard does not jump.
+          mousedown: (view, e) => { if (!touched(view, e)) return false; e.preventDefault(); return true; },
+          click: (view, e) => { const hit = touched(view, e); if (!hit) return false; e.preventDefault(); keep(view, hit); return true; },
+        },
+      },
     })];
   },
   addKeyboardShortcuts() {
@@ -184,8 +217,7 @@ export const MathAndTags = Extension.create({
         if (!empty) return false;
         const hit = mathKey.getState(state)?.hits.find((h) => h.end === from);
         if (!hit) return false;
-        // Commit the result as text, Apple-Notes style.
-        editor.chain().insertContent(` ${hit.value}`).run();
+        keep(editor.view, hit);
         return true;
       },
     };

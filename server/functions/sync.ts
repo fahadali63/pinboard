@@ -1,4 +1,4 @@
-// POST /api/sync { since, changes: [{ t, id, op, patch }] } → { rows, cursor, more }
+// POST /api/sync { since, changes: [{ t, id, op, patch }], v } → { rows, cursor, more }   v 2 and up also gets Money
 // Saves what a device changed, then returns everything newer than `since`. Edits are merged field by
 // field, so ticking an item on the phone and renaming the list on a laptop both survive.
 import type { AnyBulkWriteOperation } from 'mongodb';
@@ -6,7 +6,7 @@ import { db, nextRev, type RowDoc } from '../lib/db.ts';
 import { handler, json, requireUser } from '../lib/env.ts';
 import { removeFiles } from '../lib/files.ts';
 import { spreading } from '../lib/share.ts';
-import { TABLES, type Change } from '../../shared/types.ts';
+import { MONEY, TABLES, type Change } from '../../shared/types.ts';
 
 const ID = /^[A-Za-z0-9_-]{1,64}$/;
 const FIELD = /^[a-z][a-z0-9_]{0,40}$/;
@@ -32,7 +32,7 @@ export default handler(async (req) => {
   if (req.method !== 'POST') return json({ error: 'POST only' }, 405);
   const user = await requireUser(req);
   if (user instanceof Response) return user;
-  const body = await req.json().catch(() => null) as { since?: number; changes?: unknown } | null;
+  const body = await req.json().catch(() => null) as { since?: number; changes?: unknown; v?: number } | null;
   const changes = cleanChanges(body?.changes ?? []);
   const since = Number.isInteger(body?.since) && body!.since! >= 0 ? body!.since! : 0;
   if (!body || !changes) return json({ error: 'Bad request' }, 400);
@@ -68,7 +68,7 @@ export default handler(async (req) => {
   // Two devices can save at the same moment and finish out of order. Rows written in the last minute
   // are sent again so none is skipped; the app ignores revisions it already has.
   const fresh = new Date(Date.now() - 60e3);
-  const found = d.rows.find({ user: user.id, $or: [{ rev: { $gt: since } }, { rev: { $gt: since - 200 }, at: { $gt: fresh } }] }, { projection: { _id: 0, user: 0, at: 0, sent: 0, early: 0 } }).sort({ rev: 1 }).limit(PAGE + 1);
+  const found = d.rows.find({ user: user.id, ...(Number(body.v) >= 2 ? {} : { t: { $nin: [...MONEY] } }), $or: [{ rev: { $gt: since } }, { rev: { $gt: since - 200 }, at: { $gt: fresh } }] }, { projection: { _id: 0, user: 0, at: 0, sent: 0, early: 0 } }).sort({ rev: 1 }).limit(PAGE + 1);
   const rows: Omit<RowDoc, '_id' | 'user' | 'at'>[] = [];
   let bytes = 0, more = false;
   for await (const r of found) {

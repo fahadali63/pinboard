@@ -368,3 +368,11 @@ test('a shared list: everyone sees changes, private things stay private', { skip
   await call('me', '/api/me', undefined, ann, 'DELETE');
   assert.ok(await live(ben, 'tea')); assert.equal((await live(ben, 'food'))!.shared, null);
 });
+
+test('money only goes to apps that know it', { skip }, async () => {
+  const { token } = await signIn('money@example.com');
+  const ask = async (v?: number, changes: object[] = []) => (await call('sync', '/api/sync', { since: 0, changes, ...(v ? { v } : {}) }, token)).data as { rows: { t: string }[]; cursor: number };
+  await ask(2, [note('n1'), { t: 'people', id: 'p1', op: 'set', patch: { name: 'Bilal', phone: null, created_at: 'now' } }, { t: 'entries', id: 'e1', op: 'set', patch: { person_id: 'p1', amount: 500, note: null, day: '2026-12-31', created_at: 'now' } }, { t: 'expenses', id: 'x1', op: 'set', patch: { title: 'Chai', amount: 100, category: 'Food', day: '2026-12-31', created_at: 'now' } }]);
+  assert.deepEqual((await ask()).rows.map((r) => r.t), ['notes']);
+  assert.deepEqual((await ask(2)).rows.map((r) => r.t).sort(), ['entries', 'expenses', 'notes', 'people']);
+});

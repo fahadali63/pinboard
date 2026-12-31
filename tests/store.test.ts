@@ -158,3 +158,19 @@ test('a failed sync loses no edits', async () => {
   assert.deepEqual([r.title, r.flagged], ['Newer', true]);
   assert.deepEqual(disk.ops, []);
 });
+
+test('an updated app fetches the kinds of rows it could not have before, once', async () => {
+  const { disk, server } = await device();
+  // As an older version left it: in step with the account, but with no word of what it understands.
+  disk.tables.get('meta')!.rows.delete(JSON.stringify('schema'));
+  server.save([{ t: 'people', id: 'p1', op: 'set', patch: { name: 'Bilal', phone: null, created_at: 'x' } }]);
+  disk.tables.get('meta')!.rows.set(JSON.stringify('cursor'), { key: 'cursor', value: 99 });
+  const app = await open(disk, server, { signedIn: true });
+  assert.deepEqual(app.state().people.map((p) => p.name), ['Bilal']);
+  assert.deepEqual(names(app.state().lists as never), ['Groceries', 'Reminders']);
+  const since: number[] = [], real = server.fetch;
+  server.fetch = async (u, i) => { since.push(JSON.parse(String(i!.body)).since); return real(u, i); };
+  const again = await open(disk, server, { signedIn: true });
+  assert.ok(since.every((n) => n > 0), String(since));
+  assert.equal(again.state().people.length, 1);
+});

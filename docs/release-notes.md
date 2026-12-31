@@ -17,6 +17,9 @@ Save from any app, find things by what they are about, share lists, and swipe be
 **New in 3.2**
 
 - Share to Pinboard: send a link, photo, PDF or text from any Android app. You see what it is and where it goes before it is saved. On a computer, drop a file or paste.
+- Money: type or say “500 chai aur 1200 petrol kal” and it becomes two expenses, with monthly totals, limits and an export for spreadsheets.
+- Khata: who owes you and whom you owe. Tap plus or minus, and the balance and history keep themselves.
+- Sums in notes work with words in front, such as “Bilal: 470+620-500=”. Tap the answer, or next to it, to keep it as text.
 - Sorted by meaning: Recipes, Money, Places and trips, Health and more, whatever a thing is made of. Hold a note to change its place.
 - Shared lists: invite people to a reminder list with a link. Needs an account.
 - Habits with streaks, on the Dashboard and in Reminders.
@@ -24,7 +27,7 @@ Save from any app, find things by what they are about, share lists, and swipe be
 - Templates for meetings, trips, recipes, budgets and more, in the + sheet.
 - Restore from a backup. Exports now include photos, scans and recordings.
 - Android: open locked notes with your fingerprint or face.
-- On a phone, swipe left or right to move between Board, Dashboard, Reminders, Dates and Settings.
+- On a phone, swipe left or right to move between Board, Dashboard, Reminders, Dates, Money and Settings.
 - Each screen fits the display. The top and the bar stay put, and only long lists move.
 - A fresh look for every main screen, with its own colour, and a Dashboard that shows the day and the week at a glance.
 - Coming back from a note keeps your place on the Board.

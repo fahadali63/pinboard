@@ -106,6 +106,8 @@ export type ProfileSettings = {
   calendarFeed?: string | null;
   /** Calendars shown in Pinboard: private iCal addresses of the person's own calendars. */
   calendars?: { id: string; name: string; url: string; color?: string }[];
+  /** Money: a monthly limit for a category of spending, in whole rupees. */
+  limits?: Record<string, number>;
   /** The notifications onboarding was shown (turned on or Not now). */
   notifyAsked?: boolean;
 };
@@ -127,8 +129,11 @@ export type DocNode = {
 export type Doc = DocNode & { type: 'doc' };
 
 /** Things that sync between devices, one collection per kind. */
-export type Table = 'folders' | 'notes' | 'reminders' | 'lists' | 'dates' | 'profile';
-export const TABLES: readonly Table[] = ['folders', 'notes', 'reminders', 'lists', 'dates', 'profile'];
+export type Table = 'folders' | 'notes' | 'reminders' | 'lists' | 'dates' | 'profile' | MoneyTable;
+/** Added in 3.2. Older apps stop syncing when they get a kind they don't know, so these only go to apps that ask. */
+export type MoneyTable = 'people' | 'entries' | 'expenses';
+export const MONEY: readonly MoneyTable[] = ['people', 'entries', 'expenses'];
+export const TABLES: readonly Table[] = ['folders', 'notes', 'reminders', 'lists', 'dates', 'profile', ...MONEY];
 
 export type Change = { t: Table; id: string; op: 'set' | 'del'; patch?: Record<string, unknown> };
 export type SyncRow = { t: Table; id: string; rev: number; deleted?: boolean; data?: Record<string, unknown> };

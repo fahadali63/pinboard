@@ -46,7 +46,7 @@ try {
   await sleep(1500);
   const id = /_id=(\d+)/.exec(adb('shell', 'content', 'query', '--uri', 'content://media/external/images/media', '--projection', '_id').toString())?.[1];
   if (!id) throw new Error('The test photo did not reach the gallery.');
-  adb('shell', `am start -W -a android.intent.action.SEND -t image/png -n ${ID}/.MainActivity --eu android.intent.extra.STREAM content://media/external/images/media/${id} --grant-read-uri-permission`);
+  console.log(adb('shell', `am start -W -a android.intent.action.SEND -t image/png -n ${ID}/.MainActivity --eu android.intent.extra.STREAM content://media/external/images/media/${id} 2>&1`).toString());
   await page.locator('.incoming img').waitFor();
   await sleep(1200); shot('share-photo');
   await page.getByRole('button', { name: 'Money', exact: true }).click();

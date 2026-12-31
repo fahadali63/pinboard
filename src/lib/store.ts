@@ -2,6 +2,7 @@
 // With an account it also goes into a queue that syncs; without one it simply stays here.
 import { create } from 'zustand';
 import type { Folder, KeepDate, Note, Profile, ProfileSettings, Reminder, ReminderList, SyncRow, Table } from '../../shared/types';
+import type { Entry, Expense, Person } from '../../shared/money';
 import { nextDue } from '../../shared/recur';
 import { tick } from '../../shared/habits';
 import { guessTimezone, localParts, ymdOf } from '../../shared/time';
@@ -18,7 +19,7 @@ export type Seed = { text?: string; voice?: boolean } | null;
 export type Tool = 'scan' | 'draw' | 'record';
 export type Route = { path: string[]; query: URLSearchParams };
 
-type Data = { folders: Folder[]; notes: Note[]; reminders: Reminder[]; lists: ReminderList[]; dates: KeepDate[]; profile: Profile };
+type Data = { folders: Folder[]; notes: Note[]; reminders: Reminder[]; lists: ReminderList[]; dates: KeepDate[]; profile: Profile; people: Person[]; entries: Entry[]; expenses: Expense[] };
 type State = Data & {
   ready: boolean;
   /** The first-run screens were passed: with an account or without one. */
@@ -50,11 +51,12 @@ const parseRoute = (): Route => {
   return { path: p.split('/').filter(Boolean).map((x) => { try { return decodeURIComponent(x); } catch { return x; } }), query: new URLSearchParams(q ?? '') };
 };
 const emptyProfile = (): Profile => ({ display_name: null, timezone: guessTimezone(), settings: {} });
+const blank = (): Data => ({ folders: [], notes: [], reminders: [], lists: [], dates: [], profile: emptyProfile(), people: [], entries: [], expenses: [] });
 const started = () => { try { return localStorage.getItem('pinboard.started') === '1'; } catch { return false; } };
 
 export const useStore = create<State>(() => ({
   ready: false, started: started(), session: getSession(), expired: false, config: null,
-  folders: [], notes: [], reminders: [], lists: [], dates: [], profile: emptyProfile(),
+  ...blank(),
   online: navigator.onLine, syncing: false, firstSync: false, syncError: null, lastSync: null, waiting: 0,
   route: parseRoute(), capture: false, search: false, tool: null, incoming: null, toasts: [], update: null,
 }));
@@ -95,6 +97,9 @@ let inflight = new Map<string, OpRec>();
 /** The account this device's data belongs to; null while it is used without one. */
 let owner: string | null = null;
 let cursor = 0;
+/** Raised when the app learns new kinds of rows. Then everything is asked for once more: the server held those back. */
+const SCHEMA = 2;
+let refill = true;
 
 const bc = 'BroadcastChannel' in window ? new BroadcastChannel('pinboard') : null;
 type Msg = { t: Table; id: string; data: Record<string, unknown> | null }[] | 'signout';
@@ -195,6 +200,7 @@ export function sync(): Promise<void> {
     set({ syncing: true });
     try {
       await round();
+      if (refill) { refill = false; await idb.setMeta('schema', SCHEMA); }
       retry = 0;
       set({ syncError: null, lastSync: Date.now(), firstSync: false });
       void uploadWaiting().catch((e: ApiError) => { if (e.code === 'full') toast(e.message); });
@@ -239,7 +245,7 @@ async function round() {
 async function pull(batch: OpRec[]) {
   let changes = batch.map(({ t, id, op, patch }) => ({ t, id, op, ...(patch ? { patch } : {}) }));
   for (let more = true; more;) {
-    const out = await api<{ rows: SyncRow[]; cursor: number; more: boolean }>('/api/sync', { since: cursor, changes });
+    const out = await api<{ rows: SyncRow[]; cursor: number; more: boolean }>('/api/sync', { since: cursor, changes, v: SCHEMA });
     changes = [];
     receive(out.rows);
     cursor = out.cursor; more = out.more;
@@ -288,7 +294,7 @@ async function adopt(user: string) {
     }
   }
   let n = 0;
-  for (const t of ['notes', 'reminders', 'dates'] as const) for (const x of s[t]) if (fresh(t, x.id)) {
+  for (const t of ['notes', 'reminders', 'dates', 'people', 'entries', 'expenses'] as const) for (const x of s[t]) if (fresh(t, x.id)) {
     const patch = rowOf(t, x.id)!;
     if (t === 'notes' && moved.has(patch.folder_id as string)) patch.folder_id = moved.get(patch.folder_id as string);
     if (t === 'reminders' && moved.has(patch.list_id as string)) patch.list_id = moved.get(patch.list_id as string);
@@ -309,6 +315,7 @@ async function adopt(user: string) {
 
 // ── Starting up ──
 
+let seenBefore = false;
 export async function boot() {
   addEventListener('hashchange', () => set({ route: parseRoute() }));
   addEventListener('popstate', () => set({ route: parseRoute() }));
@@ -318,8 +325,10 @@ export async function boot() {
   setInterval(() => { if (document.visibilityState === 'visible' && navigator.onLine) void sync(); }, 30e3);
   whenExpired(() => set({ expired: true }));
   try {
-    const [rows, ops, own, cur] = await Promise.all([idb.all<RowRec>('rows'), idb.all<OpRec>('ops'), idb.get<string>('meta', 'owner'), idb.get<number>('meta', 'cursor')]);
-    owner = own ?? null; cursor = cur ?? 0;
+    const [rows, ops, own, cur, schema] = await Promise.all([idb.all<RowRec>('rows'), idb.all<OpRec>('ops'), idb.get<string>('meta', 'owner'), idb.get<number>('meta', 'cursor'), idb.get<number>('meta', 'schema')]);
+    refill = (schema ?? 1) < SCHEMA;
+    seenBefore = !!cur;
+    owner = own ?? null; cursor = refill ? 0 : cur ?? 0;
     for (const r of rows) if (r.rev) revs.set(r.k, r.rev);
     load(rows);
     await adoptOps(ops);
@@ -327,7 +336,7 @@ export async function boot() {
   } catch (e) { failed(e); seed(); }
   void navigator.storage?.persist?.();
   if (getSession()) start();
-  set({ ready: true, firstSync: !!getSession() && !cursor });
+  set({ ready: true, firstSync: !!getSession() && !seenBefore });
   // Without an account nobody else empties Recently Deleted.
   const old = state().notes.filter((n) => n.trashed_at && Date.now() - Date.parse(n.trashed_at) > 30 * 864e5);
   if (!owner) for (const n of old) purgeNote(n.id);
@@ -338,7 +347,7 @@ export async function boot() {
 const refreshConfig = () => void loadConfig().then((config) => set({ config })).catch(() => undefined);
 
 function load(rows: RowRec[]) {
-  const d: Data = { folders: [], notes: [], reminders: [], lists: [], dates: [], profile: emptyProfile() };
+  const d = blank();
   for (const r of rows) {
     if (r.t === 'profile') d.profile = { ...d.profile, ...r.data };
     else (d[r.t] as unknown[]).push({ ...r.data, id: r.id });
@@ -420,10 +429,10 @@ export async function signIn(s: Session) {
 async function clearDevice() {
   clearTimeout(timer);
   await idb.wipe();
-  owner = null; cursor = 0; revs.clear(); pending = new Map(); inflight = new Map(); again = false;
+  owner = null; cursor = 0; refill = true; revs.clear(); pending = new Map(); inflight = new Map(); again = false;
   forgetKey();
   void import('./native').then((m) => m.bio.clear());
-  set({ folders: [], notes: [], reminders: [], lists: [], dates: [], profile: emptyProfile(), lastSync: null, syncError: null, waiting: 0 });
+  set({ ...blank(), lastSync: null, syncError: null, waiting: 0 });
   seed();
 }
 
@@ -442,7 +451,7 @@ export async function signOut() {
 /** Keeps this device's copy but stops belonging to an account. */
 export async function continueWithoutAccount() {
   setSession(null);
-  owner = null; cursor = 0; pending = new Map(); revs.clear();
+  owner = null; cursor = 0; refill = true; pending = new Map(); revs.clear();
   await idb.tx(['ops', 'meta', 'rows'], 'readwrite', (o) => {
     o('ops').clear(); o('meta').clear();
     const c = o('rows').openCursor();
@@ -606,6 +615,34 @@ export function deleteDate(id: string) {
   toast(`${d.title} deleted.`, { label: 'Undo', run: () => write([{ t: 'dates', id, patch, whole: true }]) });
 }
 
+// ── Money ──
+
+type New<T> = Omit<T, 'id' | 'created_at'>;
+export function addExpenses(list: Omit<New<Expense>, 'note' | 'source'>[]) {
+  // One after another, so they keep their order within a day.
+  const rows = list.map((x, i) => ({ id: crypto.randomUUID(), patch: { ...x, note: null, source: 'typed', created_at: new Date(Date.now() + i).toISOString() } }));
+  write(rows.map((r) => ({ t: 'expenses', id: r.id, patch: r.patch, whole: true })));
+  return () => write(rows.map((r) => ({ t: 'expenses', id: r.id, patch: null })));
+}
+export const saveExpense = (id: string, patch: Partial<New<Expense>>) => write([{ t: 'expenses', id, patch }]);
+/** Removes rows of Money, with a way back. */
+function drop(rows: { t: Table; id: string }[], text: string) {
+  const back = rows.map(({ t, id }) => ({ t, id, patch: rowOf(t, id), whole: true })).filter((r) => r.patch);
+  write(rows.map((r) => ({ ...r, patch: null })));
+  toast(text, { label: 'Undo', run: () => write(back) });
+}
+export const deleteExpense = (x: Expense) => drop([{ t: 'expenses', id: x.id }], `${x.title || 'Expense'} removed.`);
+export function addPerson(name: string, phone: string | null) {
+  const id = crypto.randomUUID();
+  write([{ t: 'people', id, patch: { name, phone, created_at: now() }, whole: true }]);
+  return id;
+}
+export const savePerson = (id: string, patch: { name: string; phone: string | null }) => write([{ t: 'people', id, patch }]);
+export const deletePerson = (p: Person) => drop([...state().entries.filter((e) => e.person_id === p.id).map((e) => ({ t: 'entries' as const, id: e.id })), { t: 'people', id: p.id }], `${p.name} removed.`);
+export const addEntry = (e: New<Entry>) => write([{ t: 'entries', id: crypto.randomUUID(), patch: { ...e, created_at: now() }, whole: true }]);
+export const saveEntry = (id: string, patch: Partial<New<Entry>>) => write([{ t: 'entries', id, patch }]);
+export const deleteEntry = (e: Entry) => drop([{ t: 'entries', id: e.id }], 'Entry removed.');
+
 // ── Reading ──
 
 export const sorted = <T extends { sort: number; created_at: string }>(rows: T[]) => [...rows].sort((a, b) => a.sort - b.sort || a.created_at.localeCompare(b.created_at));
@@ -617,6 +654,7 @@ export function waitingNames(): string[] {
   return [...pending.values()].map((o) => {
     const what = o.op === 'del' ? 'deleted' : o.patch?.created_at ? 'new' : 'edited';
     if (o.t === 'profile') return 'Settings · edited';
+    if (o.t === 'entries') return `Khata · ${what}`;
     const row = (s[o.t] as { id: string; title?: string; name?: string }[]).find((x) => x.id === o.id);
     return `${row?.title || row?.name || (o.op === 'del' ? 'An item' : 'Untitled')} · ${what}`;
   });

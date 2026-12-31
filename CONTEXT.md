@@ -47,7 +47,7 @@ Screens use hash routes: `#/board`, `#/dashboard`, `#/note/ID`, `#/reminders`, `
 
 ## On a phone
 
-Below 900 px wide, the app is a row of screens that fill the display: Board, Dashboard, Reminders (Today, Lists, Schedule), Dates and Settings.
+Below 900 px wide, the app is a row of screens that fill the display: Board, Dashboard, Reminders (Today, Lists, Schedule), Dates, Money (Spending, Khata) and Settings.
 
 - A main screen never scrolls. Its header, summary and bar stay put, and only a list inside a `Pane` moves. A new main screen has to fit 360 by 640 the same way.
 - A sideways swipe moves to the next screen, using the browser's own scroll snapping. Swipes replace the address, so Back does not step through them.
@@ -86,6 +86,18 @@ Everyone in a shared list has their own copy of its rows. `server/lib/share.ts` 
 ## Habits
 
 A habit is a reminder with `habit: true`, a repeat and a `log` of days. It is left out of every to-do count and belongs to no list, so it is never shared by accident. Apps older than 3.2 show it as an ordinary repeating reminder.
+
+## Money
+
+A record only: nothing here moves money, and none of it goes to Gemini. Two separate parts, because money lent is not spending.
+
+- **Spending** (`#/money`): a sentence such as "500 chai aur 1200 petrol kal" becomes expenses, read on the device by `shared/quick.ts`, which comes from the owner's Stash app. There is no other link to Stash. Monthly limits are in the profile settings.
+- **Khata** (`#/money/khata`): who owes whom. An entry is above zero for "I will get" and below zero for "I have to pay". `shared/money.ts` adds up balances and names each entry from the balance before it. Never store a balance.
+- The rows are `people`, `entries` and `expenses`. Apps before 3.2 stop syncing when they receive a kind they don't know, so the server only sends these when the app says `v: 2`. An app that learns new kinds raises `SCHEMA` in `store.ts` and fetches everything once more. Do the same for the next new kind.
+
+## Sums in notes
+
+A line that ends with `=` shows its answer (`src/lib/math.ts`). Words in front are fine, as in `Bilal: 470+620-500=`, and so are Rs, 1,00,000 and Urdu digits. A tap on the answer or beside it writes it into the note as plain text; Tab does the same.
 
 ## Backups
 

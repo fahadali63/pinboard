@@ -216,7 +216,7 @@ function Data() {
       const b = parseBackup(await file.text());
       const plan = planRestore(b);
       if (!plan.put.length) { toast('Everything in that file is already here.', undefined, 'check'); return; }
-      const n = plan.added, parts = [n.notes && plural(n.notes, 'note'), n.reminders && plural(n.reminders, 'reminder'), n.dates && plural(n.dates, 'date')].filter(Boolean).join(', ');
+      const n = plan.added, parts = [n.notes && plural(n.notes, 'note'), n.reminders && plural(n.reminders, 'reminder'), n.dates && plural(n.dates, 'date'), n.money && plural(n.money, 'money record')].filter(Boolean).join(', ');
       const text = [parts ? `Adds ${parts}.` : '', plan.updated ? `Brings back a newer version of ${plural(plan.updated, 'thing')}.` : '', plan.same ? `${plan.same} already here stay as they are.` : '', 'Nothing here is deleted.'].filter(Boolean).join(' ');
       if (!(await confirm({ title: 'Restore this backup?', text, ok: 'Restore' }))) return;
       // Locked notes open with the password they were locked with. If this device has another one, they are locked again with it.
@@ -280,7 +280,8 @@ const FAQ: [string, string][] = [
   ['How does Pinboard know what a note is about?', 'It reads the words and links in it, on your device, and puts it under a heading such as Recipes, Money or Places and trips. A photo of a bill and a typed bill end up together. If it is wrong, hold the note, choose “What is this about?” and pick another.'],
   ['How do I save things from other apps?', 'In the Android app, tap Share in any app and choose Pinboard. You see what it is and where it goes before it is saved. On a computer, drop a file on Pinboard or paste.'],
   ['How do I share a list?', 'Reminders, Lists, open the list and tap the people icon. Send the invitation link. Whoever joins can add, tick off and delete in that list, and sees nothing else of yours. Both of you need an account.'],
-  ['How do sums in notes work?', 'Type 12 x 450 = and the answer appears. Press Tab to put it in the note. You can name values too: rent = 900, then rent x 12 =.'],
+  ['What is Khata?', 'A small book of who owes whom. Add a name, then tap plus for money you will get, or minus for money you have to pay. Pinboard keeps the balance and names each entry: lent, got back, borrowed or paid back. It is private to you and never counts as spending.'],
+  ['How do sums in notes work?', 'Type 12 x 450 = and the answer appears. Tap it, or the space next to it, to keep it in the note. Tab does the same. Words in front are fine: Bilal: 470 + 620 - 500 =. You can name values too: rent = 900, then rent x 12 =.'],
   ['I forgot my notes password', 'It is never sent to us, so it cannot be reset. If the note is open on another device where you already unlocked it, remove the lock there. Otherwise the locked text cannot be recovered.'],
   ['Who can read my notes?', 'You. Synced notes are stored in the database of the Pinboard you signed in to, so its owner runs that server. Locked notes are encrypted on your device first and cannot be read there. Smart Capture, scan reading and smart search send that text to Google Gemini.'],
   ['How do I keep a backup?', 'Settings, Your data, Export everything. The file holds your notes, photos, scans, reminders and dates. Restore from a backup, on the same page, brings it back and never deletes anything.'],
@@ -305,6 +306,7 @@ export function Privacy() {
     <h2>Without an account</h2><p>Everything stays on this device. Nothing is sent anywhere.</p>
     <h2>With an account</h2><ul><li>Your email, notes, reminders, dates, settings and files are stored so your devices stay the same.</li><li>Notes you lock are encrypted on your device with your notes password before they leave it. Their titles and attached files are not.</li><li>Push alerts pass through your browser maker's service, encrypted.</li></ul>
     <h2>Google Gemini</h2><p>When you are signed in, what you say or type into Capture, the scans and recordings you ask it to read, and the text of your unlocked notes used for smart search are sent to Google Gemini. So is a photo or PDF you share to Pinboard, to say what it is, and notes you ask it to sort. Locked notes are never sent.</p>
+    <h2>Money</h2><p>Khata and expenses are only a record. Pinboard never moves money, the other person is not told, and none of it goes to Gemini. A sentence you type is read on your device. When you speak it, your browser or phone turns it into text.</p>
     <h2>Shared lists</h2><p>People in a shared list see the list, everything in it and your name. They see nothing else. A note linked to a reminder is not shared with it.</p>
     <h2>Your Google account</h2><p>Only if you connect it. Pinboard then shows your calendar events, your Google Tasks, and the sender, subject and date of email that is starred or important. It can tick off tasks. It can't open the text of an email or change your calendar. The server keeps your Google sign-in, encrypted, and passes the rest on without storing it. None of it goes to Gemini, to advertisers or to anyone else. Disconnect at any time in Settings, Calendars.</p>
     <h2>Your browser's voice typing</h2><p>In a browser, voice typing uses the browser's own speech service, which may send sound to its maker.</p>

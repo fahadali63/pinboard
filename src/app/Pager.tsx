@@ -4,8 +4,8 @@ import { go, openCapture } from '../lib/store';
 import { Icon, IB, Link, Paged } from './ui';
 
 /** In swiping order. Lists and Schedule sit between Reminders and Dates, as in the switch at the top of Reminders. */
-export const TABS = ['board', 'dashboard', 'reminders', 'reminders/lists', 'reminders/schedule', 'dates', 'settings'];
-const NAV = [['board', 'Board', 'board'], ['dashboard', 'Dashboard', 'activity'], ['reminders', 'Reminders', 'bell'], ['dates', 'Dates', 'gift'], ['settings', 'Settings', 'settings']] as const;
+export const TABS = ['board', 'dashboard', 'reminders', 'reminders/lists', 'reminders/schedule', 'dates', 'money', 'money/khata', 'settings'];
+const NAV = [['board', 'Board', 'board'], ['dashboard', 'Dashboard', 'activity'], ['reminders', 'Reminders', 'bell'], ['dates', 'Dates', 'gift'], ['money', 'Money', 'wallet'], ['settings', 'Settings', 'settings']] as const;
 /** Which place in the bar each screen lights up. */
 const SPOT = TABS.map((t) => NAV.findIndex(([k]) => k === t.split('/')[0]));
 const calm = matchMedia('(prefers-reduced-motion: reduce)');
@@ -57,6 +57,7 @@ export function Pager({ at, on, bar, section, render }: { at: number; on: boolea
     if (target.current !== null) { if (i === target.current) target.current = null; return; }
     if (on && i !== shown.current) { shown.current = i; go(TABS[i], { replace: true }); }
   };
+  const money = on && TABS[at].startsWith('money') ? TABS[at] : null;
   const lit = on ? NAV[SPOT[near]][0] : section;
 
   return <>
@@ -67,7 +68,7 @@ export function Pager({ at, on, bar, section, render }: { at: number; on: boolea
     </Paged.Provider>
     {bar && <div className="mnav">
       <nav ref={nav} aria-label="Main"><i className="lit" aria-hidden="true" />{NAV.map(([k, l, i]) => <Link key={k} to={k} className={lit === k ? 'on' : ''} aria-current={section === k ? 'page' : undefined} aria-label={l} title={l}><Icon name={i} size={21} /></Link>)}</nav>
-      <IB icon="plus" label="Add anything" tone="volt plus" iconSize={24} onClick={() => openCapture()} />
+      <IB icon="plus" label={money ? (money === 'money' ? 'Add spending' : 'Add a person') : 'Add anything'} tone="volt plus" iconSize={24} onClick={() => (money ? go(`${money}?add`) : openCapture())} />
     </div>}
   </>;
 }

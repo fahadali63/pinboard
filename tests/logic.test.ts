@@ -23,6 +23,14 @@ test('math notes', () => {
   assert.equal(evaluate('2^10'), 1024);
   assert.deepEqual(evaluateLines(['Groceries', 'buy eggs =']), [null, null]);
   assert.equal(evaluate('alert(1)'), null);
+  const one = (l: string) => val(evaluateLines([l])[0]);
+  // With words in front, the way people write in a khata note
+  for (const [l, v] of [['Bilal: 470+620+4140-500=', '4,730'], ['Bilal : 470 + 620 =', '1,090'], ['Lunch 500+200=', '700'], ['Room 3 5+5=', '10'], ['Bilal - 470+620=', '1,090'], ['Ali (2 days) 300 x 2 =', '600'],
+    ['Rs 500 + Rs 200 =', 'Rs 700'], ['Rs. 1,500 - 300/- =', 'Rs 1,200'], ['500 rupees + 200 =', '700'], ['1,00,000 + 50,000 =', '150,000'], ['۵۰۰ + ۲۰۰ =', '700'], ['$12 + 3 =', '$15'], ['5+5=', '10'], ['5 + 5 = ', '10'], ['(2+3)*4=', '20'], ['-5+3=', '-2']]) assert.equal(one(l), v, l);
+  for (const l of ['3 apples + 2 =', 'chai =', 'Bilal: 500 =', '5+5= 10', 'a = b', '12:30 =', 'meeting 10:30-11:30 =', '=']) assert.equal(one(l), null, l);
+  // An answer kept in the note does not break the lines below it
+  assert.deepEqual(evaluateLines(['total = 5 + 5 = 10', 'total * 2 =']).map(val), [null, '20']);
+  assert.deepEqual(evaluateLines(['rent = Rs 9,000', 'food = Rs 1,000', 'rent + food =']).map(val), [null, null, '10,000']);
 });
 
 test('repeating reminders keep local wall time', () => {
