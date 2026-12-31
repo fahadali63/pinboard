@@ -8,7 +8,8 @@ const ID = 'app.netlify.pinboardai';
 const adb = (...a) => execFileSync('adb', a, { maxBuffer: 1 << 26 });
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 mkdirSync('shots', { recursive: true });
-const shot = (name) => writeFileSync(`shots/android-${name}.png`, adb('exec-out', 'screencap', '-p'));
+const began = Date.now(), say = (t) => console.log(`${((Date.now() - began) / 1000).toFixed(1)}s ${t}`);
+const shot = (name) => { writeFileSync(`shots/android-${name}.png`, adb('exec-out', 'screencap', '-p')); say(name); };
 
 adb('install', '-r', '-g', process.argv[2]);
 adb('shell', 'am', 'start', '-W', '-n', `${ID}/.MainActivity`);
@@ -62,7 +63,12 @@ try {
   if (!/Stretch/.test(next)) throw new Error(`The widget does not know what is next: ${next}`);
   adb('shell', `am start -W -a open.add -n ${ID}/.MainActivity --es app.netlify.pinboardai.OPEN add`);
   await page.getByRole('heading', { name: "What's on your mind?" }).waitFor();
-} catch (e) { shot('failed'); console.log(await page.evaluate(() => document.body.innerText)); throw e; }
+} catch (e) {
+  // What went wrong first is what matters, also when the emulator itself is gone.
+  console.log(e);
+  try { shot('failed'); console.log(await page.evaluate(() => document.body.innerText)); } catch (x) { say(`and no picture: ${String(x.message).split('\n')[1] ?? x.message}`); }
+  process.exit(1);
+}
 
 const alarms = adb('shell', 'dumpsys', 'alarm').toString();
 if (!alarms.includes(ID)) throw new Error('No alarm was planned.');
