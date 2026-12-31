@@ -1,13 +1,13 @@
 // One file with everything, and the way back in. Nothing in a backup file is trusted: every field is checked.
 import { categoryOf, MAX_AMOUNT } from '../../shared/money';
-import { MONEY, type Folder, type KeepDate, type MoneyTable, type Note, type Reminder, type ReminderList, type Table } from '../../shared/types';
+import { MONEY, type Folder, type Goal, type LaterTable, type TimeRow, type KeepDate, type MoneyTable, type Note, type Reminder, type ReminderList, type Table } from '../../shared/types';
 import { docToPlain, hashtags, notePreview } from '../../shared/doc';
 import { all, type FileRec } from './idb';
 import { putFile, readFile } from './files';
 import { state, write } from './store';
 
 type Row = Record<string, unknown> & { id: string };
-export type Backup = { app: 'pinboard'; exported_at: string; notes: Row[]; folders: Row[]; reminders: Row[]; lists: Row[]; dates: Row[]; people?: Row[]; entries?: Row[]; expenses?: Row[]; settings?: { lockCheck?: LockCheck | null }; files?: { id: string; name: string; mime: string; kind: string; data: string }[] };
+export type Backup = { app: 'pinboard'; exported_at: string; notes: Row[]; folders: Row[]; reminders: Row[]; lists: Row[]; dates: Row[]; people?: Row[]; entries?: Row[]; expenses?: Row[]; goals?: Row[]; times?: Row[]; settings?: { lockCheck?: LockCheck | null }; files?: { id: string; name: string; mime: string; kind: string; data: string }[] };
 export type LockCheck = { salt: string; iv: string; data: string };
 /** A bigger file than this cannot be read back in one go. */
 export const MAX_FILES = 150_000_000;
@@ -17,7 +17,7 @@ const asData = (b: Blob) => new Promise<string>((res, rej) => { const r = new Fi
 /** `notes` are passed in, because locked ones may have been opened for the file. */
 export async function makeBackup(notes: Note[]): Promise<{ blob: Blob; left: number }> {
   const s = state();
-  const parts: BlobPart[] = [JSON.stringify({ app: 'pinboard', version: 2, exported_at: new Date().toISOString(), notes, folders: s.folders, reminders: s.reminders, lists: s.lists.map(({ shared: _s, ...l }) => l), dates: s.dates, people: s.people, entries: s.entries, expenses: s.expenses, settings: { lockCheck: s.profile.settings.lockCheck ?? null } }).slice(0, -1), ',"files":['];
+  const parts: BlobPart[] = [JSON.stringify({ app: 'pinboard', version: 2, exported_at: new Date().toISOString(), notes, folders: s.folders, reminders: s.reminders, lists: s.lists.map(({ shared: _s, ...l }) => l), dates: s.dates, people: s.people, entries: s.entries, expenses: s.expenses, goals: s.goals, times: s.times, settings: { lockCheck: s.profile.settings.lockCheck ?? null } }).slice(0, -1), ',"files":['];
   const want = [...new Set(notes.flatMap((n) => n.files ?? []))];
   let size = 0, left = 0, first = true;
   for (const id of want) {
@@ -43,7 +43,7 @@ const strs = (v: unknown, n: number, max = 80) => (Array.isArray(v) ? v.filter((
 const obj = (v: unknown) => (v && typeof v === 'object' && !Array.isArray(v) ? v as Record<string, unknown> : null);
 const now = () => new Date().toISOString();
 
-const clean: { [T in Exclude<Table, 'profile' | MoneyTable>]: (r: Row) => Record<string, unknown> | null } = {
+const clean: { [T in Exclude<Table, 'profile' | MoneyTable | LaterTable>]: (r: Row) => Record<string, unknown> | null } = {
   folders: (r) => ({ name: str(r.name, 60) || 'Folder', parent_id: null, sort: num(r.sort), created_at: when(r.created_at) ?? now() }) satisfies Omit<Folder, 'id'>,
   lists: (r) => ({ name: str(r.name, 60) || 'List', color: str(r.color, 20) || 'blue', sort: num(r.sort), created_at: when(r.created_at) ?? now() }) satisfies Omit<ReminderList, 'id'>,
   notes: (r) => {
@@ -61,7 +61,7 @@ const clean: { [T in Exclude<Table, 'profile' | MoneyTable>]: (r: Row) => Record
     const freq = ['hourly', 'daily', 'weekdays', 'weekly', 'monthly', 'yearly'].find((f) => f === rep?.freq) as NonNullable<Reminder['repeat']>['freq'] | undefined;
     const interval = Math.round(num(rep?.interval, 1));
     const url = strOr(r.url, 2000);
-    return { list_id: idOr(r.list_id), note_id: idOr(r.note_id), parent_id: idOr(r.parent_id), title: str(r.title, 300) || 'Reminder', notes: strOr(r.notes, 5000), due_at: when(r.due_at), all_day: r.all_day === true,
+    return { list_id: idOr(r.list_id), note_id: idOr(r.note_id), ...(idOr(r.goal_id) ? { goal_id: idOr(r.goal_id) } : {}), parent_id: idOr(r.parent_id), title: str(r.title, 300) || 'Reminder', notes: strOr(r.notes, 5000), due_at: when(r.due_at), all_day: r.all_day === true,
       repeat: freq ? { freq, interval: interval > 0 && interval < 1000 ? interval : 1, ...(Array.isArray(rep?.days) ? { days: rep.days.filter((d): d is number => Number.isInteger(d) && d >= 0 && d <= 6) } : {}), ...(/^\d{4}-\d{2}-\d{2}$/.test(str(rep?.until)) ? { until: str(rep?.until) } : {}) } : null,
       early_minutes: Math.max(0, num(r.early_minutes)), priority: [1, 2, 3].includes(r.priority as number) ? r.priority as number : 0, flagged: r.flagged === true, tags: strs(r.tags, 50), url: url && /^https?:\/\//i.test(url) ? url : null,
       completed_at: when(r.completed_at), source: r.source === 'voice' ? 'voice' : 'app', ...(r.habit === true ? { habit: true, log: strs(r.log, 800, 10).filter((d) => /^\d{4}-\d{2}-\d{2}$/.test(d)) } : {}), sort: num(r.sort), created_at: when(r.created_at) ?? now(), updated_at: when(r.updated_at) ?? now() } satisfies Omit<Reminder, 'id'>;
@@ -79,6 +79,12 @@ const money: { [T in MoneyTable]: (r: Row) => Record<string, unknown> | null } =
   people: (r) => (str(r.name).trim() ? { name: str(r.name, 80).trim(), phone: strOr(r.phone, 30), created_at: when(r.created_at) ?? now() } : null),
   entries: (r) => { const amount = rupees(r.amount, true), person_id = idOr(r.person_id); return amount && person_id && DAY.test(str(r.day)) ? { person_id, amount, note: strOr(r.note, 200), day: str(r.day), created_at: when(r.created_at) ?? now() } : null; },
   expenses: (r) => { const amount = rupees(r.amount); return amount && DAY.test(str(r.day)) ? { title: str(r.title, 80), amount, category: categoryOf(str(r.category)).id, day: str(r.day), note: strOr(r.note, 200), source: 'typed', created_at: when(r.created_at) ?? now() } : null; },
+};
+
+/** Goals and time. Comments belong to the people in a shared list, so they are not in a backup. */
+const later: { [T in 'goals' | 'times']: (r: Row) => Record<string, unknown> | null } = {
+  goals: (r) => { const target = num(r.target), has = (v: unknown, d: number) => Math.max(-1e9, Math.min(1e9, num(v, d))); return str(r.title).trim() && target > 0 && target <= 1e9 ? { title: str(r.title, 120).trim(), unit: str(r.unit, 30), money: r.money === true, target, done: has(r.done, 0), step: Math.max(0, has(r.step, 1)) || 1, color: str(r.color, 20) || 'lilac', created_at: when(r.created_at) ?? now() } satisfies Omit<Goal, 'id'> : null; },
+  times: (r) => (str(r.title).trim() && DAY.test(str(r.day)) ? { title: str(r.title, 200).trim(), reminder_id: idOr(r.reminder_id), day: str(r.day), ms: Math.max(0, Math.min(864e5 * 2, num(r.ms))), running: null, open: false, created_at: when(r.created_at) ?? now() } satisfies Omit<TimeRow, 'id'> : null),
 };
 
 export function parseBackup(text: string): Backup {
@@ -125,6 +131,12 @@ export function planRestore(b: Backup): Plan {
     if (t === 'entries') row.person_id = moved.get(row.person_id as string) ?? row.person_id;
     if (t === 'entries' && ![...s.people, ...plan.put.filter((p) => p.t === 'people')].some((p) => p.id === row.person_id)) continue;
     if (t !== 'people') plan.added.money++;
+    plan.put.push({ t, id: r.id, patch: row, whole: true });
+  }
+  for (const t of ['goals', 'times'] as const) for (const r of rows(b[t])) {
+    const row = later[t](r);
+    if (!row) continue;
+    if (s[t].some((x) => x.id === r.id)) { plan.same++; continue; }
     plan.put.push({ t, id: r.id, patch: row, whole: true });
   }
   const wanted = new Set(plan.put.flatMap((p) => (p.t === 'notes' ? p.patch.files as string[] : [])));

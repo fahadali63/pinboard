@@ -1,5 +1,6 @@
 // Every address the server answers, and the function behind it. One bundle serves them all.
 import { json } from './lib/env.ts';
+import * as ask from './functions/ask.ts';
 import * as assist from './functions/assist.ts';
 import * as auth from './functions/auth.ts';
 import * as calendarEvents from './functions/calendar-events.ts';
@@ -17,7 +18,7 @@ import * as share from './functions/share.ts';
 import * as sync from './functions/sync.ts';
 import * as vision from './functions/vision.ts';
 
-const routes = [assist, auth, calendarEvents, calendarFeed, control, dispatch, files, google, me, organize, push, reminderAction, search, share, sync, vision]
+const routes = [ask, assist, auth, calendarEvents, calendarFeed, control, dispatch, files, google, me, organize, push, reminderAction, search, share, sync, vision]
   .flatMap((m) => m.paths.map((p) => ({ test: new RegExp(`^${p.replace(/:\w+/g, '[^/]+')}$`), run: m.default })));
 
 export async function route(req: Request): Promise<Response> {

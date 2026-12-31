@@ -42,6 +42,10 @@ export type Reminder = {
   id: string;
   list_id: string | null;
   note_id: string | null;
+  /** The goal that moves when this is ticked off. */
+  goal_id?: string | null;
+  /** Who ticked it off in a shared list. Only the server sets this. */
+  done_by?: string | null;
   parent_id: string | null;
   title: string;
   notes: string | null;
@@ -62,6 +66,14 @@ export type Reminder = {
   created_at: string;
   updated_at: string;
 };
+
+/** Something to reach: chapters, books or rupees. `done` is what was counted by hand; linked reminders add `step` each. */
+export type Goal = { id: string; title: string; unit: string; money: boolean; target: number; done: number; step: number; color: string; created_at: string };
+/** One stretch of work on one day. While `running` is set the clock counts from there, so it goes on with the app closed. */
+export type TimeRow = { id: string; title: string; reminder_id: string | null; day: string; ms: number; running: string | null; open: boolean; created_at: string };
+/** Said about a reminder in a shared list. The server sets `by`, so nobody can write as someone else. */
+export type Comment = { id: string; reminder_id: string; by: string; text: string; created_at: string };
+export const COMMENT_MAX = 1000;
 
 export type KeepDate = {
   id: string;
@@ -88,6 +100,10 @@ export type DatesSettings = {
 export type ProfileSettings = {
   /** The picture people in shared lists see. Letters from the name when there is none. */
   avatar?: import('./avatar.ts').Avatar | null;
+  /** Everything in the Inbox up to this moment was seen. */
+  inboxSeen?: string;
+  /** Bigger words and buttons. */
+  big?: boolean;
   /** Things fade instead of sliding. */
   calm?: boolean;
   theme?: 'system' | 'light' | 'dark';
@@ -133,11 +149,14 @@ export type DocNode = {
 export type Doc = DocNode & { type: 'doc' };
 
 /** Things that sync between devices, one collection per kind. */
-export type Table = 'folders' | 'notes' | 'reminders' | 'lists' | 'dates' | 'profile' | MoneyTable;
+export type Table = 'folders' | 'notes' | 'reminders' | 'lists' | 'dates' | 'profile' | MoneyTable | LaterTable;
 /** Added in 3.2. Older apps stop syncing when they get a kind they don't know, so these only go to apps that ask. */
 export type MoneyTable = 'people' | 'entries' | 'expenses';
 export const MONEY: readonly MoneyTable[] = ['people', 'entries', 'expenses'];
-export const TABLES: readonly Table[] = ['folders', 'notes', 'reminders', 'lists', 'dates', 'profile', ...MONEY];
+/** Added in 4.1, held back from older apps in the same way. */
+export type LaterTable = 'goals' | 'times' | 'comments';
+export const LATER: readonly LaterTable[] = ['goals', 'times', 'comments'];
+export const TABLES: readonly Table[] = ['folders', 'notes', 'reminders', 'lists', 'dates', 'profile', ...MONEY, ...LATER];
 
 export type Change = { t: Table; id: string; op: 'set' | 'del'; patch?: Record<string, unknown> };
 export type SyncRow = { t: Table; id: string; rev: number; deleted?: boolean; data?: Record<string, unknown> };

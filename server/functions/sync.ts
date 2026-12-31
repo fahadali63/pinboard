@@ -1,4 +1,4 @@
-// POST /api/sync { since, changes: [{ t, id, op, patch }], v } → { rows, cursor, more }   v 2 and up also gets Money
+// POST /api/sync { since, changes: [{ t, id, op, patch }], v } → { rows, cursor, more }   v 2 and up also gets Money, 3 and up goals, time and comments
 // Saves what a device changed, then returns everything newer than `since`. Edits are merged field by
 // field, so ticking an item on the phone and renaming the list on a laptop both survive.
 import type { AnyBulkWriteOperation } from 'mongodb';
@@ -6,7 +6,7 @@ import { db, nextRev, type RowDoc } from '../lib/db.ts';
 import { handler, json, requireUser } from '../lib/env.ts';
 import { removeFiles } from '../lib/files.ts';
 import { spreading } from '../lib/share.ts';
-import { MONEY, TABLES, type Change } from '../../shared/types.ts';
+import { COMMENT_MAX, LATER, MONEY, TABLES, type Change } from '../../shared/types.ts';
 
 const ID = /^[A-Za-z0-9_-]{1,64}$/;
 const FIELD = /^[a-z][a-z0-9_]{0,40}$/;
@@ -22,10 +22,26 @@ export function cleanChanges(input: unknown): Change[] | null {
     if (c.op !== 'set' || !c.patch || typeof c.patch !== 'object' || Array.isArray(c.patch)) return null;
     if (!Object.keys(c.patch).every((k) => FIELD.test(k))) return null;
     // Who is in a shared list is decided in share.ts, not by a device.
-    const { shared: _s, ...patch } = c.patch;
-    out.push({ t: c.t, id: c.id, op: 'set', patch: c.t === 'lists' ? patch : c.patch });
+    const { shared: _s, ...list } = c.patch, { done_by: _d, ...rem } = c.patch;
+    out.push({ t: c.t, id: c.id, op: 'set', patch: c.t === 'lists' ? list : c.t === 'reminders' ? rem : c.patch });
   }
   return out;
+}
+
+/** People write comments as themselves, whole, and only touch their own. */
+async function ownComments(user: string, changes: Change[]): Promise<Change[]> {
+  if (!changes.some((c) => c.t === 'comments')) return changes;
+  const ids = changes.filter((c) => c.t === 'comments').map((c) => `${user}:comments:${c.id}`);
+  const others = new Set((await (await db()).rows.find({ _id: { $in: ids }, 'data.by': { $exists: true, $ne: user } }, { projection: { id: 1 } }).toArray()).map((r) => r.id));
+  return changes.flatMap((c): Change[] => {
+    if (c.t !== 'comments') return [c];
+    if (others.has(c.id)) return [];
+    if (c.op === 'del') return [c];
+    const { reminder_id, text, created_at } = c.patch!;
+    if (typeof reminder_id !== 'string' || !ID.test(reminder_id) || typeof text !== 'string' || !text.trim()) return [];
+    const at = Date.parse(String(created_at)), now = Date.now();
+    return [{ ...c, patch: { reminder_id, by: user, text: text.trim().slice(0, COMMENT_MAX), created_at: new Date(at <= now ? at : now).toISOString() } }];
+  });
 }
 
 export default handler(async (req) => {
@@ -33,10 +49,11 @@ export default handler(async (req) => {
   const user = await requireUser(req);
   if (user instanceof Response) return user;
   const body = await req.json().catch(() => null) as { since?: number; changes?: unknown; v?: number } | null;
-  const changes = cleanChanges(body?.changes ?? []);
+  const clean = cleanChanges(body?.changes ?? []);
   const since = Number.isInteger(body?.since) && body!.since! >= 0 ? body!.since! : 0;
-  if (!body || !changes) return json({ error: 'Bad request' }, 400);
+  if (!body || !clean) return json({ error: 'Bad request' }, 400);
   const d = await db();
+  const changes = await ownComments(user.id, clean);
 
   if (changes.length) {
     const spread = await spreading(user.id, changes);
@@ -68,7 +85,7 @@ export default handler(async (req) => {
   // Two devices can save at the same moment and finish out of order. Rows written in the last minute
   // are sent again so none is skipped; the app ignores revisions it already has.
   const fresh = new Date(Date.now() - 60e3);
-  const found = d.rows.find({ user: user.id, ...(Number(body.v) >= 2 ? {} : { t: { $nin: [...MONEY] } }), $or: [{ rev: { $gt: since } }, { rev: { $gt: since - 200 }, at: { $gt: fresh } }] }, { projection: { _id: 0, user: 0, at: 0, sent: 0, early: 0 } }).sort({ rev: 1 }).limit(PAGE + 1);
+  const found = d.rows.find({ user: user.id, ...(Number(body.v) >= 3 ? {} : { t: { $nin: [...(Number(body.v) >= 2 ? [] : MONEY), ...LATER] } }), $or: [{ rev: { $gt: since } }, { rev: { $gt: since - 200 }, at: { $gt: fresh } }] }, { projection: { _id: 0, user: 0, at: 0, sent: 0, early: 0 } }).sort({ rev: 1 }).limit(PAGE + 1);
   const rows: Omit<RowDoc, '_id' | 'user' | 'at'>[] = [];
   let bytes = 0, more = false;
   for await (const r of found) {

@@ -1,5 +1,5 @@
 // Small shared pieces: buttons, dialogs, menus, switches, rings.
-import { createContext, useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode, type MouseEvent } from 'react';
+import { createContext, useContext, useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode, type MouseEvent } from 'react';
 import { createPortal } from 'react-dom';
 import { create } from 'zustand';
 import { Icon, Picture, type IconName } from './art';
@@ -23,8 +23,19 @@ export function Link({ to, children, className, ...rest }: { to: string; childre
   return <a href={`#/${to}`} className={className} {...rest} onClick={(e) => { rest.onClick?.(); if (e.metaKey || e.ctrlKey || e.shiftKey) return; e.preventDefault(); go(to); }}>{children}</a>;
 }
 export const Switch = ({ on, set, label, disabled }: { on: boolean; set: (v: boolean) => void; label: string; disabled?: boolean }) => <button type="button" role="switch" className="switch" aria-checked={on} aria-label={label} disabled={disabled} onClick={() => set(!on)} />;
-export function Seg<T extends string>({ value, set, options, label }: { value: T; set: (v: T) => void; options: { v: T; l: string }[]; label: string }) {
-  return <div className="seg" role="group" aria-label={label}>{options.map((o) => <button type="button" key={o.v} aria-pressed={o.v === value} onClick={() => set(o.v)}>{o.l}</button>)}</div>;
+const lastAt = new Map<string, number>();
+/** A few choices side by side, with a pill that slides to the chosen one. `tabs`: each choice is a page of its own, and the pill moves with the page. */
+export function Seg<T extends string>({ value, set, options, label, tabs }: { value: T; set: (v: T) => void; options: { v: T; l: string }[]; label: string; tabs?: boolean }) {
+  const at = Math.max(0, options.findIndex((o) => o.v === value)), paged = useContext(Paged), box = useRef<HTMLDivElement>(null);
+  // On a computer the page is drawn anew, so the pill starts where it was and slides from there.
+  useLayoutEffect(() => {
+    if (!tabs || paged) return;
+    const was = lastAt.get(label); lastAt.set(label, at);
+    const el = box.current!;
+    if (was === undefined || was === at || !el.isConnected) return;
+    el.style.setProperty('--at', String(was)); void el.offsetWidth; el.style.setProperty('--at', String(at));
+  }, []);
+  return <div ref={box} className={`seg ${tabs ? 'tabs' : ''} ${tabs && paged ? 'driven' : ''}`} data-at={at} role="group" aria-label={label} style={{ ['--n' as string]: options.length, ['--at' as string]: at }}>{options.map((o) => <button type="button" key={o.v} aria-pressed={o.v === value} onClick={() => set(o.v)}><span>{o.l}</span></button>)}</div>;
 }
 export const Check = ({ on, late, toggle, label }: { on: boolean; late?: boolean; toggle: () => void; label: string }) => <button type="button" role="checkbox" className={`check ${late ? 'late' : ''}`} aria-checked={on} aria-label={label} onClick={(e) => { e.stopPropagation(); toggle(); }}><Icon name="check" size={15} w={3} /></button>;
 /** A heading over a group of rows, with one thing to do on the right. */

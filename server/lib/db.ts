@@ -21,7 +21,7 @@ export type PushDoc = { _id: string; user: string; endpoint: string; p256dh: str
 export type VecDoc = { _id: string; user: string; kind: 'note' | 'reminder' | 'date'; id: string; hash: string; v: Binary };
 
 /** A shared list, by the list's id. `token` is the hash of the current invitation. */
-export type ShareDoc = { _id: string; owner: string; members: string[]; token?: string; until?: Date; at: Date };
+export type ShareDoc = { _id: string; owner: string; members: string[]; token?: string; until?: Date; at: Date; /** Invited by email address; seen in the Inbox of whoever signs in with it. */ invites?: { email: string; at: Date }[] };
 
 type Db = {
   shares: Collection<ShareDoc>;

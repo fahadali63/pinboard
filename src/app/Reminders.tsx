@@ -1,7 +1,8 @@
 import { Fragment, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import { Talk } from './Talk';
 import type { Reminder, ReminderList, Repeat } from '../../shared/types';
 import { describeRepeat } from '../../shared/recur';
-import { createList, createReminder, deleteList, deleteReminder, go, openCapture, saveList, saveReminder, snooze, sorted, toast, toggleReminder, tzNow, useStore } from '../lib/store';
+import { createList, createReminder, deleteList, deleteReminder, go, openCapture, saveList, saveReminder, snooze, sorted, toast, toggleReminder, tzNow, useStore, clearDone, startTimer } from '../lib/store';
 import { clock, dayDiff, dueLabel, fromInputs, isOverdue, isToday, LIST_COLORS, listColor, longDay, plural, relDay, safeUrl, startOfDay, timeOf, toDateInput, toTimeInput } from '../lib/format';
 import { onDay, tomorrow } from '../lib/today';
 import { useCalendarEvents, type CalEvent } from '../lib/calendar';
@@ -24,17 +25,19 @@ export function Reminders({ tab }: { tab?: string }) {
   const [, view = 'today', arg] = tab ? ['', tab] : route.path;
   const close = () => go(here, { replace: true });
   useEffect(() => { if (id && !r) close(); else if (r?.habit) go(`reminders/habit/${r.id}`, { replace: true }); }, [id, !r]);
-  const body = view === 'lists' ? <Lists /> : view === 'schedule' ? <Schedule wide={wide} /> : view === 'done' ? <Done wide={wide} /> : view === 'habits' ? <Habits /> : view === 'habit' ? <HabitPage id={arg ?? ''} /> : <ListView key={view + arg} view={view} arg={arg} wide={wide} open={id} />;
+  const body = view === 'lists' ? <Lists /> : view === 'schedule' ? <Schedule wide={wide} /> : view === 'done' ? <Done wide={wide} /> : view === 'talk' ? <Talk id={arg ?? ''} /> : view === 'habits' ? <Habits /> : view === 'habit' ? <HabitPage id={arg ?? ''} /> : <ListView key={view + arg} view={view} arg={arg} wide={wide} open={id} />;
   if (wide && r) return <div className="withside"><div>{body}</div><aside className="panel" aria-label="Reminder details"><Details r={r} onClose={close} panel /></aside></div>;
   return <>{body}{r && !wide && <Sheet onClose={close} head={<></>}><Details r={r} onClose={close} /></Sheet>}</>;
 }
-const openRem = (id: string) => { const p = useStore.getState().route.path.join('/'); go(`${p.startsWith('reminders') ? p : 'reminders'}?open=${id}`, { replace: p.startsWith('reminders') }); };
+export const openRem = (id: string) => { const p = useStore.getState().route.path.join('/'); go(`${p.startsWith('reminders') ? p : 'reminders'}?open=${id}`, { replace: p.startsWith('reminders') }); };
 
-const Tabs = ({ on }: { on: '' | 'lists' | 'schedule' }) => <Seg label="Reminders" value={on} set={(v) => go(`reminders${v ? `/${v}` : ''}`, { replace: true })} options={[{ v: '', l: 'Today' }, { v: 'lists', l: 'Lists' }, { v: 'schedule', l: 'Schedule' }]} />;
+const Tabs = ({ on }: { on: '' | 'lists' | 'schedule' }) => <Seg tabs label="Reminders" value={on} set={(v) => go(`reminders${v ? `/${v}` : ''}`, { replace: true })} options={[{ v: '', l: 'Today' }, { v: 'lists', l: 'Lists' }, { v: 'schedule', l: 'Schedule' }]} />;
 
 export function Item({ r, open, hideList }: { r: Reminder; open?: boolean; hideList?: boolean }) {
   const list = useStore((s) => s.lists.find((l) => l.id === r.list_id));
   const kids = useStore((s) => s.reminders).filter((x) => x.parent_id === r.id);
+  const talk = useStore((s) => (list?.shared ? s.comments.filter((c) => c.reminder_id === r.id).length : 0));
+  const me = useStore((s) => s.session?.user.id), by = list?.shared && r.done_by ? (r.done_by === me ? 'you' : list.shared.members.find((m) => m.id === r.done_by)?.name) : undefined;
   const late = isOverdue(r);
   const paged = useContext(Paged); // there, a sideways swipe changes the screen instead
   const hold = useHold((p) => openMenu(p, itemMenu(r), true));
@@ -52,12 +55,12 @@ export function Item({ r, open, hideList }: { r: Reminder; open?: boolean; hideL
         <button className="t" {...hold} onClick={() => openRem(r.id)}>
           <b lang={urdu(r.title)}>{r.title || 'New reminder'}</b>
           <span className="m">
-            {r.completed_at ? <span>Done {timeOf(new Date(r.completed_at))}</span> : r.due_at && <span className="when">{!r.all_day && isToday(r.due_at) ? timeOf(new Date(r.due_at)) : dueLabel(r)}</span>}
+            {r.completed_at ? <span>Done {by ? `by ${by}` : timeOf(new Date(r.completed_at))}</span> : r.due_at && <span className="when">{!r.all_day && isToday(r.due_at) ? timeOf(new Date(r.due_at)) : dueLabel(r)}</span>}
             {!!kids.length && <span>{kids.filter((k) => k.completed_at).length} of {kids.length} steps</span>}
             {list && !hideList && list.name !== 'Reminders' && <span><i className="dotc" style={{ color: listColor(list.color) }} /><span className="ell">{list.name}</span></span>}
           </span>
         </button>
-        <span className="marks">{r.priority > 0 && !r.completed_at && <b role="img" title={`${PRI[r.priority]} priority`} aria-label={`${PRI[r.priority]} priority`} className={r.priority === 3 ? 'dangertext' : ''}>{'!'.repeat(r.priority)}</b>}{r.note_id && <span role="img" aria-label="From a note"><Icon name="doc" size={18} /></span>}{r.repeat && <span role="img" title={describeRepeat(r.repeat)} aria-label={describeRepeat(r.repeat)}><Icon name="repeat" size={18} /></span>}{r.flagged && <span role="img" aria-label="Flagged"><Icon name="flag" size={18} /></span>}</span>
+        <span className="marks">{r.priority > 0 && !r.completed_at && <b role="img" title={`${PRI[r.priority]} priority`} aria-label={`${PRI[r.priority]} priority`} className={r.priority === 3 ? 'dangertext' : ''}>{'!'.repeat(r.priority)}</b>}{talk > 0 && <span role="img" aria-label={plural(talk, 'comment')} className="talkn"><Icon name="chat" size={18} />{talk}</span>}{r.note_id && <span role="img" aria-label="From a note"><Icon name="doc" size={18} /></span>}{r.repeat && <span role="img" title={describeRepeat(r.repeat)} aria-label={describeRepeat(r.repeat)}><Icon name="repeat" size={18} /></span>}{r.flagged && <span role="img" aria-label="Flagged"><Icon name="flag" size={18} /></span>}</span>
         <IB icon="more" label={`Options for ${r.title}`} tone="bare" size="sm" onClick={(e) => openMenu(e, itemMenu(r))} />
       </div>
     </div>
@@ -72,8 +75,11 @@ export const laterMenu = (r: Reminder): MenuItem[] => {
   const usual = useStore.getState().profile.settings.snoozeMinutes ?? 60, inMin = (m: number) => ({ due_at: new Date(Date.now() + m * 60e3).toISOString(), all_day: false });
   return [...[...new Set([10, usual, 180])].sort((a, b) => a - b).map((m): MenuItem => ({ icon: 'clock', label: m >= 60 ? `In ${plural(m / 60, 'hour')}` : `In ${m} minutes`, run: () => put(r, inMin(m)) })), { icon: 'sun', label: 'Tomorrow', run: () => put(r, tomorrow(r, defTime())) }, 'line', { icon: 'calendar', label: 'Pick a day', run: () => openRem(r.id) }];
 };
+const shared = (r: Reminder) => !!useStore.getState().lists.find((l) => l.id === r.list_id)?.shared;
 const itemMenu = (r: Reminder): MenuItem[] => [
   ...(r.completed_at ? [] : [{ icon: 'clock', label: 'Snooze', run: () => snooze(r.id) }, { icon: 'sun', label: 'Tomorrow', run: () => put(r, tomorrow(r, defTime())) }] as MenuItem[]),
+  ...(shared(r) ? [{ icon: 'chat', label: 'Comments', run: () => go(`reminders/talk/${r.id}`) }] as MenuItem[] : []),
+  ...(r.completed_at ? [] : [{ icon: 'timer', label: 'Start the clock', run: () => { startTimer(r.title, r.id); go('time'); } }] as MenuItem[]),
   { icon: 'flag', label: r.flagged ? 'Remove flag' : 'Flag', run: () => saveReminder(r.id, { flagged: !r.flagged }) }, 'line', { icon: 'trash', label: 'Delete', danger: true, run: () => deleteReminder(r.id) },
 ];
 
@@ -101,7 +107,7 @@ function ListView({ view, arg, wide, open }: { view: string; arg?: string; wide:
   const body = <>
     {count > 0 && <>{(today || late.length > 0) && <Head title={today ? 'Due today' : late.length ? 'Late first' : ''} />}{rows([...late, ...rest])}</>}
     {!count && (today ? t.done.length ? <AllClear t={t} /> : <Empty icon="today" title="Nothing due today"><p>Try “remind me to call mum at 6”.</p><button className="btn pin" onClick={() => openCapture()}>Add a reminder</button></Empty>
-      : <Empty icon={view === 'flagged' ? 'flag' : 'check'} title={view === 'flagged' ? 'Nothing flagged' : 'Nothing here yet'}><p>{view === 'flagged' ? 'Flag what matters most and find it here.' : 'Add the first one and it stays in this list.'}</p></Empty>)}
+      : <Empty icon={view === 'flagged' ? 'flag' : 'check'} title={view === 'flagged' ? 'Nothing flagged' : done.length ? 'All done here' : 'Nothing here yet'}><p>{view === 'flagged' ? 'Flag what matters most and find it here.' : done.length ? 'Add the next one when it comes up.' : 'Add the first one and it stays in this list.'}</p></Empty>)}
     {today && !!t.done.length && <><Head title="Done today" end={<Link to="reminders/done" className="more">All</Link>} />{rows(t.done)}</>}
     {!!done.length && <><Head title="Done" />{rows(done)}</>}
   </>;
@@ -170,7 +176,7 @@ function Done({ wide }: { wide: boolean }) {
   for (const r of list.slice(0, 200)) { const k = relDay(new Date(r.completed_at!)); groups.set(k, [...(groups.get(k) ?? []), r]); }
   const month = new Date(), n = list.filter((r) => { const d = new Date(r.completed_at!); return d.getMonth() === month.getMonth() && d.getFullYear() === month.getFullYear(); }).length;
   const a = n ? plural(n, 'thing') : 'Nothing', b = `done in ${month.toLocaleDateString(undefined, { month: 'long' })}.`;
-  const clear = async () => { if (await confirm({ title: 'Clear everything done?', text: `${plural(list.length, 'reminder')} will be deleted.`, ok: 'Clear', danger: true, cancel: 'Keep them' })) { const { write } = await import('../lib/store'); write(list.flatMap((r) => [r, ...reminders.filter((k) => k.parent_id === r.id)]).map((r) => ({ t: 'reminders', id: r.id, patch: null }))); } };
+  const clear = async () => { if (await confirm({ title: 'Clear everything done?', text: `${plural(list.length, 'reminder')} will be deleted, and “How it's going” starts again from here. Goals keep their count.`, ok: 'Clear', danger: true, cancel: 'Keep them' })) clearDone(); };
   return <div className={wide ? 'in thin' : 'in'}>
     {wide ? <WideHead over="Done" a={a} b={b} /> : <><Bar title="Done" to="reminders/lists" />{!!list.length && <Headline a={a} b={b} />}</>}
     {[...groups].map(([k, v]) => <div key={k} className="col gap12"><h2 className="h-t">{k}</h2><Tickable>{v.map((r) => <Item key={r.id} r={r} />)}</Tickable></div>)}
@@ -252,6 +258,7 @@ function Details({ r, onClose, panel }: { r: Reminder; onClose: () => void; pane
   const [url, setUrl] = useState(r.url ?? '');
   const [sub, setSub] = useState('');
   const [rep, setRep] = useState(false);
+  const goals = useStore((s) => s.goals), talk = useStore((s) => s.comments.filter((c) => c.reminder_id === r.id).length);
   const last = useRef(r.id);
   useEffect(() => { if (last.current !== r.id) { last.current = r.id; setTitle(r.title); setNotes(r.notes ?? ''); setUrl(r.url ?? ''); setRep(false); } }, [r.id]);
   // A new reminder left without a name is dropped.
@@ -281,6 +288,8 @@ function Details({ r, onClose, panel }: { r: Reminder; onClose: () => void; pane
       <Row icon="list" title="List" value={list?.name ?? 'None'} onClick={() => openMenu({ x: innerWidth - 40, y: innerHeight / 2 - 100 }, lists.map((l) => ({ label: l.name, color: listColor(l.color), checked: l.id === r.list_id, run: () => save({ list_id: l.id }) })))} />
       <div className="item"><Icon name="flag" size={22} /><span className="tx"><b>Flag</b></span><Switch on={r.flagged} label="Flag" set={(v) => save({ flagged: v })} /></div>
       <Row icon="sort" title="Priority" value={PRI[r.priority] || 'None'} onClick={() => openMenu({ x: innerWidth - 40, y: innerHeight / 2 - 60 }, ['None', 'Low', 'Medium', 'High'].map((l, n) => ({ label: l, checked: r.priority === n, run: () => save({ priority: n }) })))} />
+      {(goals.length > 0 || r.goal_id) && <Row icon="target" title="Goal" value={goals.find((g) => g.id === r.goal_id)?.title ?? 'None'} onClick={() => openMenu({ x: innerWidth - 40, y: innerHeight / 2 - 60 }, [{ label: 'None', checked: !r.goal_id, run: () => save({ goal_id: null }) }, ...goals.map((g) => ({ label: g.title, checked: r.goal_id === g.id, run: () => save({ goal_id: g.id }) }))])} />}
+      {list?.shared && <Row icon="chat" title="Comments" value={talk || 'Say something'} onClick={() => go(`reminders/talk/${r.id}`)} />}
       {note && <Row icon="doc" title="Note" value={note.title || 'Untitled'} onClick={() => go(`note/${note.id}`)} />}
       <div className="item"><Icon name="link" size={22} /><input className="ta-n grow" aria-label="Link" type="url" placeholder="Add a link" value={url} onChange={(e) => setUrl(e.target.value)} onBlur={() => { if (url && !safeUrl(url)) toast('That link does not look right.'); else save({ url: safeUrl(url) }); }} />{safeUrl(r.url) && <a className="chip sm quiet" href={safeUrl(r.url)!} target="_blank" rel="noopener noreferrer">Open</a>}</div>
     </div>

@@ -20,7 +20,7 @@ const amountOf = (s: string) => { const n = Math.round(Number(latinDigits(s).rep
 const PAPER: Record<string, string> = { amber: 'yellow', coral: 'peach', volt: 'green', ink: 'sand' };
 const Tile = ({ id }: { id: string }) => { const c = categoryOf(id); return <span className={`tile paper-${PAPER[c.color] ?? c.color}`}><Icon name={c.icon as IconName} size={21} /></span>; };
 const Amount = ({ value, set, label = 'Amount', focus, enter }: { value: string; set: (v: string) => void; label?: string; focus?: boolean; enter?: () => void }) => <label className="amount"><span>Rs</span><input inputMode="numeric" aria-label={label} placeholder="0" autoFocus={focus} data-focus={focus || undefined} value={value} onChange={(e) => { const n = latinDigits(e.target.value).replace(/\D/g, '').slice(0, 9); set(n ? Number(n).toLocaleString('en-US') : ''); }} onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); enter?.(); } }} /></label>;
-const Tabs = ({ on }: { on: 'money' | 'money/khata' }) => <Seg label="Money" value={on} set={(v) => go(v, { replace: true })} options={[{ v: 'money', l: 'Spending' }, { v: 'money/khata', l: 'Khata' }]} />;
+const Tabs = ({ on }: { on: 'money' | 'money/khata' }) => <Seg tabs label="Money" value={on} set={(v) => go(v, { replace: true })} options={[{ v: 'money', l: 'Spending' }, { v: 'money/khata', l: 'Khata' }]} />;
 /** `?add` in the address opens the sheet, so the + button and Back both work. */
 const useAdding = (here: string) => { const r = useStore((s) => s.route); return [r.path.join('/') === here && r.query.has('add'), () => go(here, { replace: true })] as const; };
 

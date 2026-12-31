@@ -6,7 +6,7 @@ What Pinboard is, how it is put together, and why. Read this before changing the
 
 Pinboard keeps notes, reminders and important dates on one board. One codebase makes the website, the web app, a desktop app for Windows, Mac and Linux, and an Android app. It is free and has no ads or tracking.
 
-- **Version:** 4.0.0
+- **Version:** 4.1.0
 - **Live site:** <https://pinboardai.vercel.app>, with the app at `/app/`
 - **Design source:** the Figma file of look 3 (`MbPAGTvdczuYSSkoYMvDjY`), after its design review. Pages 02 and 03 hold the rules and the components
 - **Server setup:** [INSTRUCTIONS.md](INSTRUCTIONS.md)
@@ -52,6 +52,8 @@ Screens use hash routes: `#/board`, `#/dashboard`, `#/note/ID`, `#/reminders`, `
 Below 900 px wide, the app is a row of screens that fill the display: Board, Dashboard, Reminders (Today, Lists, Schedule), Dates, Money (Spending, Khata) and Settings.
 
 - A main screen never scrolls. Its header, summary and bar stay put, and only a list inside a `Pane` moves. A new main screen has to fit 360 by 640 the same way.
+- A tap switches in place: nothing travels, the pill glides and the new content fades in (`change` in `Pager.tsx`).
+- The bar at the top, and the switch in Reminders and Money, hold still while a swipe moves the pages (`dock` in `Pager.tsx`). The bottom bar lies outside the pager.
 - A sideways swipe moves to the next screen, using the browser's own scroll snapping. Swipes replace the address, so Back does not step through them.
 - So on these screens a reminder cannot be swiped. In a single list, such as Flagged, swiping one still completes or snoozes it.
 - Neighbouring screens are drawn early and marked `inert`. A screen must not act on the address unless it is the one in front.
@@ -66,7 +68,6 @@ Below 900 px wide, the app is a row of screens that fill the display: Board, Das
 - Paper colours come from what a note is about (`slipOf` in `Board.tsx`), unless the person picked one. The note itself opens on plain white.
 - Three looks: light, dark, and pure black (`data-amoled`). "Less movement" sets `data-calm`.
 - Icons are generated from Figma into `src/components/icons.ts`. The part after `|` is filled.
-- Drawn in Figma but not built, so nothing in the app points to them: Goals, Time, Inbox, comments, Ask Pinboard, and "How it's going".
 
 ## Pictures of people
 
@@ -74,6 +75,15 @@ A picture is part of the profile (`settings.avatar`): a photo, a drawn face, let
 
 - The server copies a person's name and picture into the shared lists they are in, and again whenever either changes (`introduce` in `server/lib/share.ts`). Nobody else gets them, except someone who opens an invitation, who sees who sent it.
 - `readAvatar` drops anything that is not a picture, so one person's account cannot put an address or code on another's screen.
+
+## Goals, time, talking and asking
+
+- **Goals** (`#/goals`): `done` is what was counted by hand, and every finished reminder with that `goal_id` adds `step`. The sum is worked out in `shared/goals.ts`, never stored. Deleting a finished reminder first adds its step to `done`.
+- **Time** (`#/time`): one row for each thing and day. While `running` holds a moment, the clock counts from there, so nothing has to run in the background. One clock at a time.
+- **How it's going** (`#/progress`): worked out from finished reminders in `src/lib/progress.ts`.
+- **Comments** (`#/reminders/talk/ID`): only in shared lists. The server signs them (`ownComments` in `sync.ts`) and copies them to the people in that list. It also writes `done_by`, who ticked something off.
+- **Inbox** (`#/inbox`): made on the device from comments and ticks by others, plus invitations. Invitations by email address wait in `shares.invites` and show up for whoever signs in with that address, so they work without a mail server.
+- **Ask Pinboard** (`#/ask`): `/api/ask` gives Gemini the unlocked notes that fit, reminders and dates. Money never goes there: `src/lib/askmoney.ts` answers those questions on the device. Whatever it wants to save is shown first. Without an account the device searches by itself. The conversation stays on the device.
 
 ## Sorted by meaning
 
@@ -142,7 +152,7 @@ MongoDB holds everything for signed-in people. Collections and indexes are made 
 - `rows` has every note, reminder, date, folder and list, one document each, with the owner and a revision number. `/api/sync` sends changes and returns what is newer.
 - `users`, `logins`, `devices`: accounts, waiting sign-in codes, and sign-ins from the apps.
 - `files`: details of photos, scans and recordings. The bytes are in `chunks`. A free Atlas cluster holds 512 MB in all.
-- `shares`: who is in a shared list, and its current invitation, hashed.
+- `shares`: who is in a shared list, its current invitation link, hashed, and addresses that are invited.
 - `google`, `states`: Google sign-ins, encrypted, and connections waiting to finish.
 - `push`, `alerts`, `feeds`, `vectors`, `usage`, `counters`: browser alerts, what was sent, calendar links, search, and limits.
 

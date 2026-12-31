@@ -1,4 +1,4 @@
-A new Pinboard: a new look on every screen, your own picture, and it now reads Urdu written in English letters.
+Ask Pinboard, goals, time, comments and an Inbox. And switching between screens now feels right.
 
 | Your device | Download |
 | --- | --- |
@@ -13,6 +13,19 @@ A new Pinboard: a new look on every screen, your own picture, and it now reads U
 - Mac: open it once, then go to **System Settings, Privacy & Security** and choose **Open Anyway**.
 - Android: allow your browser to install apps when it asks.
 - Linux AppImage: make the file executable first.
+
+**New in 4.1**
+
+- Tapping Today, Lists or Schedule switches in place, and the pill glides over. The page no longer slides away.
+- When you swipe, the bars at the top and bottom hold still. Only what is between them moves.
+- Ask Pinboard: ask about your notes, reminders, dates and money. If it wants to save something, you see it first.
+- Goals: chapters, books or rupees. Tick off a linked reminder and the bar moves.
+- Time: a clock for what you are working on. It keeps counting with the app closed.
+- Comments in shared lists, and who ticked what off.
+- Inbox: what others said and did, and invitations.
+- Invite someone to a list by their email address. It waits in their Inbox.
+- How it's going: your week, month and year.
+- Larger text, in Settings, Look.
 
 **New in 4.0**
 

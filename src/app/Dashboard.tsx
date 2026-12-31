@@ -1,12 +1,13 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import type { GoogleData } from '../../shared/google';
+import { reached, spent, spentText } from '../../shared/goals';
 import { plannedOn } from '../../shared/habits';
 import { go, liveNotes, openCapture, state, toast, toggleReminder, useStore } from '../lib/store';
 import { useCalendarEvents, type CalEvent } from '../lib/calendar';
 import { connectGoogle, finishGoogle, tickTask, useGoogle } from '../lib/google';
 import { dayDiff, longDay, noteStamp, plural, relDay, timeOf, toDateInput } from '../lib/format';
 import { weekStart } from '../lib/today';
-import { Bars, Check, Empty, Head, Headline, Icon, IB, Link, openMenu, Pane, urdu, useWide } from './ui';
+import { Bars, Check, Empty, Head, Headline, Icon, IB, Link, openMenu, Pane, Row, urdu, useTick, useWide } from './ui';
 import { Cards, TopBar, WideHead } from './Board';
 import { busy, calendarEvs, dateEvs, DayButton, Item, laterMenu, reminderEvs, Timeline } from './Reminders';
 import { useDays, useToday } from './data';
@@ -47,7 +48,7 @@ export function Dashboard() {
       {body ? <Pane>{body}</Pane> : <><SoFar t={t} /><Next t={t} />
         <div className="chips" role="group" aria-label="Show">{views.map(([k, l, n]) => <button key={k} className="chip" aria-pressed={on === k} onClick={() => setView(k)}>{l}{n > 0 && <span className="n">{n}</span>}</button>)}</div>
         <Pane key={on}>
-          {on === 'next' && (list.length ? <Tickable>{list.slice(0, 20).map((r) => <Item key={r.id} r={r} />)}</Tickable> : <p className="card muted">Nothing else to do. Tap + when something comes up.</p>)}
+          {on === 'next' && (list.length ? <Tickable>{list.slice(0, 20).map((r) => <Item key={r.id} r={r} />)}</Tickable> : <p className="card muted">Nothing else to do. Tap + when something comes up.</p>)}{on === 'next' && <More />}
           {on === 'habits' && <HabitList />}
           {on === 'day' && <><Week days={days} cal={cal} />{day}{off}</>}
           {on === 'tasks' && g && <Tasks g={g} />}
@@ -62,12 +63,19 @@ export function Dashboard() {
       {body || <><div className="grid2">
         <div className="col"><Next t={t} /><Head title="Up next" end={<Link to="reminders/all" className="more">All {t.open.length}</Link>} />{list.length ? <Tickable>{list.slice(0, 5).map((r) => <Item key={r.id} r={r} />)}</Tickable> : <p className="card muted">Nothing else to do.</p>}{g?.parts.includes('tasks') && <Tasks g={g} />}
           <Head title="Today, hour by hour" end={<Link to="reminders/schedule" className="more">Open Schedule</Link>} />{day}{off}</div>
-        <div className="col"><Week days={days} cal={cal} /><Head title="Habits" end={<Link to="reminders/habits" className="more">All</Link>} /><HabitList />{t.weekDone > 0 && <Done t={t} />}{g?.parts.includes('mail') && <Mail g={g} />}{g?.ready && !g.connected && <Connect g={g} />}</div></div>
+        <div className="col"><Week days={days} cal={cal} /><Head title="Habits" end={<Link to="reminders/habits" className="more">All</Link>} /><HabitList />{t.weekDone > 0 && <Done t={t} />}<More />{g?.parts.includes('mail') && <Mail g={g} />}{g?.ready && !g.connected && <Connect g={g} />}</div></div>
         {!!board.length && <><Head title="On your board" end={<Link to="board" className="more">See all</Link>} /><Cards notes={board} /></>}</>}
     </div>
   );
 }
 
+/** Three pages that have no place in the bar. */
+export function More() {
+  const goals = useStore((s) => s.goals), times = useStore((s) => s.times), reminders = useStore((s) => s.reminders), run = times.find((x) => x.running), today = toDateInput(new Date());
+  useTick(run ? 20e3 : 60e3);
+  const open = goals.filter((g) => reached(g, reminders) < g.target).length, ms = times.filter((x) => x.day === today).reduce((n, x) => n + spent(x), 0);
+  return <div className="group"><Row icon="activity" paper="green" title="How it's going" sub="Your week, month and year" to="progress" /><Row icon="flag" paper="lilac" title="Goals" sub={goals.length ? (open ? `${open} on the way` : 'All reached') : 'Something to work towards'} to="goals" /><Row icon="timer" paper="blue" title="Time" sub={run ? `${run.title}, still going` : ms ? `${spentText(ms)} today` : 'See where the day goes'} to="time" /></div>;
+}
 /** What comes next, on the one dark card. */
 export function Next({ t }: { t: Today }) {
   const next = t.next, at = next && new Date(next.due_at!), mins = at ? Math.round((at.getTime() - Date.now()) / 60e3) : 0;

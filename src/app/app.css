@@ -64,10 +64,12 @@ input, textarea, [contenteditable], .selectable { user-select: text; -webkit-use
 .chips { display: flex; gap: 8px; overflow-x: auto; scrollbar-width: none; margin-inline: calc(-1 * var(--gut, 0px)); padding-inline: var(--gut, 0px); }
 .chips::-webkit-scrollbar { display: none; } .chips.many { flex-wrap: wrap; overflow: visible; }
 
-.seg { display: flex; background: var(--sunken); border-radius: 999px; padding: 4px; }
-.seg button { display: flex; align-items: center; justify-content: center; gap: 7px; flex: 1; min-height: 38px; padding: 0 12px; border-radius: 999px; font-size: 13px; font-weight: 600; color: var(--text-2); white-space: nowrap; transition: background var(--base) var(--out), color var(--fast); }
-.seg button[aria-pressed=true] { background: var(--raised); color: var(--text); box-shadow: 0 1px 3px rgb(17 17 19 / .08); }
-.seg button[aria-pressed=true]::before { content: ''; width: 7px; height: 7px; border-radius: 9px; background: var(--pin); animation: drop var(--tick) var(--spring); }
+.seg { position: relative; display: flex; background: var(--sunken); border-radius: 999px; padding: 4px; }
+.seg::before { content: ''; position: absolute; inset: 4px auto 4px 4px; width: calc((100% - 8px) / var(--n)); border-radius: 999px; background: var(--thumb); box-shadow: 0 1px 3px rgb(17 17 19 / .1); transform: translateX(calc(var(--at) * 100%)); transition: transform var(--base) var(--out); } .seg.driven::before { transition: none; }
+.seg button { position: relative; display: flex; align-items: center; justify-content: center; flex: 1 1 0; min-width: 0; min-height: 38px; padding: 0 10px; border-radius: 999px; font-size: 13px; font-weight: 600; color: var(--text-2); white-space: nowrap; transition: color var(--fast); }
+.seg button[aria-pressed=true] { color: var(--text); } .seg button:active { transform: none; }
+.seg button span { position: relative; transition: transform var(--base) var(--out); } .seg button[aria-pressed=true] span { transform: translateX(6px); }
+.seg button span::before { content: ''; position: absolute; right: calc(100% + 6px); top: 50%; width: 7px; height: 7px; margin-top: -3.5px; border-radius: 9px; background: var(--pin); transform: scale(0); transition: transform var(--tick) var(--spring); } .seg button[aria-pressed=true] span::before { transform: scale(var(--lit, 1)); } .seg.driven span::before { transition: none; }
 @keyframes drop { from { transform: scale(0) translateY(-10px); } }
 
 .switch { position: relative; width: 52px; height: 32px; flex: none; border-radius: 99px; background: var(--control); transition: background var(--base); }
@@ -149,7 +151,7 @@ select.input { appearance: none; background-image: url("data:image/svg+xml,%3Csv
 /* ── Phone: screens side by side. The screen itself never scrolls, only a list inside it ── */
 .phone { position: relative; height: 100%; overflow: clip; } .over-pager { position: absolute; inset: 0; z-index: 10; }
 .pager { display: flex; height: 100%; overflow-x: auto; overflow-y: hidden; scroll-snap-type: x mandatory; overscroll-behavior: none; scrollbar-width: none; } .pager::-webkit-scrollbar { display: none; } .pager.under { visibility: hidden; }
-.tab { position: relative; --gut: 20px; display: flex; flex-direction: column; flex: none; width: 100%; height: 100%; overflow: hidden; scroll-snap-align: start; scroll-snap-stop: always; padding: calc(var(--top) + 10px) var(--gut) 0; background: var(--canvas); }
+.tab { position: relative; --gut: 20px; display: flex; flex-direction: column; flex: none; width: 100%; height: 100%; scroll-snap-align: start; scroll-snap-stop: always; padding: calc(var(--top) + 10px) var(--gut) 0; background: var(--canvas); }
 /* Lists fade out above the bar. Painted over them: a mask here stopped the Android emulator's graphics, every time. */
 .tab::after { content: ''; position: absolute; z-index: 5; inset: auto 0 0; height: calc(var(--bot) + 118px); background: linear-gradient(transparent, var(--canvas) 62%); pointer-events: none; }
 .tab > .in { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 18px; width: 100%; max-width: 720px; margin: 0 auto; } .tab > .in > * { flex: none; }
@@ -308,3 +310,16 @@ a.card, a.stat, a.btn, a.chip { text-decoration: none; }
 }
 @media (min-width: 900px) and (max-width: 1240px) { .withside { grid-template-columns: minmax(0, 1fr) 330px; } .shell { grid-template-columns: 208px minmax(0, 1fr); } .top, .scroll { padding-inline: 22px; } .split { padding-inline: 22px; gap: 16px; } .nav2 { width: 260px; } .h-xl { font-size: 38px; line-height: 42px; } .grid4 { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 @media print { body, html, #root, .app, .shell, .split, .main, .ed, .ed .sheetpaper { display: block !important; height: auto !important; overflow: visible !important; background: #fff !important; color: #000 !important; padding: 0 !important; } .side, .nav2, .top, .bar, .tools, .mnav, .toasts, .media .acts, .math-result kbd { display: none !important; } }
+
+/* These hold still while pages pass, so they lie above both. */
+.tab .thead, .tab > .notice, .tab .seg.tabs { position: relative; z-index: 6; }
+
+.talkn { display: inline-flex; align-items: center; gap: 3px; font-size: 12px; font-weight: 600; } .newdot { width: 8px; height: 8px; flex: none; margin-left: 10px; border-radius: 9px; background: var(--pin); } .b { font-weight: 600; }
+.goal { display: grid; gap: 10px; width: 100%; padding: 16px 18px; border-radius: var(--r-paper); background: var(--paper); text-align: left; transition: transform var(--press) var(--out); } button.goal:active { transform: scale(.98); } .goal .small { font-weight: 600; } .goal .bars i { background: color-mix(in srgb, var(--text) 18%, transparent); } .goal .bars i.on { background: var(--text); }
+.goal.big { gap: 14px; padding: 20px; } .goal.big .num { font: 800 44px/48px var(--sans); letter-spacing: -.04em; } .goal.big .btn:not(.ink) { background: color-mix(in srgb, var(--text) 10%, transparent); }
+.clock { align-items: stretch; text-align: center; gap: 14px; padding: 26px 22px; } .clock .num { font: 800 clamp(46px, 15vw, 64px)/1.1 var(--sans); letter-spacing: -.04em; font-variant-numeric: tabular-nums; } .clock .bars i { background: rgb(255 255 255 / .22); } .clock .bars i.on { background: var(--pin); } .clock .btn { min-width: 104px; }
+.talk { min-height: 100%; } .says { display: flex; flex-direction: column; gap: 14px; } .says li { display: flex; align-items: flex-end; gap: 10px; } .says li.mine { flex-direction: row-reverse; } .says li.turn { flex-direction: column; align-items: stretch; gap: 12px; }
+.say { max-width: min(82%, 520px); padding: 12px 16px; border-radius: 24px; background: var(--surface); overflow-wrap: anywhere; white-space: pre-line; } .mine .say, .say.q { background: var(--action); color: var(--on-action); } .say.q { align-self: flex-end; } .say.a { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; align-self: flex-start; min-width: min(82%, 300px); } .say.a.row { display: flex; } .say.a > p { white-space: pre-line; }
+.talk > .foot { padding: 8px 0 max(0px, calc(var(--bot) - 8px)); background: linear-gradient(transparent, var(--canvas) 14px); } .talk > form.foot { padding: 6px; background: var(--surface); } .talk .foot .chips { margin-bottom: 0; }
+:root[data-big=on] :is(.tab .pane > *, .page > .in, .scroll > .in, .sheet > .body, .ed .ProseMirror) { zoom: 1.14; }
+body:has(.talk) .toasts { bottom: calc(var(--bot) + 140px); }

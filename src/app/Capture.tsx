@@ -153,7 +153,7 @@ function Clock({ since }: { since: number }) {
 const iconFor = (a: Action): IconName => ({ create_reminder: 'bell', complete_reminder: 'check', delete_reminder: 'trash', reschedule_reminder: 'clock', create_note: 'doc', append_note: 'doc', add_date: 'cake' } as Record<string, IconName>)[a.type] ?? 'sparkle';
 const saveLabel = (as: Action[]) => (as.length > 1 ? (as.length === 2 ? 'Pin both' : `Pin all ${as.length}`) : ({ create_reminder: 'Pin it', create_note: 'Pin it', append_note: 'Add to note', add_date: 'Pin it', complete_reminder: 'Tick it off', delete_reminder: 'Delete', reschedule_reminder: 'Move it' } as Record<string, string>)[as[0].type] ?? 'Pin it');
 /** One thing Pinboard understood, to keep or leave out. */
-function Got({ a, on, toggle, edit }: { a: Action; on: boolean; toggle?: () => void; edit: () => void }) {
+export function Got({ a, on, toggle, edit }: { a: Action; on: boolean; toggle?: () => void; edit: () => void }) {
   const due = a.due_local ? localIsoToUtc(a.due_local, tzNow()) : null;
   const facts = [due && fmtWhen(due, !!a.all_day), a.repeat_freq && describeRepeat({ freq: a.repeat_freq, interval: a.repeat_interval ?? 1, days: a.repeat_days ?? undefined }).toLowerCase(), a.list_name && `in ${a.list_name}`, a.folder_name && `in ${a.folder_name}`, a.priority ? `${['', 'low', 'medium', 'high'][a.priority]} priority` : null, a.flagged && 'flagged', a.type === 'add_date' && a.date && new Date(`${a.date}T12:00`).toLocaleDateString(undefined, { day: 'numeric', month: 'long', ...(a.know_year ? { year: 'numeric' } : {}) }), a.type === 'add_date' && 'every year', a.type === 'append_note' && `added to ${a.target}`].filter(Boolean).join(', ');
   const what = ({ create_reminder: 'Reminder', complete_reminder: 'Tick off', delete_reminder: 'Delete reminder', reschedule_reminder: 'Move reminder', create_note: 'Note', append_note: 'Add to a note', add_date: 'Date' } as Record<string, string>)[a.type];
@@ -211,11 +211,13 @@ export function Search() {
         {!q.trim() ? <>
           {!!recents().length && <><h3 className="h-s">Recent searches</h3><div className="chips many">{recents().map((r) => <button key={r} className="chip" onClick={() => setQ(r)}><Icon name="history" size={16} />{r}</button>)}</div></>}
           {!!recent.length && <><h3 className="h-s">Recently edited</h3><div className="group">{recent.map((n) => <HitRow key={n.id} h={{ kind: 'note', id: n.id, score: 1 }} onOpen={close} />)}</div></>}
+          <button className="btn" onClick={() => { close(); go('ask'); }}><Icon name="chat" />Ask Pinboard</button>
           {!recent.length && <p className="muted center" style={{ margin: 'auto' }}>Notes, reminders and dates you save can be found here.</p>}
         </> : <>
           <div className="chips" role="group" aria-label="Show">{([['all', 'All'], ['note', 'Notes'], ['reminder', 'Reminders'], ['date', 'Dates']] as const).map(([k, l]) => { const n = [...exact, ...more].filter((h) => k === 'all' || h.kind === k).length; return <button key={k} className="chip" aria-pressed={tab === k} onClick={() => setTab(k)}>{l}{n > 0 && <span className="n">{n}</span>}</button>; })}</div>
           {!!a.length && <><h3 className="h-s">Has the word</h3><div className="group">{a.map((h, i) => <HitRow key={h.id} h={h} onOpen={close} active={wide && i === at} />)}</div></>}
           {!!b.length && <><h3 className="h-s">Close in meaning</h3><div className="group">{b.map((h, i) => <HitRow key={h.id} h={h} onOpen={close} active={wide && i + a.length === at} />)}</div></>}
+          <div className="group"><Row icon="chat" title={`Ask Pinboard “${q.trim()}”`} onClick={() => { const t = q.trim(); close(); go(`ask?q=${encodeURIComponent(t)}`); }} /></div>
           {!list.length && <div className="empty" style={{ flex: 1 }}><Picture icon="search" size={150} /><h2 className="h-t">Nothing for “{q.trim()}”</h2><p>Try fewer words, or part of a word. Locked notes only show their titles.{cloud ? '' : ' Sign in to also search by meaning and inside scans.'}</p><button className="btn" onClick={() => { const t = q.trim(); close(); setState({ capture: { text: t } }); }}>Write it down instead</button></div>}
         </>}
       </div>

@@ -2,15 +2,17 @@
 // for any other list. What one person changes is written to the others' copies here.
 import type { AnyBulkWriteOperation } from 'mongodb';
 import { db, nextRev, profileOf, type RowDoc, type ShareDoc } from './db.ts';
+import { notifyUser } from './notify.ts';
 import { readAvatar } from '../../shared/avatar.ts';
 import type { Change, Sharing } from '../../shared/types.ts';
 
 export const MAX_PEOPLE = 10;
 const key = (user: string, t: string, id: string) => `${user}:${t}:${id}`;
-/** Fields that belong to one person: a private note's id, and where the list sits in their own order. */
-const forOthers = (data: Record<string, unknown>) => { const { note_id: _n, ...rest } = data; return rest; };
+/** Fields that belong to one person: a private note's id, their goal, and where the list sits in their own order. */
+const forOthers = (data: Record<string, unknown>) => { const { note_id: _n, goal_id: _g, ...rest } = data; return rest; };
 const listOf = (r: { deleted?: boolean; data?: Record<string, unknown> } | null | undefined) => (r && !r.deleted ? (r.data?.list_id as string | null) ?? null : null);
 
+type Shared = 'lists' | 'reminders' | 'comments';
 type Op = AnyBulkWriteOperation<RowDoc>;
 /** Writes rows for one person, each with its own new revision, so their devices pick them up. */
 async function put(user: string, make: ((rev: number, at: Date) => Op)[]) {
@@ -20,11 +22,11 @@ async function put(user: string, make: ((rev: number, at: Date) => Op)[]) {
   const at = new Date();
   await (await db()).rows.bulkWrite(make.map((m, i) => m(first + i, at)), { ordered: true });
 }
-const erase = (user: string, t: 'lists' | 'reminders', id: string, onlyIn?: string) => (rev: number, at: Date): Op =>
+const erase = (user: string, t: Shared, id: string, onlyIn?: string) => (rev: number, at: Date): Op =>
   ({ updateOne: { filter: { _id: key(user, t, id), deleted: { $ne: true }, ...(onlyIn ? { 'data.list_id': onlyIn } : {}) }, update: { $set: { rev, at, deleted: true, data: {} } } } });
-const patchRow = (user: string, t: 'lists' | 'reminders', id: string, patch: Record<string, unknown>) => (rev: number, at: Date): Op =>
+const patchRow = (user: string, t: Shared, id: string, patch: Record<string, unknown>) => (rev: number, at: Date): Op =>
   ({ updateOne: { filter: { _id: key(user, t, id), deleted: { $ne: true } }, update: { $set: { rev, at, ...Object.fromEntries(Object.entries(patch).map(([k, v]) => [`data.${k}`, v])) } } } });
-const whole = (user: string, t: 'lists' | 'reminders', id: string, data: Record<string, unknown>) => (rev: number, at: Date): Op =>
+const whole = (user: string, t: Shared, id: string, data: Record<string, unknown>) => (rev: number, at: Date): Op =>
   ({ updateOne: { filter: { _id: key(user, t, id) }, update: { $set: { user, t, id, rev, at, deleted: false, data }, $unset: { sent: '', early: '' } }, upsert: true } });
 
 /**
@@ -33,12 +35,16 @@ const whole = (user: string, t: 'lists' | 'reminders', id: string, data: Record<
  */
 export async function spreading(user: string, changes: Change[]): Promise<() => Promise<void>> {
   const nothing = async () => undefined;
-  const touched = changes.filter((c) => c.t === 'reminders' || c.t === 'lists');
+  const touched = changes.filter((c) => c.t === 'reminders' || c.t === 'lists' || c.t === 'comments');
   if (!touched.length) return changes.some((c) => c.t === 'profile') ? () => introduce(user) : nothing;
   const d = await db();
   const shares = new Map((await d.shares.find({ members: user }).toArray()).map((s) => [s._id, s]));
   if (!shares.size) return nothing;
-  const ids = [...new Set(touched.filter((c) => c.t === 'reminders').map((c) => c.id))];
+  const said = touched.filter((c) => c.t === 'comments');
+  // A comment that is deleted no longer says which reminder it was about.
+  const about = new Map((await d.rows.find({ _id: { $in: said.map((c) => key(user, 'comments', c.id)) } }, { projection: { id: 1, 'data.reminder_id': 1 } }).toArray()).map((r) => [r.id, r.data?.reminder_id as string | undefined]));
+  const target = (c: Change) => (c.patch?.reminder_id as string | undefined) ?? about.get(c.id) ?? '';
+  const ids = [...new Set([...touched.filter((c) => c.t === 'reminders').map((c) => c.id), ...said.map(target)].filter(Boolean))];
   const mine = async () => new Map((await d.rows.find({ _id: { $in: ids.map((i) => key(user, 'reminders', i)) } }).toArray()).map((r) => [r.id, r]));
   const before = await mine();
   // Someone who deletes a list that is not theirs leaves it. The others keep everything in it.
@@ -52,7 +58,24 @@ export async function spreading(user: string, changes: Change[]): Promise<() => 
     const people = [...new Set([...shares.values()].flatMap((s) => s.members))].filter((m) => m !== user);
     const theirs = new Map((await d.rows.find({ _id: { $in: people.flatMap((p) => ids.map((i) => key(p, 'reminders', i))) } }, { projection: { deleted: 1, 'data.list_id': 1 } }).toArray()).map((r) => [r._id, r]));
 
+    const theirWords = said.length ? new Map((await d.rows.find({ _id: { $in: people.flatMap((p) => said.map((c) => key(p, 'comments', c.id))) } }, { projection: { 'data.by': 1, deleted: 1 } }).toArray()).map((r) => [r._id, r])) : new Map();
+    const news: { to: string; c: Change; title: string }[] = [];
+
     for (const c of touched) {
+      if (c.t === 'comments') {
+        const r = after.get(target(c)), s = shares.get(listOf(r) ?? '');
+        if (!r || !s) continue;
+        for (const m of s.members) {
+          if (m === user) continue;
+          const has = theirWords.get(key(m, 'comments', c.id));
+          if (has && !has.deleted && has.data?.by !== user) continue;
+          if (c.op === 'del') { add(m, erase(m, 'comments', c.id)); continue; }
+          if (listOf(theirs.get(key(m, 'reminders', r.id))) !== s._id) continue;
+          add(m, whole(m, 'comments', c.id, c.patch!));
+          if (!has) news.push({ to: m, c, title: String(r.data.title ?? '') });
+        }
+        continue;
+      }
       if (c.t === 'lists') {
         const s = shares.get(c.id);
         if (!s || c.op === 'del') continue;
@@ -62,6 +85,9 @@ export async function spreading(user: string, changes: Change[]): Promise<() => 
       }
       const from = shares.get(listOf(before.get(c.id)) ?? ''), to = shares.get(listOf(after.get(c.id)) ?? '');
       if (from && left.has(from._id)) continue;
+      // Everyone sees who ticked it off.
+      const by = to && c.patch && 'completed_at' in c.patch ? { done_by: c.patch.completed_at ? user : null } : {};
+      if (to && 'done_by' in by) add(user, patchRow(user, 'reminders', c.id, by));
       for (const m of new Set([...(from?.members ?? []), ...(to?.members ?? [])])) {
         if (m === user) continue;
         const has = theirs.get(key(m, 'reminders', c.id));
@@ -69,14 +95,18 @@ export async function spreading(user: string, changes: Change[]): Promise<() => 
         // A row with this id in one of their own lists is not ours to touch.
         if (has && !has.deleted && where !== from?._id && where !== to?._id) continue;
         if (!to?.members.includes(m)) add(m, erase(m, 'reminders', c.id, from!._id));
-        else if (has && !has.deleted) add(m, patchRow(m, 'reminders', c.id, forOthers(c.patch ?? {})));
-        else add(m, whole(m, 'reminders', c.id, { ...forOthers(after.get(c.id)!.data), note_id: null }));
+        else if (has && !has.deleted) add(m, patchRow(m, 'reminders', c.id, { ...forOthers(c.patch ?? {}), ...by }));
+        else add(m, whole(m, 'reminders', c.id, { ...forOthers(after.get(c.id)!.data), note_id: null, ...by }));
       }
     }
     for (const [who, ops] of work) await put(who, ops);
     for (const id of left) await removeMember(id, user);
     for (const id of ended) await stop(id);
     if (changes.some((c) => c.t === 'profile')) await introduce(user);
+    if (news.length) {
+      const me = (await cardOf(user)).name;
+      await Promise.all(news.slice(0, MAX_PEOPLE * 3).map(async ({ to, c, title }) => notifyUser(to, (await profileOf(to)).settings, { title: `${me}, about ${title}`.slice(0, 120), body: String(c.patch!.text).slice(0, 200), tag: `talk:${c.patch!.reminder_id}`, url: `/app/#/reminders/talk/${c.patch!.reminder_id}` }))).catch((e) => console.error('comment alert', (e as Error).message));
+    }
   };
 }
 
@@ -112,6 +142,8 @@ export async function join(s: ShareDoc, user: string) {
   const items = await d.rows.find({ user: s.owner, t: 'reminders', deleted: { $ne: true }, 'data.list_id': s._id }).toArray();
   const own = new Set((await d.rows.find({ _id: { $in: items.map((i) => key(user, 'reminders', i.id)) }, deleted: { $ne: true } }, { projection: { id: 1 } }).toArray()).map((x) => x.id));
   await put(user, [whole(user, 'lists', s._id, { ...list.data, sort: 1000 }), ...items.filter((i) => !own.has(i.id)).map((i) => whole(user, 'reminders', i.id, { ...forOthers(i.data), note_id: null }))]);
+  const words = await d.rows.find({ user: s.owner, t: 'comments', deleted: { $ne: true }, 'data.reminder_id': { $in: items.filter((i) => !own.has(i.id)).map((i) => i.id) } }).limit(2000).toArray();
+  await put(user, words.map((w) => whole(user, 'comments', w.id, w.data)));
   await announce(r);
   return String(list.data.name ?? 'List');
 }
@@ -119,7 +151,8 @@ export async function join(s: ShareDoc, user: string) {
 async function clear(user: string, list: string) {
   const d = await db();
   const items = await d.rows.find({ user, t: 'reminders', deleted: { $ne: true }, 'data.list_id': list }, { projection: { id: 1 } }).toArray();
-  await put(user, [...items.map((i) => erase(user, 'reminders', i.id, list)), erase(user, 'lists', list)]);
+  const words = await d.rows.find({ user, t: 'comments', deleted: { $ne: true }, 'data.reminder_id': { $in: items.map((i) => i.id) } }, { projection: { id: 1 } }).toArray();
+  await put(user, [...words.map((w) => erase(user, 'comments', w.id)), ...items.map((i) => erase(user, 'reminders', i.id, list)), erase(user, 'lists', list)]);
 }
 /** Takes someone out. The list goes from their account; the others keep it. */
 export async function removeMember(list: string, user: string) {

@@ -39,7 +39,7 @@ before(async () => {
   });
   await new Promise<void>((r) => smtp.listen(0, '127.0.0.1', r));
   process.env.SMTP_PORT = String((smtp.address() as { port: number }).port);
-  for (const n of ['auth', 'sync', 'files', 'me', 'push', 'calendar-feed', 'reminder-action', 'control', 'assist', 'google', 'share', 'organize']) fn[n] = (await import(`../server/functions/${n}.ts`)).default;
+  for (const n of ['ask', 'auth', 'sync', 'files', 'me', 'push', 'calendar-feed', 'reminder-action', 'control', 'assist', 'google', 'share', 'organize']) fn[n] = (await import(`../server/functions/${n}.ts`)).default;
 });
 after(async () => {
   if (skip) return;
@@ -54,9 +54,11 @@ const call = async (f: string, path: string, body?: unknown, token?: string, met
   const r = await fn[f](new Request(`http://localhost${path}`, { method, headers: { ...(token ? { authorization: `Bearer ${token}` } : {}), ...headers }, ...(body === undefined ? {} : { body: body instanceof Uint8Array ? body as BodyInit : JSON.stringify(body) }) }));
   return { status: r.status, headers: r.headers, data: r.headers.get('content-type')?.includes('json') ? await r.json() : new Uint8Array(await r.arrayBuffer()) };
 };
+let from = 0;
 async function signIn(email: string) {
   mails = [];
-  assert.equal((await call('auth', '/api/auth/email', { email })).status, 200);
+  // Each from an address of its own: one address may only ask for 20 codes an hour.
+  assert.equal((await call('auth', '/api/auth/email', { email }, undefined, 'POST', { 'x-real-ip': `10.0.0.${++from}`, 'x-forwarded-for': `10.0.0.${from}` })).status, 200);
   const code = /Subject: (\d{6})/.exec(mails[0])![1];
   const r = await call('auth', '/api/auth/verify', { email, code });
   assert.equal(r.status, 200);
@@ -226,7 +228,10 @@ test('owner tools, push addresses, CORS and deleting the account', { skip }, asy
   const a = await signIn('x@example.com'), o = await signIn('owner@example.com');
   assert.equal((await call('control', '/api/control', undefined, a.token)).status, 403);
   const c = await call('control', '/api/control', undefined, o.token);
-  assert.equal(c.data.health[0].ok, true); assert.equal(c.data.health[1].ok, false);
+  const health = (n: string) => c.data.health.find((h: { name: string }) => h.name.startsWith(n)).ok;
+  assert.deepEqual([health('Database'), health('Email'), health('Capture')], [true, true, false]);
+  mails = []; assert.equal((await call('control', '/api/control', { test: 'mail' }, o.token)).status, 200); assert.match(mails[0], /Email works/);
+  assert.equal((await call('control', '/api/control', { test: 'mail' }, a.token)).status, 403);
   const keys = { p256dh: 'B'.repeat(87), auth: 'a'.repeat(22) };
   assert.equal((await call('push', '/api/push', { subscription: { endpoint: 'https://169.254.169.254/x', keys } }, a.token)).status, 400);
   assert.equal((await call('push', '/api/push', { subscription: { endpoint: 'https://fcm.googleapis.com/fcm/send/x', keys } }, a.token)).status, 200);
@@ -374,6 +379,56 @@ test('a shared list: everyone sees changes, private things stay private', { skip
   await call('share', '/api/share', { join: again }, ben);
   await call('me', '/api/me', undefined, ann, 'DELETE');
   assert.ok(await live(ben, 'tea')); assert.equal((await live(ben, 'food'))!.shared, null);
+});
+
+test('comments, who ticked it off, and invitations by address', { skip }, async () => {
+  const people: Awaited<ReturnType<typeof signIn>>[] = []; for (const n of ['dua', 'eli', 'fay']) people.push(await signIn(`${n}@talk.com`));
+  const [dua, eli, fay] = people.map((p) => p.token), at = '2026-01-01T00:00:00.000Z';
+  const sync = async (t: string, changes: object[] = [], v = 3) => { const r = await call('sync', '/api/sync', { since: 0, changes, v }, t); assert.equal(r.status, 200); return r.data.rows as { t: string; id: string; deleted?: boolean; data?: Record<string, any> }[]; };
+  const live = async (t: string, id: string, v = 3) => { const r = (await sync(t, [], v)).find((x) => x.id === id); return r && !r.deleted ? r.data! : null; };
+  const say = (id: string, reminder_id: string, text: string, x: object = {}) => ({ t: 'comments', id, op: 'set', patch: { reminder_id, by: 'someone-else', text, created_at: at, ...x } });
+  const rem = (id: string, list_id: string, x: object = {}) => ({ t: 'reminders', id, op: 'set', patch: { title: id, list_id, note_id: null, parent_id: null, due_at: null, completed_at: null, created_at: at, ...x } });
+  await sync(dua, [{ t: 'lists', id: 'eid', op: 'set', patch: { name: 'Eid', color: 'green', sort: 0, created_at: at } }, { t: 'lists', id: 'own', op: 'set', patch: { name: 'Own', color: 'blue', sort: 1, created_at: at } }, rem('bangles', 'eid', { goal_id: 'g1' }), rem('secret', 'own'), { t: 'goals', id: 'g1', op: 'set', patch: { title: 'Goal', target: 3, done: 0, created_at: at } }]);
+
+  // By address: only that person sees it, and nobody learns whether an address has an account
+  const invite = (email: string, t = dua) => call('share', '/api/share', { list: 'eid', invite: email }, t);
+  assert.deepEqual([(await invite('nope')).status, (await invite('dua@talk.com')).status, (await invite('eli@talk.com', eli)).status], [400, 400, 404]);
+  assert.deepEqual((await invite('Eli@Talk.com')).data.ok, (await invite('nobody@talk.com')).data.ok);
+  const mine = async (t: string) => (await call('share', '/api/share', { mine: true }, t)).data;
+  const got = (await mine(eli)).invites; assert.deepEqual([got.length, got[0].name, got[0].by], [1, 'Eid', 'dua']);
+  assert.equal((await mine(fay)).invites.length, 0);
+  assert.deepEqual((await mine(dua)).sent.map((s: { email: string }) => s.email).sort(), ['eli@talk.com', 'nobody@talk.com']);
+  assert.equal((await call('share', '/api/share', { accept: 'eid' }, fay)).status, 404, 'an invitation is for one address');
+  await call('share', '/api/share', { list: 'eid', uninvite: 'nobody@talk.com' }, dua);
+  assert.equal((await call('share', '/api/share', { accept: 'eid' }, eli)).status, 200);
+  assert.deepEqual([(await mine(eli)).invites.length, (await mine(dua)).sent.length], [0, 0]);
+  await invite('fay@talk.com'); await call('share', '/api/share', { decline: 'eid' }, fay);
+  assert.equal(await live(fay, 'bangles'), null);
+
+  // Comments reach the people in the list, signed by whoever wrote them
+  await sync(dua, [say('c1', 'bangles', ' Red or green? '), say('c2', 'secret', 'for me')]);
+  const c1 = (await live(eli, 'c1'))!; assert.deepEqual([c1.by, c1.text], [people[0].id, 'Red or green?']);
+  assert.equal(await live(eli, 'c2'), null, 'not from a private list'); assert.equal(await live(fay, 'c1'), null);
+  await sync(eli, [say('c1', 'bangles', 'changed'), { t: 'comments', id: 'c1', op: 'del' }, say('c3', 'bangles', 'Green')]);
+  assert.equal((await live(dua, 'c1'))!.text, 'Red or green?', 'nobody changes the words of someone else'); assert.equal((await live(eli, 'c1'))!.text, 'Red or green?');
+  assert.equal((await live(dua, 'c3'))!.by, people[1].id);
+  await sync(eli, [{ t: 'comments', id: 'c3', op: 'del' }]); assert.equal(await live(dua, 'c3'), null);
+  await sync(eli, [say('c4', 'bangles', 'x'.repeat(5000), { created_at: '2999-01-01T00:00:00.000Z' }), say('c5', 'bangles', '  ')]);
+  const c4 = (await live(dua, 'c4'))!; assert.ok(c4.text.length === 1000 && Date.parse(c4.created_at) <= Date.now()); assert.equal(await live(dua, 'c5'), null);
+
+  // Who ticked it off, and whose goal it is
+  await sync(eli, [{ t: 'reminders', id: 'bangles', op: 'set', patch: { completed_at: at, done_by: people[0].id } }]);
+  for (const t of [dua, eli]) assert.equal((await live(t, 'bangles'))!.done_by, people[1].id);
+  assert.equal((await live(dua, 'bangles'))!.goal_id, 'g1'); assert.ok(!(await live(eli, 'bangles'))!.goal_id, 'a goal is private');
+  await sync(dua, [{ t: 'reminders', id: 'bangles', op: 'set', patch: { completed_at: null } }]); assert.equal((await live(eli, 'bangles'))!.done_by, null);
+
+  // Someone who joins later sees what was said; someone who leaves keeps nothing
+  await invite('fay@talk.com'); await call('share', '/api/share', { accept: 'eid' }, fay); assert.ok(await live(fay, 'c1'));
+  await call('share', '/api/share', { leave: 'eid' }, eli); assert.equal(await live(eli, 'c1'), null); assert.ok(await live(dua, 'c1'));
+
+  // Apps from before do not know these kinds
+  assert.ok(!(await sync(dua, [], 2)).some((r) => ['goals', 'comments', 'times'].includes(r.t)));
+  assert.equal((await call('ask', '/api/ask', { q: 'hi' })).status, 401); assert.equal((await call('ask', '/api/ask', { q: ' ' }, dua)).status, 400);
 });
 
 test('money only goes to apps that know it', { skip }, async () => {

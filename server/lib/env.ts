@@ -134,7 +134,7 @@ export async function hit(key: string, limit: number, seconds: number) {
   return (r?.n ?? 1) <= limit;
 }
 
-export type AiKind = 'assist' | 'vision' | 'search';
+export type AiKind = 'assist' | 'vision' | 'search' | 'ask';
 export const aiLimit = () => Number(optEnv('AI_DAILY_LIMIT', '50')) || 50;
 export const today = () => new Date().toISOString().slice(0, 10);
 

@@ -16,6 +16,12 @@ import { Pager, TABS } from './Pager';
 import { AskKind } from './Kinds';
 import { ShareIn } from './ShareIn';
 import { Join } from './Together';
+import { Inbox } from './Inbox';
+import { Ask } from './Ask';
+import { GoalPage, Goals } from './Goals';
+import { Time } from './Time';
+import { Progress } from './Progress';
+import { useNews } from '../lib/inbox';
 import { listenIncoming, takeShared } from '../lib/incoming';
 import { startNative } from '../lib/native';
 import { Dashboard, GoogleBack } from './Dashboard';
@@ -35,6 +41,8 @@ function useTheme() {
   const amoled = useStore((s) => s.profile.settings.amoled);
   const icon = useStore((s) => s.profile.settings.appIcon ?? 'ink');
   const calm = useStore((s) => !!s.profile.settings.calm);
+  const big = useStore((s) => !!s.profile.settings.big);
+  useEffect(() => { if (big) document.documentElement.dataset.big = 'on'; else delete document.documentElement.dataset.big; }, [big]);
   const ready = useStore((s) => s.ready);
   useEffect(() => {
     if (!ready) return;
@@ -110,6 +118,11 @@ function Main({ page }: { page: string }) {
     case 'dashboard': return <Dashboard />;
     case 'dates': return <Dates />;
     case 'money': return <Money />;
+    case 'inbox': return <Inbox />;
+    case 'ask': return <Ask />;
+    case 'goals': return id ? <GoalPage id={id} /> : <Goals />;
+    case 'time': return <Time before={id === 'before'} />;
+    case 'progress': return <Progress />;
     case 'settings': return <Settings />;
     case 'control': return <Control />;
     case 'help': return <Help />;
@@ -121,11 +134,13 @@ function Main({ page }: { page: string }) {
   }
 }
 
-const SECTIONS = ['board', 'dashboard', 'reminders', 'dates', 'money'];
+const SECTIONS = ['board', 'dashboard', 'reminders', 'dates', 'money', 'inbox', 'ask'];
+/** Pages that belong to a section without being in its address. */
+const UNDER: Record<string, string> = { note: 'board', goals: 'dashboard', time: 'dashboard', progress: 'dashboard' };
 function Shell({ page }: { page: string }) {
   const wide = useWide();
   const path = useStore((s) => s.route.path);
-  const section = page === 'note' ? 'board' : SECTIONS.includes(page) ? page : 'settings';
+  const section = UNDER[page] ? UNDER[page] : SECTIONS.includes(page) ? page : 'settings';
   const key = path.slice(0, 3).join('/');
   const tab = TABS.indexOf(path.join('/') || 'board');
   const last = useRef(Math.max(0, tab));
@@ -166,13 +181,14 @@ function Side({ section }: { section: string }) {
   const here = s.route.path.join('/'), sub = s.route.path[1];
   const t = useToday();
   const soon = useDays().filter((d) => d.days <= 30 && d.item.kind === 'mine').length;
+  const { unread } = useNews();
   const today = todayYmd(), habits = useHabits().filter((h) => plannedOn(h.repeat, today) && !h.log?.includes(today)).length;
   const live = liveNotes(s.notes);
   const tags = [...new Set(live.flatMap((n) => n.labels))].slice(0, 6);
   const name = s.profile.display_name || s.session?.user.name;
   // Schedule and Habits live in Reminders, and have their own place here.
   const at = section === 'reminders' && sub === 'schedule' ? 'schedule' : section === 'reminders' && sub?.startsWith('habit') ? 'habits' : section;
-  const main: [string, string, string, IconName, number][] = [['board', 'board', 'Board', 'board', live.length], ['dashboard', 'dashboard', 'Dashboard', 'today', 0], ['reminders', 'reminders', 'Reminders', 'list', t.dueToday], ['schedule', 'reminders/schedule', 'Schedule', 'calendar', 0], ['dates', 'dates', 'Dates', 'cake', soon], ['habits', 'reminders/habits', 'Habits', 'target', habits], ['money', 'money', 'Money', 'wallet', 0]];
+  const main: [string, string, string, IconName, number][] = [['board', 'board', 'Board', 'board', live.length], ['dashboard', 'dashboard', 'Dashboard', 'today', 0], ['reminders', 'reminders', 'Reminders', 'list', t.dueToday], ['schedule', 'reminders/schedule', 'Schedule', 'calendar', 0], ['dates', 'dates', 'Dates', 'cake', soon], ['habits', 'reminders/habits', 'Habits', 'target', habits], ['money', 'money', 'Money', 'wallet', 0], ['inbox', 'inbox', 'Inbox', 'inbox', unread], ['ask', 'ask', 'Ask Pinboard', 'chat', 0]];
   const less = (to: string, l: string, lead: ReactNode, n = 0) => <Link key={to} to={to} className="less" aria-current={decodeURIComponent(here) === decodeURIComponent(to) ? 'true' : undefined}>{lead}<span className="ell">{l}</span>{n > 0 && <span className="n">{n}</span>}</Link>;
   return (
     <nav className="side" aria-label="Main">

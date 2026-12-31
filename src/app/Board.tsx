@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useNews } from '../lib/inbox';
 import type { Note } from '../../shared/types';
 import { kindOf } from '../../shared/kinds';
 import { plannedOn } from '../../shared/habits';
@@ -81,12 +82,14 @@ export function Bar({ title, to, end, sub, x }: { title: ReactNode; to: string; 
 
 /** Everything the bar at the bottom has no room for. */
 function Places() {
+  const { unread } = useNews();
   const s = useStore(), t = useToday(), days = useDays().filter((d) => d.item.kind === 'mine').length;
   const live = liveNotes(s.notes), { kinds, unsorted } = countKinds(live), tags = [...new Set(live.flatMap((n) => n.labels))].slice(0, 12);
   const today = todayYmd(), habits = useHabits().filter((h) => plannedOn(h.repeat, today) && !h.log?.includes(today)).length;
   const gone = s.notes.filter((n) => n.trashed_at).length, away = s.notes.filter((n) => n.archived && !n.trashed_at).length;
   return <div className="in"><Bar title="All places" to="board" x />
     <div className="stats">{([['board', live.length, 'Notes', 'yellow'], ['reminders', t.open.length, 'Reminders', 'blue'], ['dates', days, 'Dates', 'peach']] as const).map(([to, n, l, c]) => <Link key={l} to={to} className={`stat paper-${c}`}><b className="num">{n}</b><span className="l">{l}</span></Link>)}</div>
+    <div className="group"><Row icon="chat" title="Ask Pinboard" to="ask" /><Row icon="inbox" title="Inbox" value={unread || ''} to="inbox" /><Row icon="flag" title="Goals" value={s.goals.length || ''} to="goals" /><Row icon="timer" title="Time" to="time" /><Row icon="activity" title="How it's going" to="progress" /></div>
     {!!kinds.length && <><Head title="What it's about" /><div className="group">{kinds.map(({ kind, count }) => <Row key={kind.id} icon={kind.icon as IconName} paper={kind.color} title={kind.label} sub={plural(count, 'note')} to={`board/kind/${kind.id}`} />)}{unsorted > 0 && <Row icon="tag" paper="white" title="Not sorted" sub={plural(unsorted, 'note')} to="board/kind/other" />}</div></>}
     <Head title="Folders" end={<button className="more" onClick={addFolder}>New folder</button>} />
     <div className="group">{sorted(s.folders).map((f) => <Row key={f.id} icon="folder" title={f.name} value={live.filter((n) => n.folder_id === f.id).length} to={`board/folder/${f.id}`} />)}{!s.folders.length && <button className="item muted" onClick={addFolder}><Icon name="plus" size={22} />Make your first folder</button>}</div>

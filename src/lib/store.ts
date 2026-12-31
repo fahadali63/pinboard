@@ -1,8 +1,9 @@
 // The one place app data lives. Every change is saved on the device first and shown at once.
 // With an account it also goes into a queue that syncs; without one it simply stays here.
 import { create } from 'zustand';
-import type { Folder, KeepDate, Note, Profile, ProfileSettings, Reminder, ReminderList, SyncRow, Table } from '../../shared/types';
+import type { Comment, Folder, Goal, KeepDate, TimeRow, Note, Profile, ProfileSettings, Reminder, ReminderList, SyncRow, Table } from '../../shared/types';
 import type { Entry, Expense, Person } from '../../shared/money';
+import { reached, spent } from '../../shared/goals';
 import { nextDue } from '../../shared/recur';
 import { tick } from '../../shared/habits';
 import { guessTimezone, localParts, ymdOf } from '../../shared/time';
@@ -19,7 +20,10 @@ export type Seed = { text?: string; voice?: boolean } | null;
 export type Tool = 'scan' | 'draw' | 'record';
 export type Route = { path: string[]; query: URLSearchParams };
 
-type Data = { folders: Folder[]; notes: Note[]; reminders: Reminder[]; lists: ReminderList[]; dates: KeepDate[]; profile: Profile; people: Person[]; entries: Entry[]; expenses: Expense[] };
+type Data = { folders: Folder[]; notes: Note[]; reminders: Reminder[]; lists: ReminderList[]; dates: KeepDate[]; profile: Profile; people: Person[]; entries: Entry[]; expenses: Expense[]; goals: Goal[]; times: TimeRow[]; comments: Comment[] };
+/** A list someone asked this person to join, and one this person sent. */
+export type Invite = { list: string; name: string; by: string; avatar?: import('../../shared/avatar').Avatar | null; people: number; at: string };
+export type Sent = { list: string; email: string; at: string };
 type State = Data & {
   ready: boolean;
   /** The first-run screens were passed: with an account or without one. */
@@ -44,6 +48,8 @@ type State = Data & {
   /** Something is being dragged over the window. */
   dropping: boolean;
   makingList: boolean;
+  invites: Invite[];
+  sent: Sent[];
   toasts: Toast[];
   update: (() => void) | null;
 };
@@ -54,14 +60,14 @@ const parseRoute = (): Route => {
   return { path: p.split('/').filter(Boolean).map((x) => { try { return decodeURIComponent(x); } catch { return x; } }), query: new URLSearchParams(q ?? '') };
 };
 const emptyProfile = (): Profile => ({ display_name: null, timezone: guessTimezone(), settings: {} });
-const blank = (): Data => ({ folders: [], notes: [], reminders: [], lists: [], dates: [], profile: emptyProfile(), people: [], entries: [], expenses: [] });
+const blank = (): Data => ({ folders: [], notes: [], reminders: [], lists: [], dates: [], profile: emptyProfile(), people: [], entries: [], expenses: [], goals: [], times: [], comments: [] });
 const started = () => { try { return localStorage.getItem('pinboard.started') === '1'; } catch { return false; } };
 
 export const useStore = create<State>(() => ({
   ready: false, started: started(), session: getSession(), expired: false, config: null,
   ...blank(),
   online: navigator.onLine, syncing: false, firstSync: false, syncError: null, lastSync: null, waiting: 0,
-  route: parseRoute(), capture: false, search: false, tool: null, incoming: null, dropping: false, makingList: false, toasts: [], update: null,
+  route: parseRoute(), capture: false, search: false, tool: null, incoming: null, dropping: false, makingList: false, invites: [], sent: [], toasts: [], update: null,
 }));
 const set = useStore.setState;
 export const state = useStore.getState;
@@ -101,7 +107,7 @@ let inflight = new Map<string, OpRec>();
 let owner: string | null = null;
 let cursor = 0;
 /** Raised when the app learns new kinds of rows. Then everything is asked for once more: the server held those back. */
-const SCHEMA = 2;
+const SCHEMA = 3;
 let refill = true;
 
 const bc = 'BroadcastChannel' in window ? new BroadcastChannel('pinboard') : null;
@@ -206,6 +212,7 @@ export function sync(): Promise<void> {
       if (refill) { refill = false; await idb.setMeta('schema', SCHEMA); }
       retry = 0;
       set({ syncError: null, lastSync: Date.now(), firstSync: false });
+      if (Date.now() - asked > 120e3) void loadInvites();
       void uploadWaiting().catch((e: ApiError) => { if (e.code === 'full') toast(e.message); });
     } catch (e) {
       for (const [k, o] of inflight) pending.set(k, pending.has(k) ? merge(o, pending.get(k)!) : o);
@@ -220,6 +227,14 @@ export function sync(): Promise<void> {
     }
   })();
   return running;
+}
+
+let asked = 0;
+/** Invitations are not rows, so they are asked for on their own: every two minutes, and when the Inbox opens. */
+export async function loadInvites() {
+  if (!getSession() || state().expired) return;
+  asked = Date.now();
+  try { const r = await api<{ invites: Invite[]; sent: Sent[] }>('/api/share', { mine: true }); set({ invites: r.invites ?? [], sent: r.sent ?? [] }); } catch { /* next time */ }
 }
 
 async function round() {
@@ -297,7 +312,7 @@ async function adopt(user: string) {
     }
   }
   let n = 0;
-  for (const t of ['notes', 'reminders', 'dates', 'people', 'entries', 'expenses'] as const) for (const x of s[t]) if (fresh(t, x.id)) {
+  for (const t of ['notes', 'reminders', 'dates', 'people', 'entries', 'expenses', 'goals', 'times'] as const) for (const x of s[t]) if (fresh(t, x.id)) {
     const patch = rowOf(t, x.id)!;
     if (t === 'notes' && moved.has(patch.folder_id as string)) patch.folder_id = moved.get(patch.folder_id as string);
     if (t === 'reminders' && moved.has(patch.list_id as string)) patch.list_id = moved.get(patch.list_id as string);
@@ -435,7 +450,9 @@ async function clearDevice() {
   owner = null; cursor = 0; refill = true; revs.clear(); pending = new Map(); inflight = new Map(); again = false;
   forgetKey();
   void import('./native').then((m) => m.bio.clear());
-  set({ ...blank(), lastSync: null, syncError: null, waiting: 0 });
+  asked = 0;
+  try { localStorage.removeItem('pinboard.asks'); localStorage.removeItem('pinboard.recent'); } catch { /* ignore */ }
+  set({ ...blank(), invites: [], sent: [], lastSync: null, syncError: null, waiting: 0 });
   seed();
 }
 
@@ -577,11 +594,19 @@ export function toggleReminder(id: string, quiet = false) {
     ...(r.repeat!.freq === 'hourly' ? [] : [{ t: 'reminders' as const, id: copy, patch: null }]),
   ]) });
 }
+/** A goal keeps what a finished reminder added to it, also when that reminder is deleted. */
+function keepCounts(gone: Reminder[], way: 1 | -1): Change[] {
+  return state().goals.flatMap((g): Change[] => { const n = gone.filter((r) => r.goal_id === g.id && r.completed_at && !r.parent_id).length; return n ? [{ t: 'goals', id: g.id, patch: { done: g.done + way * n * (g.step || 1) } }] : []; });
+}
+export function clearDone() {
+  const all = state().reminders, gone = all.filter((r) => r.completed_at && !r.parent_id);
+  write([...gone.flatMap((r) => [r, ...all.filter((k) => k.parent_id === r.id)]).map((r): Change => ({ t: 'reminders', id: r.id, patch: null })), ...keepCounts(gone, 1)]);
+}
 export function deleteReminder(id: string) {
   const gone = state().reminders.filter((r) => r.id === id || r.parent_id === id);
   if (!gone.length) return;
-  write(gone.map((r) => ({ t: 'reminders', id: r.id, patch: null })));
-  toast('Reminder deleted.', { label: 'Undo', run: () => write(gone.map(({ id: gid, ...patch }) => ({ t: 'reminders', id: gid, patch, whole: true }))) });
+  write([...gone.map((r): Change => ({ t: 'reminders', id: r.id, patch: null })), ...keepCounts(gone, 1)]);
+  toast('Reminder deleted.', { label: 'Undo', run: () => write([...gone.map(({ id: gid, ...patch }): Change => ({ t: 'reminders', id: gid, patch, whole: true })), ...keepCounts(gone, -1)]) });
 }
 export const snooze = (id: string, minutes = state().profile.settings.snoozeMinutes ?? 60) => saveReminder(id, { due_at: new Date(Date.now() + minutes * 60e3).toISOString(), all_day: false });
 
@@ -596,9 +621,9 @@ export function deleteList(id: string) {
   const list = state().lists.find((l) => l.id === id);
   const rems = state().reminders.filter((r) => r.list_id === id);
   if (!list) return;
-  write([...rems.map((r): Change => ({ t: 'reminders', id: r.id, patch: null })), { t: 'lists', id, patch: null }]);
+  write([...rems.map((r): Change => ({ t: 'reminders', id: r.id, patch: null })), { t: 'lists', id, patch: null }, ...keepCounts(rems, 1)]);
   const { id: _id, shared: _s, ...l } = list;
-  toast(`${list.name} deleted.`, { label: 'Undo', run: () => write([{ t: 'lists', id, patch: l, whole: true }, ...rems.map(({ id: rid, ...patch }): Change => ({ t: 'reminders', id: rid, patch, whole: true }))]) });
+  toast(`${list.name} deleted.`, { label: 'Undo', run: () => write([{ t: 'lists', id, patch: l, whole: true }, ...rems.map(({ id: rid, ...patch }): Change => ({ t: 'reminders', id: rid, patch, whole: true })), ...keepCounts(rems, -1)]) });
 }
 
 // ── Dates ──
@@ -646,6 +671,34 @@ export const addEntry = (e: New<Entry>) => write([{ t: 'entries', id: crypto.ran
 export const saveEntry = (id: string, patch: Partial<New<Entry>>) => write([{ t: 'entries', id, patch }]);
 export const deleteEntry = (e: Entry) => drop([{ t: 'entries', id: e.id }], 'Entry removed.');
 
+// ── Goals ──
+
+export function addGoal(g: New<Goal>) { const id = crypto.randomUUID(); write([{ t: 'goals', id, patch: { ...g, created_at: now() }, whole: true }]); return id; }
+export const saveGoal = (id: string, patch: Partial<New<Goal>>) => write([{ t: 'goals', id, patch }]);
+/** Sets where a goal is now. What linked reminders added stays part of it. */
+export function setReached(g: Goal, total: number) { saveGoal(g.id, { done: g.done + Math.max(0, total) - reached(g, state().reminders) }); }
+export const deleteGoal = (g: Goal) => drop([{ t: 'goals', id: g.id }], `${g.title} removed.`);
+
+// ── Time ──
+
+const holdAll = (but?: string): Change[] => state().times.filter((t) => t.running && t.id !== but).map((t) => ({ t: 'times', id: t.id, patch: { ms: spent(t), running: null, open: false } }));
+/** One clock runs at a time. The same thing on the same day goes on where it stopped. */
+export function startTimer(title: string, reminder_id: string | null = null) {
+  const day = todayYmd(), same = state().times.find((t) => t.day === day && t.title.toLowerCase() === title.trim().toLowerCase());
+  if (same?.running) return;
+  const others = state().times.filter((t) => t.open && !t.running && t.id !== same?.id).map((t): Change => ({ t: 'times', id: t.id, patch: { open: false } }));
+  write([...holdAll(same?.id), ...others, same ? { t: 'times', id: same.id, patch: { running: now(), open: true } } : { t: 'times', id: crypto.randomUUID(), whole: true, patch: { title: title.trim().slice(0, 200), reminder_id, day, ms: 0, running: now(), open: true, created_at: now() } }]);
+}
+export const pauseTimer = (t: TimeRow) => write([{ t: 'times', id: t.id, patch: t.running ? { ms: spent(t), running: null } : { running: now() } }]);
+export const stopTimer = (t: TimeRow) => write([{ t: 'times', id: t.id, patch: { ms: spent(t), running: null, open: false } }]);
+export const saveTime = (id: string, patch: Partial<New<TimeRow>>) => write([{ t: 'times', id, patch }]);
+export const deleteTime = (t: TimeRow) => drop([{ t: 'times', id: t.id }], `${t.title} removed.`);
+
+// ── Comments ──
+
+export const addComment = (reminder_id: string, text: string) => write([{ t: 'comments', id: crypto.randomUUID(), whole: true, patch: { reminder_id, by: getSession()!.user.id, text: text.trim(), created_at: now() } }]);
+export const deleteComment = (c: Comment) => drop([{ t: 'comments', id: c.id }], 'Comment removed.');
+
 // ── Reading ──
 
 export const sorted = <T extends { sort: number; created_at: string }>(rows: T[]) => [...rows].sort((a, b) => a.sort - b.sort || a.created_at.localeCompare(b.created_at));
@@ -658,6 +711,7 @@ export function waitingNames(): string[] {
     const what = o.op === 'del' ? 'deleted' : o.patch?.created_at ? 'new' : 'edited';
     if (o.t === 'profile') return 'Settings · edited';
     if (o.t === 'entries') return `Khata · ${what}`;
+    if (o.t === 'comments') return `A comment · ${what}`;
     const row = (s[o.t] as { id: string; title?: string; name?: string }[]).find((x) => x.id === o.id);
     return `${row?.title || row?.name || (o.op === 'del' ? 'An item' : 'Untitled')} · ${what}`;
   });

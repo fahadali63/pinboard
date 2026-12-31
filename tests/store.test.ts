@@ -169,7 +169,7 @@ test('an updated app fetches the kinds of rows it could not have before, once', 
   assert.deepEqual(app.state().people.map((p) => p.name), ['Bilal']);
   assert.deepEqual(names(app.state().lists as never), ['Groceries', 'Reminders']);
   const since: number[] = [], real = server.fetch;
-  server.fetch = async (u, i) => { since.push(JSON.parse(String(i!.body)).since); return real(u, i); };
+  server.fetch = async (u, i) => { if (String(u).includes('/api/sync')) since.push(JSON.parse(String(i!.body)).since); return real(u, i); };
   const again = await open(disk, server, { signedIn: true });
   assert.ok(since.every((n) => n > 0), String(since));
   assert.equal(again.state().people.length, 1);

@@ -1,7 +1,8 @@
+// POST /api/control { test: 'mail' } sends the owner a test email.
 // GET /api/control: the owner's Control center (is everything connected, usage today, recent alerts).
 import { db } from '../lib/db.ts';
 import { aiLimit, handler, json, optEnv, requireUser, today } from '../lib/env.ts';
-import { mailReady } from '../lib/mail.ts';
+import { mailReady, sendTest } from '../lib/mail.ts';
 import { textModel } from '../lib/gemini.ts';
 import { syncIndex } from '../lib/semantic.ts';
 
@@ -14,6 +15,14 @@ export default handler(async (req) => {
   const user = await requireUser(req);
   if (user instanceof Response) return user;
   if (!user.owner) return json({ error: 'Only the owner can open this.' }, 403);
+  if (req.method === 'POST') {
+    const b = await req.json().catch(() => ({})) as { test?: string };
+    if (b.test !== 'mail') return json({ error: 'Bad request' }, 400);
+    if (!mailReady()) return json({ error: 'Add SMTP_USER and SMTP_PASS in Vercel first, then deploy again.' }, 503);
+    // The owner sees the mail server's own words: they say what is wrong with the settings.
+    try { await sendTest(user.email); return json({ ok: true, to: user.email }); }
+    catch (e) { const m = (e as Error).message; return json({ error: /535|Username and Password/i.test(m) ? 'Gmail refused the password. Use an app password, not your usual one, and check SMTP_USER is the same account.' : m.slice(0, 200) }, 502); }
+  }
   const d = await db();
   const health = await Promise.all([
     check('Database and sign-in', async () => {
@@ -22,6 +31,7 @@ export default handler(async (req) => {
       if (!ways.length) throw new Error('No way to sign in: add SMTP settings or a Google client ID');
       return `${n} ${n === 1 ? 'account' : 'accounts'} · ${ways.join(' and ')}`;
     }),
+    check('Email sign-in', async () => { if (!mailReady()) throw new Error('Off. Add SMTP_USER and SMTP_PASS in Vercel'); return optEnv('SMTP_USER')!; }),
     check('Capture (Gemini)', async () => {
       const key = optEnv('GEMINI_API_KEY');
       if (!key) throw new Error('GEMINI_API_KEY missing');

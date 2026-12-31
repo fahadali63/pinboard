@@ -39,8 +39,9 @@ export async function request(path: string, init: RequestInit = {}): Promise<Res
   return res;
 }
 
-export async function api<T>(path: string, body?: unknown, method = body === undefined ? 'GET' : 'POST'): Promise<T> {
-  const res = await request(path, { method, ...(body === undefined ? {} : { headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }) });
+export async function api<T>(path: string, body?: unknown, opts: { signal?: AbortSignal } | string = {}): Promise<T> {
+  const method = typeof opts === 'string' ? opts : body === undefined ? 'GET' : 'POST', signal = typeof opts === 'string' ? undefined : opts.signal;
+  const res = await request(path, { method, ...(signal ? { signal } : {}), ...(body === undefined ? {} : { headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }) });
   return res.json();
 }
 
