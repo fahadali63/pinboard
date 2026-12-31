@@ -20,8 +20,21 @@ export function Pager({ at, on, bar, section, render }: { at: number; on: boolea
   const [near, setNear] = useState(at);
   const [ready, setReady] = useState<ReadonlySet<number>>(new Set([at]));
 
+  const finger = useRef(false), rest = useRef(0);
+
   const mark = (spot: number) => nav.current?.style.setProperty('--x', String(spot));
   const place = (i: number) => { const el = box.current!; el.scrollLeft = i * el.clientWidth; };
+
+  // Whatever happened on the way, once nothing moves and no finger is down, exactly one screen fills the display.
+  const settle = () => {
+    clearTimeout(rest.current);
+    rest.current = window.setTimeout(() => {
+      const el = box.current;
+      if (!el || finger.current || covered.current || Math.abs(el.scrollLeft / el.clientWidth - shown.current) < .02) return;
+      target.current = null; place(shown.current); setNear(shown.current); mark(SPOT[shown.current]);
+    }, 350);
+  };
+  useEffect(() => () => clearTimeout(rest.current), []);
 
   useLayoutEffect(() => {
     place(at);
@@ -39,6 +52,7 @@ export function Pager({ at, on, bar, section, render }: { at: number; on: boolea
     if (from === at) {
       // A swipe can still be moving when a page opens on top, and end on the next screen underneath it.
       if (on && hidden && Math.abs(el.scrollLeft / el.clientWidth - at) > .02) { target.current = null; place(at); setNear(at); mark(SPOT[at]); }
+      if (on && hidden) settle();
       return;
     }
     shown.current = at;
@@ -54,6 +68,7 @@ export function Pager({ at, on, bar, section, render }: { at: number; on: boolea
   useLayoutEffect(() => { mark(on ? SPOT[at] : Math.max(0, NAV.findIndex(([k]) => k === section))); }, [on, section, bar]);
 
   const scrolled = () => {
+    settle();
     const el = box.current!, x = Math.max(0, Math.min(TABS.length - 1, el.scrollLeft / el.clientWidth));
     const a = Math.floor(x), b = Math.min(TABS.length - 1, a + 1), i = Math.round(x);
     mark(SPOT[a] + (SPOT[b] - SPOT[a]) * (x - a));
@@ -67,7 +82,7 @@ export function Pager({ at, on, bar, section, render }: { at: number; on: boolea
 
   return <>
     <Paged.Provider value={true}>
-      <div ref={box} className={`pager ${on ? '' : 'under'}`} inert={!on} onScroll={scrolled} onTouchStart={() => { target.current = null; }} onWheel={() => { target.current = null; }}>
+      <div ref={box} className={`pager ${on ? '' : 'under'}`} inert={!on} onScroll={scrolled} onTouchStart={() => { target.current = null; finger.current = true; }} onTouchEnd={(e) => { finger.current = e.touches.length > 0; settle(); }} onTouchCancel={() => { finger.current = false; settle(); }} onWheel={() => { target.current = null; }}>
         {TABS.map((t, i) => <section key={t} className={`tab t-${t.split('/')[0]}`} inert={i !== at}>{(ready.has(i) || i === at) && render(t)}</section>)}
       </div>
     </Paged.Provider>
