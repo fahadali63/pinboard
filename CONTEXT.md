@@ -6,7 +6,7 @@ What Pinboard is, how it is put together, and why. Read this before changing the
 
 Pinboard keeps notes, reminders and important dates on one board. One codebase makes the website, the web app, a desktop app for Windows, Mac and Linux, and an Android app. It is free and has no ads or tracking.
 
-- **Version:** 4.1.0
+- **Version:** 4.2.0
 - **Live site:** <https://pinboardai.vercel.app>, with the app at `/app/`
 - **Design source:** the Figma file of look 3 (`MbPAGTvdczuYSSkoYMvDjY`), after its design review. Pages 02 and 03 hold the rules and the components
 - **Server setup:** [INSTRUCTIONS.md](INSTRUCTIONS.md)

@@ -1,4 +1,4 @@
-Ask Pinboard, goals, time, comments and an Inbox. And switching between screens now feels right.
+Use your Pinboard from Claude: ask about it, or have things written down for you.
 
 | Your device | Download |
 | --- | --- |
@@ -13,6 +13,11 @@ Ask Pinboard, goals, time, comments and an Inbox. And switching between screens 
 - Mac: open it once, then go to **System Settings, Privacy & Security** and choose **Open Anyway**.
 - Android: allow your browser to install apps when it asks.
 - Linux AppImage: make the file executable first.
+
+**New in 4.2**
+
+- Use Pinboard from Claude. Ask what is due, or say “Put milk on my Groceries list”. Settings, Connected apps has the address and the steps.
+- You choose whether Claude may change things, and whether it sees Money. It never reads locked notes, and it can't delete anything for good.
 
 **New in 4.1**
 
