@@ -37,13 +37,13 @@ The apps are not signed with a paid Microsoft or Apple certificate, so your devi
 - **Linux:** run `chmod +x Pinboard-Linux.AppImage`, or install the [.deb](https://github.com/fahadali63/pinboard/releases/latest/download/Pinboard-Linux.deb).
 - **iPhone and iPad:** open the [web app](https://pinboardai.vercel.app/app/) in Safari, then **Share, Add to Home Screen**.
 
-## Let Claude read it
+## Use it from Claude
 
-Ask Claude “What's due this week in Pinboard?” and it can look. It can't change anything.
+Ask Claude “What's due this week in Pinboard?”, or say “Put milk on my Groceries list”.
 
 1. In Claude, open **Settings, Connectors** and choose **Add custom connector**.
 2. Paste `https://pinboardai.vercel.app/mcp`
-3. Tap **Connect**, sign in to Pinboard, and say yes.
+3. Tap **Connect**, sign in to Pinboard, and choose what it may do.
 
 In Claude Code:
 
@@ -51,7 +51,7 @@ In Claude Code:
 claude mcp add --transport http pinboard https://pinboardai.vercel.app/mcp
 ```
 
-You choose whether Money is included. Locked notes are never read. Disconnect at any time in **Settings, Connected apps**.
+You choose whether Claude may change things, and whether Money is included. It can't delete anything for good, and locked notes are never read. Disconnect at any time in **Settings, Connected apps**.
 
 ## Build it
 

@@ -1,3 +1,4 @@
+import { textToNodes } from './doc.ts';
 import type { Doc, DocNode } from './types.ts';
 
 /** A note as Markdown, for export. */
@@ -39,4 +40,25 @@ export function toMarkdown(doc: Doc): string {
     }
   };
   return (doc.content ?? []).map((n) => block(n)).join('\n\n') + '\n';
+}
+
+/** Simple Markdown as nodes: headings, lists, checklists, and bold, code and web links inside a line. */
+export function fromMarkdown(src: string): DocNode[] {
+  const inline = (t: string): DocNode[] => {
+    const out: DocNode[] = [];
+    let at = 0;
+    const plain = (s: string) => { if (s) out.push({ type: 'text', text: s }); };
+    for (const m of t.matchAll(/\*\*([^*\n]+)\*\*|`([^`\n]+)`|\[([^\]\n]+)\]\((https?:\/\/[^\s)]+)\)/g)) {
+      plain(t.slice(at, m.index)); at = m.index + m[0].length;
+      out.push(m[1] ? { type: 'text', text: m[1], marks: [{ type: 'bold' }] } : m[2] ? { type: 'text', text: m[2], marks: [{ type: 'code' }] } : { type: 'text', text: m[3], marks: [{ type: 'link', attrs: { href: m[4] } }] });
+    }
+    plain(t.slice(at));
+    return out;
+  };
+  const rich = (n: DocNode): DocNode => (n.type === 'paragraph' ? { ...n, content: inline((n.content ?? []).map((c) => c.text ?? '').join('')) } : n.content ? { ...n, content: n.content.map(rich) } : n);
+  const empty = (n: DocNode) => n.type === 'paragraph' && !n.content?.length;
+  return textToNodes(src).filter((n) => !empty(n)).map((n) => {
+    const h = n.type === 'paragraph' ? /^(#{1,3})\s+(.+)$/.exec(n.content![0].text ?? '') : null;
+    return h ? { type: 'heading', attrs: { level: h[1].length }, content: inline(h[2]) } : rich(n);
+  });
 }

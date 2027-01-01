@@ -85,16 +85,17 @@ A picture is part of the profile (`settings.avatar`): a photo, a drawn face, let
 - **Inbox** (`#/inbox`): made on the device from comments and ticks by others, plus invitations. Invitations by email address wait in `shares.invites` and show up for whoever signs in with that address, so they work without a mail server.
 - **Ask Pinboard** (`#/ask`): `/api/ask` gives Gemini the unlocked notes that fit, reminders and dates. Money never goes there: `src/lib/askmoney.ts` answers those questions on the device. Whatever it wants to save is shown first. Without an account the device searches by itself. The conversation stays on the device.
 
-## Claude can read it
+## Claude can use it
 
-`/mcp` is a remote MCP server: the address people add to Claude as a custom connector. It only reads.
+`/mcp` is a remote MCP server: the address people add to Claude as a custom connector. It reads, and changes things if the person left that on when connecting (`write` on the grant).
 
-- `server/functions/mcp.ts` lists the tools, `server/lib/reading.ts` looks things up. The official library speaks the protocol, without sessions, so it suits one function on Vercel.
+- `server/functions/mcp.ts` lists the tools, `server/lib/reading.ts` looks things up, `server/lib/writing.ts` changes them. Changes go through `saveChanges` in `server/lib/save.ts`, as a sync does, so shared lists and other devices follow. The official library speaks the protocol, without sessions, so it suits one function on Vercel.
 - `server/lib/grants.ts` and `server/functions/oauth.ts` are a small OAuth 2.1 server: public clients, PKCE, one-hour access, refresh tokens that change on each use. Clients register themselves; their id is their registration, signed, so nothing is stored for those that never finish.
-- Its tokens are signed under another name than sessions. No other address accepts them, so reading is all they can ever do. Keep it that way: never let `requireUser` take one.
+- Its tokens are signed under another name than sessions. No other address accepts them, so they can never do more than the tools. Keep it that way: never let `requireUser` take one.
 - Access only goes to Claude's own return address, or to an app on the person's own computer. The person decides at `#/connect`, and ends it in `#/settings/apps`.
 - Locked notes give a title and nothing else. Without Money, its tools are not even listed. Phone numbers in Khata are left out.
-- A new tool must be marked read-only and must not write. `tests/mcp.test.ts` compares the database before and after.
+- No tool deletes for good. A note goes to Recently deleted; nothing else can be removed. What notes say could try to steer Claude, and this keeps any mistake repairable.
+- Without `write`, the writing tools are not listed and do not run. A new reading tool must not write: `tests/mcp.test.ts` compares the database before and after.
 
 ## Sorted by meaning
 

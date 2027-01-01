@@ -23,12 +23,12 @@ export type VecDoc = { _id: string; user: string; kind: 'note' | 'reminder' | 'd
 /** A shared list, by the list's id. `token` is the hash of the current invitation. */
 export type ShareDoc = { _id: string; owner: string; members: string[]; token?: string; until?: Date; at: Date; /** Invited by email address; seen in the Inbox of whoever signs in with it. */ invites?: { email: string; at: Date }[] };
 
-/** An app that may read one person's Pinboard. Tokens are only kept as hashes. */
-export type GrantDoc = { _id: string; user: string; session: number; client: string; name: string; money: boolean; refresh: string; before?: string; beforeUntil?: Date; at: Date; used: Date; until: Date };
+/** An app that may use one person's Pinboard: read it and, with `write`, change it. Tokens are only kept as hashes. */
+export type GrantDoc = { _id: string; user: string; session: number; client: string; name: string; money: boolean; write?: boolean; refresh: string; before?: string; beforeUntil?: Date; at: Date; used: Date; until: Date };
 
 type Db = {
   grants: Collection<GrantDoc>;
-  codes: Collection<{ _id: string; user: string; client: string; redirect: string; challenge: string; name: string; money: boolean; until: Date }>;
+  codes: Collection<{ _id: string; user: string; client: string; redirect: string; challenge: string; name: string; money: boolean; write?: boolean; until: Date }>;
   shares: Collection<ShareDoc>;
   users: Collection<UserDoc>;
   rows: Collection<RowDoc>;

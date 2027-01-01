@@ -85,7 +85,7 @@ export async function reading(user: string) {
       return { today, items: items.sort((a, b) => a.in_days - b.in_days).slice(0, 200) };
     },
     async habits() {
-      return { today, items: (await all('reminders', { 'data.habit': true })).map((h) => ({ title: h.title, repeats: h.repeat ? describeRepeat(h.repeat) : 'Every day', planned_today: plannedOn(h.repeat, today), done_today: !!h.log?.includes(today), days_in_a_row: streak(h.log ?? [], h.repeat, today), best: bestStreak(h.log ?? [], h.repeat), days_done: h.log?.length ?? 0, last_days_done: (h.log ?? []).slice(-31) })) };
+      return { today, items: (await all('reminders', { 'data.habit': true })).map((h) => ({ id: h.id, title: h.title, repeats: h.repeat ? describeRepeat(h.repeat) : 'Every day', planned_today: plannedOn(h.repeat, today), done_today: !!h.log?.includes(today), days_in_a_row: streak(h.log ?? [], h.repeat, today), best: bestStreak(h.log ?? [], h.repeat), days_done: h.log?.length ?? 0, last_days_done: (h.log ?? []).slice(-31) })) };
     },
     async goals() {
       const [goals, reminders] = await Promise.all([all('goals'), all('reminders', { 'data.goal_id': { $type: 'string' } })]);

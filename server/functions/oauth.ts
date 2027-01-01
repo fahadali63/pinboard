@@ -1,11 +1,11 @@
-// Lets Claude ask for read access: the public descriptions, registration, the code and the tokens.
+// Lets Claude ask for access: the public descriptions, registration, the code and the tokens.
 //   GET  /.well-known/oauth-protected-resource(/mcp)   /.well-known/oauth-authorization-server
 //   POST /api/oauth/register      GET /api/oauth/authorize → the app's own page, where the person decides
 //   POST /api/oauth/approve       from that page, with the person's session
 //   POST /api/oauth/token         POST /api/oauth/revoke
 //   GET  /api/oauth/apps          who may read; DELETE { id } ends it
 import { handler, hit, json, requireUser, siteUrl } from '../lib/env.ts';
-import { checkAsk, endGrant, goodRedirect, grantsOf, makeCode, registerClient, revoke, SCOPE, sameResource, useCode, useRefresh } from '../lib/grants.ts';
+import { checkAsk, endGrant, goodRedirect, grantsOf, makeCode, mayWrite, registerClient, revoke, SCOPES, sameResource, useCode, useRefresh } from '../lib/grants.ts';
 
 export const mcpUrl = (req: Request) => `${siteUrl(req)}/mcp`;
 const KEYS = ['client_id', 'redirect_uri', 'response_type', 'code_challenge', 'code_challenge_method', 'state', 'scope', 'resource'] as const;
@@ -23,11 +23,11 @@ const nameOf = (redirect: string, said: string) => (redirect.startsWith('https:/
 
 export default handler(async (req) => {
   const { pathname: path, searchParams } = new URL(req.url), site = siteUrl(req);
-  if (path.startsWith('/.well-known/oauth-protected-resource')) return json({ resource: mcpUrl(req), authorization_servers: [site], scopes_supported: [SCOPE], bearer_methods_supported: ['header'], resource_name: 'Pinboard' });
+  if (path.startsWith('/.well-known/oauth-protected-resource')) return json({ resource: mcpUrl(req), authorization_servers: [site], scopes_supported: SCOPES, bearer_methods_supported: ['header'], resource_name: 'Pinboard' });
   if (path === '/.well-known/oauth-authorization-server') return json({
     issuer: site, authorization_endpoint: `${site}/api/oauth/authorize`, token_endpoint: `${site}/api/oauth/token`, registration_endpoint: `${site}/api/oauth/register`, revocation_endpoint: `${site}/api/oauth/revoke`,
     response_types_supported: ['code'], response_modes_supported: ['query'], grant_types_supported: ['authorization_code', 'refresh_token'], token_endpoint_auth_methods_supported: ['none'], revocation_endpoint_auth_methods_supported: ['none'],
-    code_challenge_methods_supported: ['S256'], scopes_supported: [SCOPE], authorization_response_iss_parameter_supported: true,
+    code_challenge_methods_supported: ['S256'], scopes_supported: SCOPES, authorization_response_iss_parameter_supported: true,
   });
   const what = path.split('/').pop();
 
@@ -50,7 +50,7 @@ export default handler(async (req) => {
     const uris = Array.isArray(b?.redirect_uris) ? b.redirect_uris.slice(0, 6) : [];
     if (!uris.length || !uris.every(goodRedirect)) return fail('invalid_redirect_uri', 'Only Claude, or an app on your own computer, can connect.');
     const name = (str(b!.client_name, 60) ?? '').replace(/[^\p{L}\p{N} ._()-]/gu, '').trim();
-    return json({ client_id: await registerClient(name, uris), client_id_issued_at: Math.floor(Date.now() / 1000), client_name: name, redirect_uris: uris, grant_types: ['authorization_code', 'refresh_token'], response_types: ['code'], token_endpoint_auth_method: 'none', scope: SCOPE }, 201);
+    return json({ client_id: await registerClient(name, uris), client_id_issued_at: Math.floor(Date.now() / 1000), client_name: name, redirect_uris: uris, grant_types: ['authorization_code', 'refresh_token'], response_types: ['code'], token_endpoint_auth_method: 'none', scope: SCOPES.join(' ') }, 201);
   }
   if (what === 'approve') {
     const user = await requireUser(req);
@@ -60,9 +60,9 @@ export default handler(async (req) => {
     if (!c.ok) return json({ error: c.text }, 400);
     const name = nameOf(c.ask.redirect_uri, c.client.n), back = { state: c.ask.state, iss: site };
     if (b.answer === 'no') return json({ to: withQuery(c.ask.redirect_uri, { error: 'access_denied', ...back }) });
-    if (b.answer !== 'yes') return json({ name, here: !c.ask.redirect_uri.startsWith('https://'), email: user.email });
+    if (b.answer !== 'yes') return json({ name, here: !c.ask.redirect_uri.startsWith('https://'), email: user.email, write: mayWrite(c.ask.scope) });
     if (!(await hit(`connect:${user.id}`, 30, 3600))) return json({ error: 'Too many tries. Wait a while and try again.' }, 429);
-    return json({ to: withQuery(c.ask.redirect_uri, { code: await makeCode(user, c.ask, name, b.money === true), ...back }) });
+    return json({ to: withQuery(c.ask.redirect_uri, { code: await makeCode(user, c.ask, name, b.money === true, b.write === true), ...back }) });
   }
   if (what === 'token') {
     const p = await form(req);

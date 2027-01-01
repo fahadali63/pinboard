@@ -1,4 +1,4 @@
-// The connector Claude reads through: who gets in, what can be read, and that nothing can be changed.
+// The connector Claude reads through: who gets in, what can be read, and what can be changed.
 // Needs MONGODB_URI, like backend.test.ts. It uses a database of its own.
 import assert from 'node:assert/strict';
 import { after, before, test } from 'node:test';
@@ -31,9 +31,9 @@ async function person(email: string) {
 const verifier = () => randomBytes(32).toString('base64url'), challenge = (v: string) => createHash('sha256').update(v).digest('base64url');
 const register = async (uri = BACK, name = 'Claude') => (await http('/api/oauth/register', { body: { client_name: name, redirect_uris: [uri] } })).data.client_id as string;
 const asking = (client_id: string, v: string, x: Record<string, string> = {}) => ({ response_type: 'code', client_id, redirect_uri: BACK, code_challenge: challenge(v), code_challenge_method: 'S256', state: 's 1', resource: `${SITE}/mcp`, ...x });
-async function connect(token: string, money = true) {
+async function connect(token: string, money = true, write = false) {
   const client_id = await register(), v = verifier();
-  const to = new URL((await http('/api/oauth/approve', { body: { ask: asking(client_id, v), answer: 'yes', money }, token })).data.to);
+  const to = new URL((await http('/api/oauth/approve', { body: { ask: asking(client_id, v), answer: 'yes', money, write }, token })).data.to);
   const t = (await http('/api/oauth/token', { form: { grant_type: 'authorization_code', code: to.searchParams.get('code')!, client_id, redirect_uri: BACK, code_verifier: v, resource: `${SITE}/mcp` } })).data;
   return { client_id, ...t } as { client_id: string; access_token: string; refresh_token: string };
 }
@@ -143,11 +143,48 @@ test('what Claude reads, and what it never does', { skip }, async () => {
   const k = await use(t, 'khata', { name: 'bilal' }); assert.deepEqual([k.owed_to_me, k.history[0].what], [4500, 'Lent']); assert.ok(!JSON.stringify(k).includes('1234567'), 'phone numbers stay out');
   const m = await use(t, 'spending', { month: '2026-01' }); assert.deepEqual([m.total, m.by_category[0].limit], [500, 1000]);
   assert.ok((await rpc(t, 'tools/call', { name: 'get_note', arguments: { id: '../x' } })).data.result?.isError ?? true);
-  for (const name of ['create_note', 'delete_note', 'write']) { const r = (await rpc(t, 'tools/call', { name, arguments: {} })).data; assert.ok(r.error || r.result.isError); }
+  for (const name of ['create_note', 'trash_note', 'update_reminder', 'add_expense']) { const r = (await rpc(t, 'tools/call', { name, arguments: {} })).data; assert.ok(r.error || r.result.isError); }
 
   // Without Money, those tools are not there at all
   const less = (await connect(a.token, false)).access_token; const names = (await rpc(less, 'tools/list')).data.result.tools.map((x: { name: string }) => x.name);
   assert.ok(!names.includes('khata') && !names.includes('spending')); const r = (await rpc(less, 'tools/call', { name: 'khata', arguments: {} })).data; assert.ok(r.error || r.result.isError);
   assert.equal(await shot(), before, 'reading changed nothing');
   await http('/api/me', { token: a.token, method: 'DELETE' }); assert.equal((await rpc(t, 'ping')).status, 401); assert.equal(await d.grants.countDocuments({ user: a.id }), 0);
+});
+
+test('changing things, when that was allowed', { skip }, async () => {
+  const a = await person('cat@example.com'), b = await person('dan@example.com');
+  await save(a.token, [set('profile', 'me', { display_name: 'Cat', timezone: 'Asia/Karachi', settings: {} }), set('lists', 'g1', { name: 'Groceries', color: 'green', sort: 0 }), set('folders', 'fo', { name: 'Home', sort: 0 }), set('people', 'p1', { name: 'Bilal Khan', phone: null }),
+    note('w1', 'Trip', 'Tent'), note('w2', 'Secret', 'x', { locked: true, content: null, cipher: 'zz' }), todo('w3', 'Gym', { list_id: 'g1', due_at: '2026-01-05T04:00:00.000Z', repeat: { freq: 'daily', interval: 1 } }), todo('w4', 'Walk', { habit: true, log: [], repeat: { freq: 'daily' } })]);
+  await save(b.token, [note('o1', 'Dan only', 'mine')]);
+  const t = (await connect(a.token, true, true)).access_token, d = await dbm.db(), data = async (t2: string, id: string, u = a.id) => (await d.rows.findOne({ _id: `${u}:${t2}:${id}` }))?.data as any;
+  const tools = (await rpc(t, 'tools/list')).data.result.tools as { name: string; annotations: { readOnlyHint: boolean } }[]; assert.equal(tools.length, 26);
+  assert.ok(!tools.some((x) => /delete/.test(x.name)), 'nothing deletes for good');
+
+  const n = await use(t, 'create_note', { title: 'Eid', text: 'Buy **early** #eid\n- [ ] Bangles\n- [x] Shoes\n[go](javascript:alert(1)) [map](https://maps.example/a)', folder: 'home', pinned: true });
+  const made = await data('notes', n.id); assert.deepEqual([made.title, made.labels, made.folder_id, made.preview.checklistTotal, made.pinned], ['Eid', ['eid'], 'fo', 2, true]); assert.ok(!JSON.stringify(made.content).includes('"href":"javascript'));
+  assert.ok((await http('/api/sync', { token: a.token, body: { since: 0, changes: [], v: 3 } })).data.rows.some((r: { id: string }) => r.id === n.id), 'their devices get it');
+  await use(t, 'add_to_note', { id: 'w1', text: '- [ ] Torch' }); await use(t, 'check_note_item', { id: 'w1', item: 'torch' }); await use(t, 'replace_in_note', { id: 'w1', find: 'Tent', replace_with: 'Big tent' });
+  assert.match((await use(t, 'get_note', { id: 'w1' })).text, /- \[x\] Big tent\n- \[x\] Torch/);
+  for (const [name, args] of [['add_to_note', { id: 'w2', text: 'x' }], ['replace_in_note', { id: 'w1', find: 't', replace_with: '' }], ['replace_in_note', { id: 'w1', find: 'nowhere', replace_with: '' }], ['add_to_note', { id: 'o1', text: 'x' }], ['trash_note', { id: 'o1' }], ['create_reminder', { title: 'x', list: 'Nope' }], ['create_reminder', { title: 'x', due: 'tomorrow' }], ['create_reminder', { title: 'x', repeat: { freq: 'daily' } }], ['create_date', { title: 'x', date: '2026-02-31' }], ['add_khata_entry', { person: 'Nobody', direction: 'i_gave', amount: 5 }], ['add_expense', { what: 'x', amount: -5, category: 'Food' }], ['complete_reminder', { id: 'w4' }]] as const) assert.ok((await use(t, name, args)).error, `${name} ${JSON.stringify(args)}`);
+  assert.equal((await data('notes', 'o1', b.id)).plain, 'mine');
+  await use(t, 'trash_note', { id: 'w1' }); assert.ok((await data('notes', 'w1')).trashed_at); assert.ok((await use(t, 'add_to_note', { id: 'w1', text: 'x' })).error); await use(t, 'trash_note', { id: 'w1', restore: true }); assert.equal((await data('notes', 'w1')).trashed_at, null);
+
+  const r = await use(t, 'create_reminder', { title: 'Call Ammi', due: '2027-03-01T18:00', list: 'groceries', priority: 'high' }); assert.deepEqual([r.due, r.list, r.priority], ['2027-03-01T18:00', 'Groceries', 'high']); assert.equal((await data('reminders', r.id)).due_at, '2027-03-01T13:00:00.000Z');
+  assert.equal((await use(t, 'update_reminder', { id: r.id, due: '2027-03-02' })).due, '2027-03-02'); assert.ok(!(await use(t, 'update_reminder', { id: r.id, due: null })).due);
+  await use(t, 'complete_reminder', { id: 'w3' }); assert.ok(Date.parse((await data('reminders', 'w3')).due_at) > Date.now() - 1000 && !(await data('reminders', 'w3')).completed_at); assert.equal((await use(t, 'list_reminders', { show: 'done' })).items[0].title, 'Gym');
+  await use(t, 'tick_habit', { id: 'w4' }); assert.equal((await use(t, 'habits')).items[0].done_today, true); await use(t, 'tick_habit', { id: 'w4' }); assert.equal((await use(t, 'habits')).items[0].done_today, true, 'twice is once');
+  assert.equal((await use(t, 'create_list', { name: 'Uni' })).saved, true); assert.ok((await use(t, 'create_list', { name: 'uni ' })).error);
+  await use(t, 'create_date', { title: 'Zara', date: '03-05', type: 'birthday' }); assert.equal((await use(t, 'upcoming_dates', { within_days: 366 })).items[0].year_began, undefined);
+  const k = await use(t, 'add_khata_entry', { person: 'bilal', direction: 'i_got', amount: 300 }); assert.equal(k.people[0].balance, -300); await use(t, 'add_expense', { what: 'Chai', amount: 120, category: 'Food', day: '2026-01-03' }); assert.equal((await use(t, 'spending', { month: '2026-01' })).total, 120);
+
+  // In a shared list the others get it, as from the app
+  const link = (await http('/api/share', { token: a.token, body: { list: 'g1' } })).data.token; await http('/api/share', { token: b.token, body: { join: link } });
+  const s = await use(t, 'create_reminder', { title: 'Milk', list: 'Groceries' }); assert.equal((await data('reminders', s.id, b.id)).title, 'Milk'); await use(t, 'complete_reminder', { id: s.id }); assert.equal((await data('reminders', s.id, b.id)).done_by, a.id);
+
+  // An app that only asked to read never gets more; refreshing keeps what was chosen
+  const c = await register(), v = verifier(), to = new URL((await http('/api/oauth/approve', { token: a.token, body: { ask: asking(c, v, { scope: 'read' }), answer: 'yes', money: true, write: true } })).data.to);
+  const only = (await http('/api/oauth/token', { form: { grant_type: 'authorization_code', code: to.searchParams.get('code')!, client_id: c, redirect_uri: BACK, code_verifier: v } })).data; assert.equal(only.scope, 'read'); assert.equal((await rpc(only.access_token, 'tools/list')).data.result.tools.length, 12);
+  const full = await connect(a.token, false, true), next = (await http('/api/oauth/token', { form: { grant_type: 'refresh_token', refresh_token: full.refresh_token, client_id: full.client_id } })).data; assert.equal(next.scope, 'read write');
+  const names = (await rpc(next.access_token, 'tools/list')).data.result.tools.map((x: { name: string }) => x.name); assert.ok(names.includes('create_note') && !names.includes('add_expense') && !names.includes('add_khata_entry'));
 });
