@@ -23,7 +23,12 @@ export type VecDoc = { _id: string; user: string; kind: 'note' | 'reminder' | 'd
 /** A shared list, by the list's id. `token` is the hash of the current invitation. */
 export type ShareDoc = { _id: string; owner: string; members: string[]; token?: string; until?: Date; at: Date; /** Invited by email address; seen in the Inbox of whoever signs in with it. */ invites?: { email: string; at: Date }[] };
 
+/** An app that may read one person's Pinboard. Tokens are only kept as hashes. */
+export type GrantDoc = { _id: string; user: string; session: number; client: string; name: string; money: boolean; refresh: string; before?: string; beforeUntil?: Date; at: Date; used: Date; until: Date };
+
 type Db = {
+  grants: Collection<GrantDoc>;
+  codes: Collection<{ _id: string; user: string; client: string; redirect: string; challenge: string; name: string; money: boolean; until: Date }>;
   shares: Collection<ShareDoc>;
   users: Collection<UserDoc>;
   rows: Collection<RowDoc>;
@@ -59,7 +64,7 @@ async function connect(): Promise<Db> {
     users: d.collection('users'), rows: d.collection('rows'), files: d.collection('files'), chunks: d.collection('chunks'),
     push: d.collection('push'), vectors: d.collection('vectors'), feeds: d.collection('feeds'), logins: d.collection('logins'),
     devices: d.collection('devices'), counters: d.collection('counters'), usage: d.collection('usage'), alerts: d.collection('alerts'),
-    shares: d.collection('shares'), google: d.collection('google'), states: d.collection('states'),
+    shares: d.collection('shares'), google: d.collection('google'), states: d.collection('states'), grants: d.collection('grants'), codes: d.collection('codes'),
   };
   // Creating an index that exists is a no-op, so there is no schema step to run by hand.
   const ttl = { expireAfterSeconds: 0 };
@@ -78,6 +83,9 @@ async function connect(): Promise<Db> {
     out.shares.createIndex({ members: 1 }),
     out.shares.createIndex({ token: 1 }),
     out.devices.createIndex({ until: 1 }, ttl),
+    out.grants.createIndex({ user: 1 }),
+    out.grants.createIndex({ until: 1 }, ttl),
+    out.codes.createIndex({ until: 1 }, ttl),
     out.states.createIndex({ until: 1 }, ttl),
     out.counters.createIndex({ until: 1 }, ttl),
     out.usage.createIndex({ at: 1 }, { expireAfterSeconds: 7 * 86400 }),

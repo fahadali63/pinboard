@@ -1,4 +1,4 @@
-import type { Doc, DocNode } from '../../shared/types';
+import type { Doc, DocNode } from './types.ts';
 
 /** A note as Markdown, for export. */
 export function toMarkdown(doc: Doc): string {

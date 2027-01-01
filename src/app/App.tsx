@@ -16,6 +16,7 @@ import { Pager, TABS } from './Pager';
 import { AskKind } from './Kinds';
 import { ShareIn } from './ShareIn';
 import { Join } from './Together';
+import { Connect } from './Connected';
 import { Inbox } from './Inbox';
 import { Ask } from './Ask';
 import { GoalPage, Goals } from './Goals';
@@ -34,7 +35,7 @@ import { plannedOn } from '../../shared/habits';
 
 const NotePage = lazy(() => import('./notes/NotePage').then((m) => ({ default: m.NotePage })));
 const GATE = ['welcome', 'tour', 'start', 'signin', 'notifications'];
-const OPEN = [...GATE, 'join', 'help', 'faq', 'about', 'privacy', 'setup'];
+const OPEN = [...GATE, 'join', 'connect', 'help', 'faq', 'about', 'privacy', 'setup'];
 
 function useTheme() {
   const theme = useStore((s) => s.profile.settings.theme);
@@ -88,6 +89,7 @@ export function App() {
     if (page.startsWith('signin=')) view = <LinkSignIn token={page.slice(7)} />;
     else if (page.startsWith('link=')) view = <Approve hash={page.slice(5)} />;
     else if (page === 'join') view = <Join token={route.path[1] ?? ''} />;
+    else if (page === 'connect') view = <Connect />;
     else if (page === 'signin') view = <SignIn />;
     else if (page === 'notifications') view = <TurnOn />;
     else if (page === 'sync') view = <NotSynced />;

@@ -1,5 +1,5 @@
 // Turns dist and the server into .vercel/output, which Vercel publishes as it is.
-// One function answers everything under /api and /cal. It runs in Mumbai, next to the database.
+// One function answers everything under /api, /cal and /mcp. It runs in Mumbai, next to the database.
 // https://vercel.com/docs/build-output-api
 import { cpSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { build } from 'vite';
@@ -38,6 +38,8 @@ write(`${out}/config.json`, {
     // The service worker must never be cached, or updates and alerts go stale.
     { src: '^/sw\\.js$', continue: true, headers: { 'cache-control': 'no-cache' } },
     { src: '^/(api|cal)/.*$', dest: '/api' },
+    // The connector for Claude, and where it finds out how to ask for access.
+    { src: '^/(mcp/?|\\.well-known/oauth-.*)$', dest: '/api' },
     { src: '^/$', dest: '/index.html' },
     { src: '^/app/?$', dest: '/app/index.html' },
     { handle: 'filesystem' },

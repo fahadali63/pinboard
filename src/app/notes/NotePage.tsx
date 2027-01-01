@@ -13,7 +13,7 @@ import { MAX_FILE, saveFile } from '../../lib/files';
 import { decryptNote, encryptNote, isUnlocked, unlock } from '../../lib/crypto';
 import { download, shareText, startRecording } from '../../lib/device';
 import { deviceWord } from '../../lib/platform';
-import { toMarkdown } from '../../lib/markdown';
+import { toMarkdown } from '../../../shared/markdown';
 import { fmtSize, noteStamp, PAPERS, snippet } from '../../lib/format';
 import { Empty, Head, Icon, IB, Link, Seg, Sheet, Switch, openMenu, useWide, confirm, Row, urdu, type MenuItem } from '../ui';
 import { Picture, type IconName } from '../art';

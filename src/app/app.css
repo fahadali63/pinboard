@@ -323,3 +323,4 @@ a.card, a.stat, a.btn, a.chip { text-decoration: none; }
 .talk > .foot { padding: 8px 0 max(0px, calc(var(--bot) - 8px)); background: linear-gradient(transparent, var(--canvas) 14px); } .talk > form.foot { padding: 6px; background: var(--surface); } .talk .foot .chips { margin-bottom: 0; }
 :root[data-big=on] :is(.tab .pane > *, .page > .in, .scroll > .in, .sheet > .body, .ed .ProseMirror) { zoom: 1.14; }
 body:has(.talk) .toasts { bottom: calc(var(--bot) + 140px); }
+.steps { display: grid; gap: 8px; counter-reset: s; } .steps li { display: flex; gap: 10px; counter-increment: s; } .steps li::before { content: counter(s); flex: none; width: 22px; height: 22px; border-radius: 99px; background: var(--quiet); font-weight: 700; font-size: 12px; line-height: 22px; text-align: center; }

@@ -32,7 +32,7 @@ Pinboard keeps notes, reminders and important dates on one board. One codebase m
 | `src/lib/notify.ts` | Plans alerts for each platform |
 | `src/lib/device.ts`, `platform.ts` | Everything that differs between browser, desktop and Android |
 | `shared` | Used by both sides: types, repeats, dates, and the plain-language parser |
-| `server` | The server, under `/api/*` and `/cal/*`. `router.ts` lists the addresses, `functions` answers them |
+| `server` | The server, under `/api/*`, `/cal/*` and `/mcp`. `router.ts` lists the addresses, `functions` answers them |
 | `scripts/vercel.mjs` | Packs the website and the server for Vercel, with headers and redirects |
 | `desktop` | The Electron shell. Serves `dist-native` on `app://pinboard` |
 | `android` | The Capacitor project. Runs on `https://localhost` |
@@ -84,6 +84,17 @@ A picture is part of the profile (`settings.avatar`): a photo, a drawn face, let
 - **Comments** (`#/reminders/talk/ID`): only in shared lists. The server signs them (`ownComments` in `sync.ts`) and copies them to the people in that list. It also writes `done_by`, who ticked something off.
 - **Inbox** (`#/inbox`): made on the device from comments and ticks by others, plus invitations. Invitations by email address wait in `shares.invites` and show up for whoever signs in with that address, so they work without a mail server.
 - **Ask Pinboard** (`#/ask`): `/api/ask` gives Gemini the unlocked notes that fit, reminders and dates. Money never goes there: `src/lib/askmoney.ts` answers those questions on the device. Whatever it wants to save is shown first. Without an account the device searches by itself. The conversation stays on the device.
+
+## Claude can read it
+
+`/mcp` is a remote MCP server: the address people add to Claude as a custom connector. It only reads.
+
+- `server/functions/mcp.ts` lists the tools, `server/lib/reading.ts` looks things up. The official library speaks the protocol, without sessions, so it suits one function on Vercel.
+- `server/lib/grants.ts` and `server/functions/oauth.ts` are a small OAuth 2.1 server: public clients, PKCE, one-hour access, refresh tokens that change on each use. Clients register themselves; their id is their registration, signed, so nothing is stored for those that never finish.
+- Its tokens are signed under another name than sessions. No other address accepts them, so reading is all they can ever do. Keep it that way: never let `requireUser` take one.
+- Access only goes to Claude's own return address, or to an app on the person's own computer. The person decides at `#/connect`, and ends it in `#/settings/apps`.
+- Locked notes give a title and nothing else. Without Money, its tools are not even listed. Phone numbers in Khata are left out.
+- A new tool must be marked read-only and must not write. `tests/mcp.test.ts` compares the database before and after.
 
 ## Sorted by meaning
 
@@ -152,6 +163,7 @@ MongoDB holds everything for signed-in people. Collections and indexes are made 
 - `rows` has every note, reminder, date, folder and list, one document each, with the owner and a revision number. `/api/sync` sends changes and returns what is newer.
 - `users`, `logins`, `devices`: accounts, waiting sign-in codes, and sign-ins from the apps.
 - `files`: details of photos, scans and recordings. The bytes are in `chunks`. A free Atlas cluster holds 512 MB in all.
+- `grants`, `codes`: apps allowed to read, such as Claude, with hashed tokens.
 - `shares`: who is in a shared list, its current invitation link, hashed, and addresses that are invited.
 - `google`, `states`: Google sign-ins, encrypted, and connections waiting to finish.
 - `push`, `alerts`, `feeds`, `vectors`, `usage`, `counters`: browser alerts, what was sent, calendar links, search, and limits.

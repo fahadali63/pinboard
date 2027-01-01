@@ -15,7 +15,7 @@ export default handler(async (req) => {
     await disconnect(user.id);
     await forget(user.id);
     await removeFiles(user.id, files.map((f) => f.id));
-    await Promise.all([d.rows, d.push, d.vectors, d.feeds, d.usage, d.alerts, d.chunks].map((c) => (c as typeof d.rows).deleteMany({ user: user.id })));
+    await Promise.all([d.rows, d.push, d.vectors, d.feeds, d.usage, d.alerts, d.chunks, d.grants, d.codes].map((c) => (c as typeof d.rows).deleteMany({ user: user.id })));
     await d.users.deleteOne({ _id: user.id });
     return json({ ok: true });
   }

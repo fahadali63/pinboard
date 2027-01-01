@@ -16,7 +16,7 @@ function localApi(): Plugin {
     return (await import(pathToFileURL('server/index.ts').href)).default;
   };
   const serve: Connect.NextHandleFunction = (req, res, next) => {
-    if (!/^\/(api|cal)\//.test(req.url ?? '')) return next();
+    if (!/^\/(api\/|cal\/|mcp\/?(\?|$)|\.well-known\/oauth-)/.test(req.url ?? '')) return next();
     void (server ??= load()).then((s) => s(req, res)).catch(next);
   };
   return { name: 'pinboard-api', configureServer: (s) => { s.middlewares.use(serve); }, configurePreviewServer: (s) => { s.middlewares.use(serve); } };
